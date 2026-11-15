@@ -30,12 +30,8 @@
 # `overall_*.rs` modules) drives a browser through WebDriver. Each test starts
 # its own browser, Server, and temporary directory, so these tests run in
 # parallel. A browser runs several busy processes, though, so a single thread
-# understates its load: with one thread per test, the median test ran over twice
-# as long, and the Client took nearly a minute to answer a message which the
-# Server times out after 15 s. Giving each test
-# [three threads](https://nexte.st/docs/configuration/threads-required/) halves
-# how many run at once, without lengthening the run. Based on the table below,
-# 3-4 threads is a good estimate for the requirements of these tests.
+# understates its load. Based on the table below, 3-4 threads is a good estimate
+# for the requirements of these tests.
 #
 # Timings of `cargo nextest run --test overall` on a 22-thread Windows machine
 # for each value of `threads-required` (one run each; all 47 tests passed):
@@ -48,4 +44,6 @@
 # | 4                  | 87.2 s    | 8.0 s       | 22.4 s       |
 [[profile.default.overrides]]
 filter = "binary_id(codechat-editor-server::overall)"
+# See
+# [`threads-required`](https://nexte.st/docs/configuration/threads-required/).
 threads-required = 3
