@@ -680,7 +680,7 @@ export const startAutoUpdateTimer = () => {
     }, autoUpdateTimeoutMs);
 };
 
-const clearAutoUpdateTimer = () => {
+export const clearAutoUpdateTimer = () => {
     if (autoUpdateTimeoutId !== null) {
         clearTimeout(autoUpdateTimeoutId);
         autoUpdateTimeoutId = null;
