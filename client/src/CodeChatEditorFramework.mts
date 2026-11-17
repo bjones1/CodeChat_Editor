@@ -33,11 +33,7 @@ import { showToast as showToastCore } from "./show_toast.mjs";
 
 // ### Local
 import { assert } from "./assert.mjs";
-import {
-    consoleLog,
-    DEBUG_ENABLED,
-    MAX_MESSAGE_LENGTH,
-} from "./debug_enabled.mjs";
+import { consoleLog, MAX_MESSAGE_LENGTH } from "./debug_enabled.mjs";
 import {
     CodeChatForWeb,
     EditorMessage,

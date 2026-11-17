@@ -49,7 +49,7 @@ import "./third-party/wc-mermaid/wc-mermaid.js";
 
 // #### Local
 import { assert } from "./assert.mjs";
-import { consoleLog, DEBUG_ENABLED } from "./debug_enabled.mjs";
+import { consoleLog } from "./debug_enabled.mjs";
 import {
     applyDiffStr,
     codeMirrorLoad,

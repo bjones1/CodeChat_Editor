@@ -52,7 +52,6 @@ import {
     UpdateMessageContents,
 } from "../../../client/src/shared.mjs";
 import {
-    DEBUG_ENABLED,
     MAX_MESSAGE_LENGTH,
     consoleLog,
 } from "../../../client/src/debug_enabled.mjs";

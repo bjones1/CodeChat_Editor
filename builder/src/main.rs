@@ -602,6 +602,9 @@ fn run_client_build(
             "--bundle",
             "--outdir=./static/bundled",
             distflag,
+            // <a id="cc-ZenK8Yexj7">Client `DEBUG_ENABLED`</a>: Enable
+            // debugging outside a dist build.
+            &format!("--define:DEBUG_ENABLED={}", !dist),
             "--format=esm",
             "--splitting",
             "--metafile=meta.json",
@@ -720,6 +723,9 @@ fn run_extensions_build(
             "--external:vscode",
             "--outdir=./out",
             distflag,
+            // <a id="cc-ZenK8Yexj8">Extension `DEBUG_ENABLED`</a>: Enable
+            // debugging outside a dist build.
+            &format!("--define:DEBUG_ENABLED={}", !dist),
             // The binaries produced by NAPI-RS should be copied over.
             "--loader:.node=copy",
             // Avoid the default of adding hash names to the `.node` file
