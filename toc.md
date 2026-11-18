@@ -130,7 +130,7 @@ Implementation
     * [client/eslint.config.js](client/eslint.config.js)
     * [client/.prettierrc.json5](client/.prettierrc.json5)
     * [client/.prettierignore](client/.prettierignore)
-    * [extensions/VSCode/eslint.config.js](extensions/VSCode/eslint.config.js)
+    * [extensions/VSCode/eslint.config.mjs](extensions/VSCode/eslint.config.mjs)
     * [extensions/VSCode/tsconfig.json](extensions/VSCode/tsconfig.json)
     * [extensions/VSCode/jsconfig.json](extensions/VSCode/jsconfig.json)
     * [extensions/VSCode/.vscodeignore](extensions/VSCode/.vscodeignore)

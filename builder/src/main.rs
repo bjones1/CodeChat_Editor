@@ -502,12 +502,16 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
             cargo-machete --with-metadata --skip-target-dir --fix ..;
         )?;
     }
-    let mut eslint_args = vec!["eslint", "src"];
-    if !eslint_check.is_empty() {
-        eslint_args.push(eslint_check);
+    for (path, eslint_config) in [
+        (CLIENT_PATH, "eslint.config.js"),
+        (VSCODE_PATH, "eslint.config.mjs"),
+    ] {
+        let mut eslint_args = vec!["eslint", "src", eslint_config];
+        if !eslint_check.is_empty() {
+            eslint_args.push(eslint_check);
+        }
+        run_script("npx", &eslint_args, path, true)?;
     }
-    run_script("npx", &eslint_args, CLIENT_PATH, true)?;
-    run_script("npx", &eslint_args, VSCODE_PATH, true)?;
     run_script("pnpm", &["audit", "--prod"], CLIENT_PATH, false)?;
     run_script("pnpm", &["audit", "--prod"], VSCODE_PATH, false)
 }
