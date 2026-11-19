@@ -344,6 +344,8 @@ pub enum ResultErrTypes {
     NoOpenDocument(String),
     #[error("unable to open file {0}: {1}")]
     OpenFileFailed(String, String),
+    #[error("unable to update Client contents: {0}")]
+    ClientUpdateError(String),
 }
 
 /// Specify the type of IDE that this client represents.

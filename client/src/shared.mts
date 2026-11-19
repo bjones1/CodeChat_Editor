@@ -16,18 +16,42 @@
 // [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
 //
 // `shared.mts` -- Shared definitions
-// =============================================
+// ==================================
 //
 // The time, in ms, to wait between the last user edit and sending updated data
 // to the Server.
 export const autoUpdateTimeoutMs = 300;
 
 // Produce a whole random number. Fractional numbers aren't consistently
-// converted to the same number across JavaScript and Rust. Note that the mantissa of a JavaScript `Number`
-// is 53 bits per the
+// converted to the same number across JavaScript and Rust. Note that the
+// mantissa of a JavaScript `Number` is 53 bits per the
 // [docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number#number_encoding).
 // To be certain, also floor the result.
 export const rand = () => Math.floor(Math.random() * 2 ** 53);
+
+// Extract a user-facing message from a thrown value or a promise's rejection
+// reason. A simple `error instanceof Error` fails for errors created in another
+// realm -- for example, those thrown in the Client's iframe then caught by the
+// Framework. Better would be
+// [Error.isError()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/isError),
+// but this needs newer browser support than this project targets.
+export const getErrorMessage = (
+    // The thrown value or rejection reason.
+    error: unknown,
+    // The error's message, or a generic message if `error` provides none.
+): string => {
+    const message = (error as { message?: unknown } | null | undefined)
+        ?.message;
+    if (typeof message === "string") {
+        // Extracts the text from `throw new Error('Your text')`.
+        return message;
+    }
+    if (typeof error === "string") {
+        // Extracts the text from `throw 'Your text'`.
+        return error;
+    }
+    return "An unexpected error occurred. Please try again.";
+};
 
 // ### Message types
 //

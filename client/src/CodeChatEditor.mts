@@ -78,6 +78,7 @@ import {
     UpdateMessageContents,
     CodeMirror,
     autoUpdateTimeoutMs,
+    getErrorMessage,
     rand,
 } from "./shared.mjs";
 import { showToast } from "./show_toast.mjs";
@@ -434,91 +435,6 @@ const _openLp = async (
     }
 };
 
-const saveLp = async (
-    // Avoid relying on the global `isDirty`, which may change during an
-    // `await`.
-    isDirtyNow: boolean,
-) => {
-    const update: UpdateMessageContents = {
-        // The Framework will fill in this value.
-        file_path: "",
-        is_re_translation: false,
-    };
-    if (isDocOnly()) {
-        const location = saveSelection();
-        // If there's a selection (cursor location), send it to the server,
-        // which will locate the corresponding line.
-        if (location.selectionOffset !== undefined) {
-            update.cursor_position = {
-                DomLocation: {
-                    dom_path: location.selectionPath,
-                    dom_offset: location.selectionOffset,
-                    // Use this since it's a Markdown-only file; the server will
-                    // ignore this value.
-                    from: 0,
-                },
-            };
-        }
-    } else {
-        setCodeMirrorPositions(update);
-    }
-
-    // Add the contents only if the document is dirty.
-    if (isDirtyNow) {
-        try {
-            // Everything dirty so far is about to be copied into this
-            // update. Clear the flag now, before any await, so that an
-            // edit made while MathJax retypesets below marks the
-            // document dirty again.
-            setIsDirty(false);
-            /// @ts-expect-error("Declare here; it will be completed later.")
-            let codeMirrorDiffable: CodeMirrorDiffable = {};
-            if (isDocOnly()) {
-                // Untypeset all math before saving the document.
-                const codechatBody = document.getElementById("CodeChat-body");
-                assert(codechatBody instanceof HTMLDivElement);
-                mathJaxUnTypeset(codechatBody);
-                // Use a try/finally to ensure that the document is retypeset
-                // even if errors occur.
-                try {
-                    // To save a document only, simply get the HTML from the
-                    // only Tiny MCE div. Update the `doc_contents` to stay in
-                    // sync with the Server.
-                    docContent = tinymceInstance()!.save({ format: "raw" });
-                    // The `save()` flushes any duplicate `Dirty` events. After
-                    // this, following `Dirty` events are genuine.
-                    ignoreTinyMceDirty = false;
-                    (
-                        codeMirrorDiffable as {
-                            Plain: CodeMirror;
-                        }
-                    ).Plain = {
-                        doc: docContent,
-                        doc_blocks: [],
-                    };
-                } finally {
-                    // Retypeset all math after saving the document.
-                    await mathJaxTypeset(codechatBody);
-                }
-            } else {
-                codeMirrorDiffable = codeMirrorSave();
-                assert("Plain" in codeMirrorDiffable);
-            }
-            update.contents = {
-                metadata: currentMetadata,
-                version: rand(),
-                source: codeMirrorDiffable,
-            };
-        } catch (err) {
-            // If the save fails, mark the now unused data as dirty.
-            setIsDirty(true);
-            throw err;
-        }
-    }
-
-    return update;
-};
-
 export const saveSelection = () => {
     // Changing the text inside TinyMCE causes it to loose a selection tied to a
     // specific node. So, instead store the selection as an array of indices in
@@ -653,8 +569,86 @@ const sendUpdate = async (onlyIfDirty: boolean = false) => {
     consoleLog(
         "CodeChat Editor Client: sent Update - saving document/updating cursor location.",
     );
-    // Don't wait for a response to change `isDirty`; this boogers up logic.
-    webSocketComm().sendMessage({ Update: await saveLp(getIsDirty()) });
+    // Avoid relying on the global `isDirty`, which may change during an
+    // `await`.
+    const isDirtyNow = getIsDirty();
+    const update: UpdateMessageContents = {
+        // The Framework will fill in this value.
+        file_path: "",
+        is_re_translation: false,
+    };
+    if (isDocOnly()) {
+        const location = saveSelection();
+        // If there's a selection (cursor location), send it to the server,
+        // which will locate the corresponding line.
+        if (location.selectionOffset !== undefined) {
+            update.cursor_position = {
+                DomLocation: {
+                    dom_path: location.selectionPath,
+                    dom_offset: location.selectionOffset,
+                    // Use this since it's a Markdown-only file; the server will
+                    // ignore this value.
+                    from: 0,
+                },
+            };
+        }
+    } else {
+        setCodeMirrorPositions(update);
+    }
+
+    // Add the contents only if the document is dirty.
+    if (isDirtyNow) {
+        try {
+            // Everything dirty so far is about to be copied into this update.
+            // Clear the flag now, before any await, so that an edit made while
+            // MathJax retypesets below marks the document dirty again.
+            setIsDirty(false);
+            /// @ts-expect-error("Declare here; it will be completed later.")
+            let codeMirrorDiffable: CodeMirrorDiffable = {};
+            if (isDocOnly()) {
+                // Untypeset all math before saving the document.
+                const codechatBody = document.getElementById("CodeChat-body");
+                assert(codechatBody instanceof HTMLDivElement);
+                mathJaxUnTypeset(codechatBody);
+                // Use a try/finally to ensure that the document is retypeset
+                // even if errors occur.
+                try {
+                    // To save a document only, simply get the HTML from the
+                    // only Tiny MCE div. Update the `doc_contents` to stay in
+                    // sync with the Server.
+                    docContent = tinymceInstance()!.save({ format: "raw" });
+                    // The `save()` flushes any duplicate `Dirty` events. After
+                    // this, following `Dirty` events are genuine.
+                    ignoreTinyMceDirty = false;
+                    (
+                        codeMirrorDiffable as {
+                            Plain: CodeMirror;
+                        }
+                    ).Plain = {
+                        doc: docContent,
+                        doc_blocks: [],
+                    };
+                } finally {
+                    // Retypeset all math after saving the document.
+                    await mathJaxTypeset(codechatBody);
+                }
+            } else {
+                codeMirrorDiffable = codeMirrorSave();
+                assert("Plain" in codeMirrorDiffable);
+            }
+            update.contents = {
+                metadata: currentMetadata,
+                version: rand(),
+                source: codeMirrorDiffable,
+            };
+        } catch (err) {
+            // If the save fails, mark the now unused data as dirty.
+            setIsDirty(true);
+            throw err;
+        }
+    }
+
+    webSocketComm().sendMessage({ Update: update });
 };
 
 // ### Auto update feature
@@ -849,18 +843,7 @@ export const onError = (event: Event) => {
     } else if (event instanceof PromiseRejectionEvent) {
         const reason = event.reason;
         consoleErrorParams.push(reason);
-        let userMessage = "An unexpected error occurred. Please try again.";
-        // A simple `reason instanceof Error` fails here. Better would be
-        // [Error.isError()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/isError),
-        // but this needs newer browser support than this project targets.
-        if (typeof reason?.message === "string") {
-            // Extracts the text from `reject(new Error('Your text'))`.
-            userMessage = reason.message;
-        } else if (typeof reason === "string") {
-            // Extracts the text from `reject('Your text')`.
-            userMessage = reason;
-        }
-        errStr = `Promise rejected: ${userMessage}`;
+        errStr = `Promise rejected: ${getErrorMessage(reason)}`;
         if (typeof reason?.stack === "string") {
             errStr += `\n${reason.stack}`;
         }

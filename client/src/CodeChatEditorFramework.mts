@@ -21,15 +21,14 @@
 // This maintains a websocket connection with the CodeChat Editor Server. The
 // accompanying HTML is a full-screen iframe, allowing the Framework to change
 // or update the webpage in response to messages received from the websocket, or
-// to report navigation events to as a websocket message when the iframe's
-// location changes.
+// to report navigation events as a websocket message when the iframe's location
+// changes.
 //
 // Imports
 // -------
 //
 // ### Third-party
 import ReconnectingWebSocket from "./third-party/ReconnectingWebSocket.cjs";
-import { showToast as showToastCore } from "./show_toast.mjs";
 
 // ### Local
 import { assert } from "./assert.mjs";
@@ -38,11 +37,13 @@ import {
     CodeChatForWeb,
     EditorMessage,
     EditorMessageContents,
+    getErrorMessage,
     KeysOfRustEnum,
     MessageResult,
     UpdateMessageContents,
 } from "./shared.mjs";
 import { onError, onDomContentLoaded } from "./CodeChatEditor.mjs";
+import { showToast as showToastCore } from "./show_toast.mjs";
 import { ResultErrTypes } from "./rust-types/ResultErrTypes.js";
 import { CursorPosition } from "./rust-types/CursorPosition.js";
 
@@ -71,10 +72,18 @@ class WebSocketComm {
     pendingMessages: Record<
         number,
         {
-            timerId: number;
+            // Undefined until `send` transmits the message.
+            timerId?: number;
             callback: () => void;
         }
     > = {};
+
+    // Messages held while the websocket reconnects, oldest first. When a
+    // websocket drops unexpectedly, the Server keeps its session's queues for
+    // the reconnecting websocket (see `client_websocket` in
+    // [webserver.rs](../../server/src/webserver.rs)), so these messages still
+    // reach the same session.
+    outbox: EditorMessage[] = [];
 
     // The current filename of the file being edited. This is provided by the
     // IDE and passed back to it, but not otherwise used by the Framework.
@@ -84,10 +93,15 @@ class WebSocketComm {
     // overwritten when the first `Update` is sent.
     version = 0.0;
 
-    // True when the iframe is loading, so that an `Update` should be postponed
-    // until the page load is finished. Otherwise, the page is fully loaded, so
-    // the `Update` may be applied immediately.
-    isLoading = false;
+    // Resolves once the `rootIframe` finishes loading the page most recently
+    // assigned by `setRootIframeSrc`. An `Update` waits on this, since it calls
+    // functions which the Client defines in `onDomContentLoaded`. I'd prefer to
+    // use a system-maintained value such as
+    // [readyState](https://developer.mozilla.org/en-US/docs/Web/API/Document/readyState).
+    // However, this value only applies to the initial load of the iframe; it
+    // doesn't change when the iframe's `src` attribute is changed. So, track
+    // this manually instead.
+    loaded = Promise.resolve();
 
     // A promise to serialize calls to and from the Client. This is important: a
     // `CurrentFile` requires the Client to save, then switch to a new web page.
@@ -100,12 +114,16 @@ class WebSocketComm {
         // methods. Ignore this, since we can't use `ReconnectingWebSocket` as a
         // type.
         /// @ts-expect-error("This is legacy, third-party code.")
-        this.ws = new ReconnectingWebSocket!(wsUrl);
-        // Identify this client on connection.
+        this.ws = new ReconnectingWebSocket!(wsUrl, undefined, {
+            maxReconnectAttempts: 10,
+        });
         this.ws.onopen = () => {
             consoleLog(
                 `CodeChat Editor Client: websocket to CodeChat Server open.`,
             );
+            for (const em of this.outbox.splice(0)) {
+                this.send(em);
+            }
         };
 
         // Provide logging to help track down errors.
@@ -113,11 +131,12 @@ class WebSocketComm {
             reportError(`CodeChat Editor Client: websocket error.`, event);
         };
 
-        this.ws.onclose = (event: CloseEvent) => {
-            consoleLog(
-                `CodeChat Editor Client: websocket ${event.wasClean ? "" : "*NOT*"} cleanly closed ${event.reason}. This should only happen on shutdown.`,
-            );
-            consoleLog(event);
+        this.ws.onclose = (
+            // This is a `CustomEvent`, not a `CloseEvent`; see
+            // `ReconnectingWebSocket.cjs:275-293`.
+            _event: Event,
+        ) => {
+            consoleLog("CodeChat Editor Client: websocket closed.");
         };
 
         // Handle websocket messages.
@@ -154,7 +173,7 @@ class WebSocketComm {
                     const currentUpdate = value as UpdateMessageContents;
                     // The rest of this should run after all other messages have
                     // been processed.
-                    this.promise = this.promise.finally(async () => {
+                    this.enqueue(async () => {
                         // Check or update the `currentFilename`.
                         if (this.currentFilename === undefined) {
                             this.currentFilename = currentUpdate.file_path;
@@ -172,7 +191,6 @@ class WebSocketComm {
                             return;
                         }
                         const contents = currentUpdate.contents;
-                        const cursorPosition = currentUpdate.cursor_position;
                         if (contents !== undefined) {
                             // Check and update the version. If this is a diff,
                             // ensure the diff was made against the version of
@@ -184,12 +202,11 @@ class WebSocketComm {
                                 ) {
                                     if (currentUpdate.is_re_translation) {
                                         // An edit from this Client, still in
-                                        // flight to the Server, supersedes
-                                        // this re-translation; the Server
-                                        // re-translates that edit when it
-                                        // arrives. Reply anyway: the Server
-                                        // reports an unanswered message as a
-                                        // timeout error, which the IDE then
+                                        // flight to the Server, supersedes this
+                                        // re-translation; the Server re-translates
+                                        // that edit when it arrives. Reply anyway:
+                                        // the Server reports an unanswered message
+                                        // as a timeout error, which the IDE then
                                         // shows.
                                         consoleLog(
                                             `Ignoring out-of-sync re-translation update.`,
@@ -209,51 +226,36 @@ class WebSocketComm {
                                     return;
                                 }
                             }
+                        }
+
+                        await this.loaded;
+                        if (contents !== undefined) {
+                            // If `setContent` throws, the server will send the
+                            // full contents after receiving the
+                            // `ClientUpdateError`, overwriting `this.version`;
+                            // therefore, setting it now is ok and avoids race
+                            // conditions produced when setting it after the
+                            // `await`.
                             this.version = contents.version;
-                            // I'd prefer to use a system-maintained value to
-                            // determine the ready state of the iframe, such as
-                            // [readyState](https://developer.mozilla.org/en-US/docs/Web/API/Document/readyState).
-                            // However, this value only applies to the initial
-                            // load of the iframe; it doesn't change when the
-                            // iframe's `src` attribute is changed. So, we have
-                            // to track this manually instead.
-                            if (!this.isLoading) {
-                                // Wait until after the DOM is ready, since we
-                                // rely on content set in `onDomContentLoaded`
-                                // in the Client.
+                            try {
                                 await setContent(
                                     contents,
                                     currentUpdate.is_re_translation,
                                     currentUpdate.cursor_position,
                                     currentUpdate.scroll_position,
                                 );
-                            } else {
-                                // If the page is still loading, wait until the
-                                // load completes before updating the editable
-                                // contents.
-                                //
-                                // Construct the promise to use; this causes the
-                                // `onload` callback to be set immediately.
-                                await new Promise<void>(
-                                    (resolve) =>
-                                        (rootIframe!.onload = async () => {
-                                            this.isLoading = false;
-                                            await setContent(
-                                                contents,
-                                                currentUpdate.is_re_translation,
-                                                currentUpdate.cursor_position,
-                                                currentUpdate.scroll_position,
-                                            );
-                                            resolve();
-                                        }),
-                                );
+                            } catch (err) {
+                                reportError(`Unable to update content: ${err}`);
+                                this.sendResult(id, {
+                                    ClientUpdateError: getErrorMessage(err),
+                                });
+                                return;
                             }
                         } else {
-                            // We might receive a message while the Client is
-                            // reloading; during this period, `scrollToLine`
-                            // isn't defined.
+                            // The `rootIframe` may hold a page other than the
+                            // Client, which doesn't define `scrollToLine`.
                             rootIframe!.contentWindow?.CodeChatEditor?.scrollToLine?.(
-                                cursorPosition,
+                                currentUpdate.cursor_position,
                                 currentUpdate.scroll_position,
                             );
                         }
@@ -276,11 +278,12 @@ class WebSocketComm {
                         : "";
                     // Execute this after all other messages have been
                     // processed.
-                    this.promise = this.promise.finally(async () => {
-                        // If the page is still loading, then don't save.
-                        // Otherwise, save the editor contents if necessary.
+                    this.enqueue(async () => {
                         const cce = getClient();
-                        await cce?.sendUpdate(true);
+                        // If the save fails, there's no recourse; load the new
+                        // file anyway.
+                        const saveError =
+                            await saveClient("loading a new file");
                         // Now, it's safe to load a new file. Tell the client to
                         // allow this navigation -- the document it contains has
                         // already been saved.
@@ -288,13 +291,7 @@ class WebSocketComm {
                             cce.allow_navigation = true;
                         }
                         this.setRootIframeSrc(currentFile + testSuffix);
-                        // The `currentFile` is a URL-encoded path, not a
-                        // filesystem path. So, we can't use it for
-                        // `currentFilename`. Instead, signal that the
-                        // `currentFilename` should be set on the next `Update`
-                        // message.
-                        this.currentFilename = undefined;
-                        this.sendResult(id);
+                        this.sendResult(id, saveError);
                     });
                     break;
                 }
@@ -303,7 +300,7 @@ class WebSocketComm {
                     const html = value as string;
                     // Execute this after all other messages have been
                     // processed.
-                    this.promise = this.promise.finally(() => {
+                    this.enqueue(() => {
                         setSidebarToc(html);
                         this.sendResult(id);
                     });
@@ -345,11 +342,16 @@ class WebSocketComm {
                             typeof err === "object" &&
                             "CannotTranslateSource" in err
                         ) {
-                            this.promise = this.promise.finally(() =>
-                                getClient()?.setReadOnly(true),
-                            );
+                            this.enqueue(() => getClient()?.setReadOnly(true));
                         }
                     }
+                    break;
+                }
+
+                case "RequestClose": {
+                    this.enqueue(async () =>
+                        this.sendResult(id, await saveClient("closing")),
+                    );
                     break;
                 }
 
@@ -369,30 +371,94 @@ class WebSocketComm {
         };
     }
 
-    send = (data: string | BufferSource | Blob) => this.ws.send(data);
-    /*eslint-disable-next-line @typescript-eslint/no-explicit-any */
-    close = (...args: any) => this.ws.close(...args);
+    // Enqueue a task in response to receiving a message; these tasks will then
+    // execute in order.
+    enqueue = (task: () => void | Promise<void>) => {
+        this.promise = this.promise
+            .then(task)
+            .catch((err) =>
+                reportError(`Error handling a message: ${err}`, err),
+            );
+    };
 
     setRootIframeSrc = (url: string) => {
+        assert(rootIframe !== undefined);
+        // Is this navigation to an id in the current document? The Server's
+        // `CurrentFile` sends a root-relative URL, so resolve it against this
+        // page. Before the first load, the iframe shows its `srcdoc` and has no
+        // `src` to compare against.
+        const newUrl = new URL(url, window.location.href);
+        if (
+            rootIframe.hasAttribute("src") &&
+            rootIframe.contentWindow !== null
+        ) {
+            const currentUrl = new URL(rootIframe.src);
+            if (
+                newUrl.origin === currentUrl.origin &&
+                newUrl.pathname === currentUrl.pathname &&
+                newUrl.search == currentUrl.search
+            ) {
+                // TODO: navigate within the page. This doesn't work if the
+                // relevant section of the document isn't loaded.
+                rootIframe.contentWindow.location.hash = newUrl.hash;
+                return;
+            }
+        }
+        // The `currentFile` is a URL-encoded path, not a filesystem path. So,
+        // we can't use it for `currentFilename`. Instead, signal that the
+        // `currentFilename` should be set on the next `Update` message.
+        this.currentFilename = undefined;
         // Set the new src to (re)load content. At startup, the `srcdoc`
         // attribute shows some welcome text. Remove it so that we can now
         // assign the `src` attribute.
-        rootIframe!.removeAttribute("srcdoc");
-        rootIframe!.src = url;
-        // Track the `isLoading` status.
-        this.isLoading = true;
-        rootIframe!.onload = () => (this.isLoading = false);
+        rootIframe.removeAttribute("srcdoc");
+        rootIframe.src = url;
+        this.loaded = new Promise((resolve) =>
+            rootIframe!.addEventListener("load", () => resolve(), {
+                once: true,
+            }),
+        );
     };
 
-    // Report an error from the server.
     reportServerTimeout = (messageId: number) => {
         delete this.pendingMessages[messageId];
         reportError(`Error: server timeout for message id ${messageId}`);
     };
 
+    // Send a message to the Server or, while the websocket reconnects, hold it
+    // in the `outbox`. Sending in that state would throw (see `send` in
+    // `ReconnectingWebSocket.cjs`), losing the message; callers such as the
+    // Client's autosave timer have no way to retry.
+    send = (
+        // The message to send.
+        editorMessage: EditorMessage,
+    ) => {
+        if (this.ws.readyState !== WebSocket.OPEN) {
+            this.outbox.push(editorMessage);
+            if (this.outbox.length > 3) {
+                reportError("Unable to contact server...retrying.");
+            }
+            return;
+        }
+        this.ws.send(JSON.stringify(editorMessage));
+        // Time the Server's response from when the message was sent, not
+        // queued. A `Result` answers an id assigned by the IDE or the Server,
+        // so it never has a pending entry.
+        const pendingMessage = this.pendingMessages[editorMessage.id];
+        if (pendingMessage !== undefined) {
+            pendingMessage.timerId = window.setTimeout(
+                this.reportServerTimeout,
+                RESPONSE_TIMEOUT_MS,
+                editorMessage.id,
+            );
+        }
+    };
+
     // Send a message expecting a result to the server.
     sendMessage = (
+        // The message to send.
         message: EditorMessageContents,
+        // Called when the Server's `Result` arrives, whether `Ok` or `Err`.
         callback: () => void = () => 0,
     ) => {
         const id = this.wsId;
@@ -409,19 +475,8 @@ class WebSocketComm {
         consoleLog(
             `CodeChat Editor Client: sent message ${id}, ${formatStruct(message)}`,
         );
-        const jm: EditorMessage = {
-            id: id,
-            message: message,
-        };
-        this.ws.send(JSON.stringify(jm));
-        this.pendingMessages[id] = {
-            timerId: window.setTimeout(
-                this.reportServerTimeout,
-                RESPONSE_TIMEOUT_MS,
-                id,
-            ),
-            callback,
-        };
+        this.pendingMessages[id] = { callback };
+        this.send({ id, message });
     };
 
     // This is called by the Client when the user navigates to another webpage.
@@ -429,7 +484,7 @@ class WebSocketComm {
         // TODO: should we delay execution of user navigation until all previous
         // actions have finished, or ignore them and immediately perform the
         // user navigation?
-        this.promise = this.promise.finally(() => {
+        this.enqueue(() => {
             if (url.host === window.location.host) {
                 // If this points to the Server, then tell the IDE to load a new
                 // file.
@@ -443,8 +498,6 @@ class WebSocketComm {
                 // Otherwise, navigate to the provided page.
                 this.setRootIframeSrc(url.toString());
             }
-            // Read the `currentFilename` from the next `Update` message.
-            this.currentFilename = undefined;
         });
     };
 
@@ -459,17 +512,38 @@ class WebSocketComm {
         );
         // We can't simply call `sendMessage` because that function expects a
         // result message back from the server.
-        const jm: EditorMessage = {
-            id,
-            message,
-        };
-        this.ws.send(JSON.stringify(jm));
+        this.send({ id, message });
     };
 }
 
 // Return the `CodeChatEditor` object if the `rootIframe` contains the Client;
 // otherwise, this is `undefined`.
-const getClient = () => rootIframe?.contentWindow?.CodeChatEditor;
+const getClient = () => {
+    // Handles cases where there's no root iframe or contentWindow and when the
+    // root iframe holds a cross-origin page.
+    try {
+        return rootIframe?.contentWindow?.CodeChatEditor;
+    } catch (_err) {
+        return undefined;
+    }
+};
+
+// Save the Client's contents if the `rootIframe` contains the Client and the
+// contents were modified, reporting any error.
+const saveClient = async (
+    // The action which requires this save, used in the error message.
+    action: string,
+    // The error to send in the `Result` for the message which requested this
+    // action, or `undefined` if the save succeeded.
+): Promise<ResultErrTypes | undefined> => {
+    try {
+        await getClient()?.sendUpdate(true);
+    } catch (err) {
+        reportError(`Unable to save before ${action}: ${err}`);
+        return { ClientUpdateError: getErrorMessage(err) };
+    }
+    return undefined;
+};
 
 // Return the iframe with the given id in the page in the `rootIframe`, or
 // `undefined` if the page has none. The page belongs to the `rootIframe`'s
@@ -526,8 +600,8 @@ const setSidebarToc = (html: string) => {
         return;
     }
     const replaceToc = () => {
-        // Until the sidebar loads, its document is the initial `about:blank`
-        // or a partially-parsed TOC.
+        // Until the sidebar loads, its document is the initial `about:blank` or
+        // a partially-parsed TOC.
         const tocDocument = sidebarIframe.contentDocument;
         if (tocDocument === null || tocDocument.readyState === "loading") {
             return false;
@@ -541,8 +615,8 @@ const setSidebarToc = (html: string) => {
     };
     // The Server sends this only after serving the sidebar its TOC, so a
     // sidebar which is still loading shows an older rendering; replace that
-    // once it loads. Waiting here instead would stall every message behind
-    // this one if the sidebar never finishes loading.
+    // once it loads. Waiting here instead would stall every message behind this
+    // one if the sidebar never finishes loading.
     if (!replaceToc()) {
         sidebarIframe.addEventListener("load", replaceToc, { once: true });
     }
@@ -597,10 +671,11 @@ declare global {
 }
 
 const showToast = (text: string) => {
-    if (getClient() === undefined) {
+    const client = getClient();
+    if (client === undefined) {
         showToastCore(text);
     } else {
-        rootIframe!.contentWindow!.CodeChatEditor.showToast(text);
+        client.showToast(text);
     }
 };
 
@@ -608,7 +683,10 @@ const showToast = (text: string) => {
 /*eslint-disable-next-line @typescript-eslint/no-explicit-any */
 export const formatStruct = (complexDataStructure: any): string =>
     DEBUG_ENABLED
-        ? JSON.stringify(complexDataStructure).substring(0, MAX_MESSAGE_LENGTH)
+        ? (JSON.stringify(complexDataStructure) ?? "undefined").substring(
+              0,
+              MAX_MESSAGE_LENGTH,
+          )
         : "";
 
 /*eslint-disable-next-line @typescript-eslint/no-explicit-any */
