@@ -21,6 +21,10 @@
 //
 // Imports
 // -------
+//
+// See
+// [Bundling TinyMCE - Overview](https://www.tiny.cloud/docs/tinymce/latest/bundling-guide/).
+//
 // Import TinyMCE.
 import { default as tinymce, Editor, RawEditorOptions } from "tinymce";
 // This is taken from the
@@ -75,6 +79,7 @@ import { followLink } from "./CodeChatEditor.mjs";
 
 // Initialization
 // --------------
+//
 // Initialize TinyMCE.
 export const init = async (
     // Provide additional editor options; note that the basic setup provided
@@ -106,6 +111,8 @@ export const init = async (
             // wants to edit. See the
             // [docs](https://www.tiny.cloud/docs/tinymce/latest/toolbar-configuration-options/#fixed_toolbar_container).
             fixed_toolbar_container: "#CodeChat-menu",
+            // Use the
+            // [inline editing mode](https://www.tiny.cloud/docs/tinymce/latest/use-tinymce-inline/).
             inline: true,
             // Use relative URLs in hyperlinks.
             relative_urls: true,
@@ -311,8 +318,7 @@ const addLinkMenu = (
         // This repeats `isTriggeredByKeyboard`, private to TinyMCE's theme
         // (`tinymce/themes/silver/theme.js`), which chooses the element passed
         // to `update` below. Browsers aim the keyboard's event at different
-        // elements, so its target alone can't tell the keyboard from a
-        // pointer.
+        // elements, so its target alone can't tell the keyboard from a pointer.
         menuOpenedByKeyboard =
             event.type !== "longpress" &&
             !("touches" in event) &&
@@ -323,9 +329,9 @@ const addLinkMenu = (
 
     editor.ui.registry.addContextMenu(LINK_MENU, {
         update: (
-            // The element right-clicked or long-pressed, which is the target
-            // of the event opening the menu, or the start of the selection
-            // when TinyMCE judges that the keyboard opened the menu.
+            // The element right-clicked or long-pressed, which is the target of
+            // the event opening the menu, or the start of the selection when
+            // TinyMCE judges that the keyboard opened the menu.
             element,
         ) => {
             menuLink = menuOpenedByKeyboard
@@ -335,8 +341,8 @@ const addLinkMenu = (
                   editor.dom.getParent(element, isHtmlLink);
             // Offer the plugin's
             // [menu items](https://www.tiny.cloud/docs/tinymce/latest/link/#menu-items)
-            // for editing a link only in editable content, as the plugin's
-            // own menu does.
+            // for editing a link only in editable content, as the plugin's own
+            // menu does.
             if (editor.dom.isEditable(element)) {
                 return menuLink === null
                     ? "link"
