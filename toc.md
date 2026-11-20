@@ -141,6 +141,7 @@ Implementation
     * [nextest.toml](.config/nextest.toml)
     * [dist-workspace.toml](dist-workspace.toml) - cargo-dist configuration
     * [.ignore](.ignore) - show hidden directories to the CodeChat Editor
+    * <xref ref="cc-CDwIsmLkYR"></xref>
 
 Misc
 ====
