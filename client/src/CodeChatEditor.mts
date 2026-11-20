@@ -727,9 +727,9 @@ const onClick = (event: MouseEvent) => {
     // TinyMCE's link plugin follows a link by clicking a temporary link to the
     // same URL, appended to the page outside any doc block, which opens in a
     // new tab. Look for and fix these. Leave alone a link in a doc block, where
-    // a plain click places the cursor whatever the link's target; `Link
-    // navigation` in [implementation.md](../../docs/implementation.md) lists
-    // the gestures which follow such a link.
+    // a plain click places the cursor whatever the link's target;
+    // <xref ref="cc-5HePIJjsN2"></xref> lists the gestures which follow such a
+    // link.
     if (
         !event.defaultPrevented &&
         event.target instanceof HTMLAnchorElement &&
@@ -758,8 +758,7 @@ export const isLeftToBrowser = (
 
 // Follow a link. Every way of following a link in the Client ends here, except
 // a click which `isLeftToBrowser` leaves to the browser, so that links act
-// alike wherever they are; see `Link navigation` in
-// [implementation.md](../../docs/implementation.md).
+// alike wherever they are; see <xref ref="cc-5HePIJjsN2"></xref>.
 export const followLink = (
     // The link to follow.
     link: HTMLAnchorElement,

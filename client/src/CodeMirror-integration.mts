@@ -900,8 +900,8 @@ const updateScrollTop = (view: EditorView, newScrollTop: number) =>
 // cursor there, while a Ctrl+click (Cmd+click on macOS, where Ctrl+click opens
 // the context menu) follows it. The handlers below give links in every other
 // doc block the same behavior; otherwise, the browser follows a link on a plain
-// click and opens it in a new tab on a Ctrl+click. See `Link navigation` in
-// [implementation.md](../../docs/implementation.md).
+// click and opens it in a new tab on a Ctrl+click. See
+// <xref ref="cc-5HePIJjsN2"></xref>.
 //
 // `codeMirrorLoad` adds these handlers to the element enclosing CodeMirror,
 // since `DocBlockWidget.ignoreEvent` hides mouse events in a doc block from the
@@ -922,13 +922,13 @@ const linkOutsideTinymce = (
 };
 
 // In the doc block holding TinyMCE, the Client follows a clicked link when
-// `tinymce.util.VK.metaKeyPressed` accepts the click (see `Following links` in
-// [tinymce-config.mts](tinymce-config.mts)), so `isFollowClick` repeats that
-// test: TinyMCE loads only once a doc block gains the focus, too late for a
-// click which arrives first. On macOS and iOS, which TinyMCE recognizes from
-// the user agent much as below, the test requires Cmd; elsewhere, it requires
-// Ctrl without Alt, since AltGr, which types characters on many Windows
-// keyboard layouts, reports both.
+// `tinymce.util.VK.metaKeyPressed` accepts the click (see
+// <xref ref="cc-raY86Lp7Yn"></xref>), so `isFollowClick` repeats that test:
+// TinyMCE loads only once a doc block gains the focus, too late for a click
+// which arrives first. On macOS and iOS, which TinyMCE recognizes from the user
+// agent much as below, the test requires Cmd; elsewhere, it requires Ctrl
+// without Alt, since AltGr, which types characters on many Windows keyboard
+// layouts, reports both.
 const isMacOsOrIos = /iphone|ipad|mac os x/.test(
     navigator.userAgent.toLowerCase(),
 );

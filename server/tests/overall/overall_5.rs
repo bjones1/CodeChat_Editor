@@ -1128,9 +1128,9 @@ async fn test_untranslatable_source_toast_core(
 // A right click on a link in non-editable content shows a context menu whose
 // only item, "Open link", follows that link, while a right click beside the
 // link offers no "Open link". The keyboard opens the same menu on a selected
-// non-editable element, following its first link. See `addLinkMenu` in
-// [tinymce-config.mts](../../../client/src/tinymce-config.mts) and `Links in
-// hydrated content` in [cache-spec.md](../../src/processing/cache-spec.md).
+// non-editable element, following its first link. See
+// <xref ref="cc-CEM32HbPfj"></xref> and `Links in hydrated content` in
+// [cache-spec.md](../../src/processing/cache-spec.md).
 make_test!(
     test_open_non_editable_link,
     test_open_non_editable_link_core
@@ -1394,7 +1394,7 @@ async fn test_open_non_editable_link_py_gather_same_file_core(
 // Links in a doc block which isn't yet a TinyMCE editor act as they do in the
 // one which is: a plain click moves TinyMCE into the doc block without
 // following the link, while a Ctrl+click (Cmd+click on macOS) follows it. See
-// `Link navigation` in [implementation.md](../../../docs/implementation.md).
+// <xref ref="cc-5HePIJjsN2"></xref>.
 make_test!(
     test_click_link_py_unfocused,
     test_click_link_py_unfocused_core
@@ -1531,9 +1531,8 @@ async fn test_ctrl_click_non_editable_link_py_unfocused_core(
 // There, the Client takes Ctrl+click (Cmd+click on macOS) and Alt+Enter from
 // TinyMCE's link plugin, following links as it does everywhere else. Alt+Enter
 // follows the link holding the cursor, or the first link in a selected
-// non-editable element. See `takeLinkGestures` in
-// [tinymce-config.mts](../../../client/src/tinymce-config.mts) and `Link
-// navigation` in [implementation.md](../../../docs/implementation.md).
+// non-editable element. See <xref ref="cc-raY86Lp7Yn"></xref> and
+// <xref ref="cc-5HePIJjsN2"></xref>.
 make_test!(test_ctrl_click_link_py, test_ctrl_click_link_py_core);
 
 async fn test_ctrl_click_link_py_core(
@@ -1555,9 +1554,9 @@ async fn test_ctrl_click_link_py_core(
 }
 
 // A plain click on a link which opens in a new tab places the cursor, as on any
-// other link. The Server's sanitizer strips a link's `target` (see
-// `AMMONIA_OPTIONS` in [processing.rs](../../src/processing.rs)), so this test
-// gives the link the target which TinyMCE's link dialog sets for a new window.
+// other link. The Server's <xref ref="cc-sXGfLxGZDL">sanitizer</xref> strips a
+// link's `target`, so this test gives the link the target which TinyMCE's link
+// dialog sets for a new window.
 make_test!(test_click_new_tab_link_py, test_click_new_tab_link_py_core);
 
 async fn test_click_new_tab_link_py_core(
@@ -1649,8 +1648,8 @@ async fn test_alt_enter_non_editable_link_core(
 
 // The Client's context menu replaces the link plugin's. For an editable link,
 // it keeps the plugin's items for editing the link, while its "Open link"
-// follows the link as a Ctrl+click does. See `addLinkMenu` in
-// [tinymce-config.mts](../../../client/src/tinymce-config.mts).
+// follows the link as a Ctrl+click does. See
+// <xref ref="cc-CEM32HbPfj"></xref>.
 make_test!(test_open_link_py, test_open_link_py_core);
 
 async fn test_open_link_py_core(
@@ -1667,6 +1666,48 @@ async fn test_open_link_py_core(
     let link_css = click_into_link_doc_block(&driver, PLAIN_LINK_CSS).await?;
     open_link_from_context_menu(&driver, &link_css, MenuTrigger::Pointer, EDITABLE_LINK_MENU)
         .await?;
+    assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    Ok(())
+}
+
+// The keyboard opens the same menu on a selection which starts before a link
+// and spans it, following that link, as Alt+Enter does.
+make_test!(test_open_link_py_keyboard, test_open_link_py_keyboard_core);
+
+async fn test_open_link_py_keyboard_core(
+    // The Server, through which the test plays the IDE.
+    codechat_server: CodeChatEditorServerLog,
+    // The browser showing the Client.
+    driver: WebDriver,
+    // The directory in which to create the project.
+    test_dir: PathBuf,
+    // WebDriver's errors; failed checks panic instead.
+) -> Result<(), WebDriverError> {
+    let mut client_id =
+        load_link_project(&codechat_server, &driver, &test_dir, PLAIN_LINK_CSS).await?;
+    let link_css = click_into_link_doc_block(&driver, PLAIN_LINK_CSS).await?;
+    // Moving TinyMCE into the doc block ends by restoring the selection the
+    // click made, which would replace the one below; wait for the move to end.
+    let link =
+        assert_not_followed(&codechat_server, &driver, &mut client_id, PLAIN_LINK_CSS).await?;
+    // Select from the start of the link's paragraph through the link.
+    driver
+        .execute(
+            r#"const [link] = arguments;
+            const range = document.createRange();
+            range.setStart(link.parentElement, 0);
+            range.setEndAfter(link);
+            tinymce.get(0).selection.setRng(range);"#,
+            vec![link.to_json()?],
+        )
+        .await?;
+    open_link_from_context_menu(
+        &driver,
+        &link_css,
+        MenuTrigger::KeyboardOnSelection,
+        EDITABLE_LINK_MENU,
+    )
+    .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
     Ok(())
 }
@@ -1730,6 +1771,9 @@ enum MenuTrigger {
     // A click beside the link, which selects the non-editable element
     // enclosing it, then the keyboard's context menu shortcut.
     Keyboard,
+    // The keyboard's context menu shortcut alone, on the selection the test
+    // made.
+    KeyboardOnSelection,
 }
 
 // The non-editable content which the Markdown tests above place in `test.md`,
@@ -2079,43 +2123,9 @@ async fn open_link_from_context_menu(
                 .find(By::XPath("ancestor::*[@contenteditable='false'][1]"))
                 .await?;
             click_element_top_left(driver, &non_editable).await?;
-            // macOS has no keyboard shortcut which opens a context menu, so
-            // there, send the `contextmenu` event which such a shortcut
-            // produces elsewhere. TinyMCE treats this event as the keyboard's
-            // when its `button` isn't 2 (the right button), opening the menu
-            // on the selection.
-            if cfg!(target_os = "macos") {
-                driver
-                    .execute(
-                        r#"tinymce.get(0).getBody().dispatchEvent(
-                            new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-                        );"#,
-                        vec![],
-                    )
-                    .await?;
-            } else {
-                // Press Shift+F10. Chrome doesn't open a context menu for
-                // WebDriver's key actions, but does for a `rawKeyDown` sent
-                // through the DevTools protocol's
-                // [Input.dispatchKeyEvent](https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-dispatchKeyEvent).
-                let cdp = driver.cdp();
-                for event_type in ["rawKeyDown", "keyUp"] {
-                    cdp.send_raw(
-                        "Input.dispatchKeyEvent",
-                        json!({
-                            "type": event_type,
-                            // Shift.
-                            "modifiers": 8,
-                            // F10.
-                            "windowsVirtualKeyCode": 121,
-                            "key": "F10",
-                            "code": "F10",
-                        }),
-                    )
-                    .await?;
-                }
-            }
+            press_context_menu_shortcut(driver).await?;
         }
+        MenuTrigger::KeyboardOnSelection => press_context_menu_shortcut(driver).await?,
     }
     let menu_items = driver
         .query(By::Css(".tox-menu [role='menuitem']"))
@@ -2140,6 +2150,51 @@ async fn open_link_from_context_menu(
         .position(|label| label == "Open link")
         .unwrap();
     menu_items[open_link].click().await?;
+    Ok(())
+}
+
+// Open TinyMCE's context menu on the selection, as the keyboard's context menu
+// shortcut does.
+async fn press_context_menu_shortcut(
+    // The browser, with the Client's iframe selected.
+    driver: &WebDriver,
+    // WebDriver's errors.
+) -> Result<(), WebDriverError> {
+    // macOS has no keyboard shortcut which opens a context menu, so there, send
+    // the `contextmenu` event which such a shortcut produces elsewhere. TinyMCE
+    // treats this event as the keyboard's when its `button` isn't 2 (the right
+    // button), opening the menu on the selection.
+    if cfg!(target_os = "macos") {
+        driver
+            .execute(
+                r#"tinymce.get(0).getBody().dispatchEvent(
+                    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+                );"#,
+                vec![],
+            )
+            .await?;
+    } else {
+        // Press Shift+F10. Chrome doesn't open a context menu for WebDriver's
+        // key actions, but does for a `rawKeyDown` sent through the DevTools
+        // protocol's
+        // [Input.dispatchKeyEvent](https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-dispatchKeyEvent).
+        let cdp = driver.cdp();
+        for event_type in ["rawKeyDown", "keyUp"] {
+            cdp.send_raw(
+                "Input.dispatchKeyEvent",
+                json!({
+                    "type": event_type,
+                    // Shift.
+                    "modifiers": 8,
+                    // F10.
+                    "windowsVirtualKeyCode": 121,
+                    "key": "F10",
+                    "code": "F10",
+                }),
+            )
+            .await?;
+        }
+    }
     Ok(())
 }
 

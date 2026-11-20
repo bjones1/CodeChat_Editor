@@ -505,8 +505,7 @@ The CodeChat Editor client supports four modes:
     mode, this displays the TOC on the left and the file contents in the main
     area; otherwise, it's only the main area. See: \<gather here>.
 
-Link navigation
----------------
+<h2 id="cc-5HePIJjsN2">Link navigation</h2>
 
 Note: this section is specification; all other sections are documentation.
 

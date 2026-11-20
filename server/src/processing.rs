@@ -1191,7 +1191,7 @@ static MINIFY_OPTIONS: LazyLock<minify_html::Cfg> = LazyLock::new(|| {
     cfg
 });
 
-// A static config for Ammonia.
+// <a id="cc-sXGfLxGZDL"></a>A static config for Ammonia.
 static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
     let mut b = Builder::default();
     // Add custom tags produced during hydration, plus `input` (task list
