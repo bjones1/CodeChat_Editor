@@ -45,9 +45,9 @@ use tokio::time::sleep;
 
 // ### Local
 use crate::common::{
-    CodeChatEditorServerLog, DOC_BLOCK_CSS, TIMEOUT, assert_no_more_messages, beginning_of_line,
-    click_element_top_left, end_of_line, get_version, perform_loadfile, select_codechat_iframe,
-    skip_cursor_updates,
+    CodeChatEditorServerLog, DOC_BLOCK_CSS, TIMEOUT, assert_no_more_messages,
+    assert_only_cursor_updates, beginning_of_line, click_element_top_left, end_of_line,
+    get_version, perform_loadfile, select_codechat_iframe, skip_cursor_updates,
 };
 use crate::make_test;
 use code_chat_editor::{
@@ -1121,6 +1121,247 @@ async fn test_untranslatable_source_toast_core(
     Ok(())
 }
 
+// ### Lists in the Format menu
+//
+// The Format menu's "Bullet list" and "Numbered list" items each turn the
+// paragraph holding the caret into a list of their kind, and each is checked
+// while the caret is in such a list. See <xref ref="cc-5IjYcKOeVG"></xref>.
+// The menu bar is enabled only while the editor has focus; see
+// <xref ref="cc-7rW8Hk9XWI"></xref>.
+make_test!(test_format_menu_lists, test_format_menu_lists_core);
+
+async fn test_format_menu_lists_core(
+    // The Server, through which the test plays the IDE.
+    codechat_server: CodeChatEditorServerLog,
+    // The browser showing the Client.
+    driver: WebDriver,
+    // The directory holding `test.md`.
+    test_dir: PathBuf,
+    // WebDriver's errors; failed checks panic instead.
+) -> Result<(), WebDriverError> {
+    let path = canonicalize(test_dir.join("test.md")).unwrap();
+    let path_str = path.to_str().unwrap().to_string();
+    let orig_text = "Some text.\n";
+    perform_loadfile(
+        &codechat_server,
+        &test_dir,
+        "test.md",
+        Some((orig_text.to_string(), 0.0)),
+        false,
+        6.0,
+    )
+    .await;
+    select_codechat_iframe(&driver).await;
+
+    // The Client focuses the editor once it loads a Markdown file, enabling the
+    // menu bar. Once the editor loses focus, the menu bar is disabled.
+    let format_button = format_menu_button(&driver).await?;
+    format_button.wait_until().enabled().await?;
+    driver
+        .execute("document.activeElement.blur();", Vec::new())
+        .await?;
+    format_button.wait_until().not_enabled().await?;
+
+    // Place the caret in the paragraph, which enables the menu bar again.
+    let body_content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await?;
+    click_element_top_left(&driver, &body_content).await?;
+    format_button.wait_until().enabled().await?;
+    let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
+
+    // Outside a list, neither item is checked.
+    choose_format_menu_list_item(&driver, [false, false], Some("Bullet list")).await?;
+    assert_list(&driver, "ul").await?;
+    // A `StringDiff`'s indices count UTF-16 code units.
+    let bullet_list_text = "* Some text.\n";
+    let version = assert_list_update(
+        &codechat_server,
+        &mut client_id,
+        &path_str,
+        0.0,
+        StringDiff {
+            from: 0,
+            to: Some(orig_text.encode_utf16().count()),
+            insert: bullet_list_text.to_string(),
+        },
+    )
+    .await;
+
+    // In a bulleted list, only "Bullet list" is checked.
+    choose_format_menu_list_item(&driver, [true, false], Some("Numbered list")).await?;
+    assert_list(&driver, "ol").await?;
+    assert_list_update(
+        &codechat_server,
+        &mut client_id,
+        &path_str,
+        version,
+        StringDiff {
+            from: 0,
+            to: Some(bullet_list_text.encode_utf16().count()),
+            insert: "1. Some text.\n".to_string(),
+        },
+    )
+    .await;
+
+    // In a numbered list, only "Numbered list" is checked. Closing the menu
+    // without choosing an item leaves the document unedited.
+    choose_format_menu_list_item(&driver, [false, true], None).await?;
+    assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
+
+    Ok(())
+}
+
+// #### Support for this test
+//
+// The labels of the list items on the Format menu.
+const FORMAT_MENU_LIST_LABELS: [&str; 2] = ["Bullet list", "Numbered list"];
+
+// Find the button on TinyMCE's menu bar which opens the Format menu.
+async fn format_menu_button(
+    // The browser, with the Client's iframe selected.
+    driver: &WebDriver,
+    // The button, or WebDriver's error if it never appears.
+) -> Result<WebElement, WebDriverError> {
+    driver
+        .query(By::Css("#CodeChat-menu .tox-mbtn"))
+        .with_text("Format")
+        .desc("the Format menu's button")
+        .first()
+        .await
+}
+
+// Open the Format menu on TinyMCE's menu bar, check whether each of its list
+// items is checked, then choose one of its items.
+async fn choose_format_menu_list_item(
+    // The browser, with the Client's iframe selected.
+    driver: &WebDriver,
+    // Whether each item `FORMAT_MENU_LIST_LABELS` names should be checked.
+    expected_checked: [bool; 2],
+    // The label of the item to choose, or `None` to close the menu instead.
+    choose: Option<&str>,
+    // WebDriver's errors; failed checks panic instead.
+) -> Result<(), WebDriverError> {
+    format_menu_button(driver).await?.click().await?;
+    // A toggle menu item's role is `menuitemcheckbox`.
+    let menu_items = driver
+        .query(By::Css(".tox-menu [role^='menuitem']"))
+        .desc("the items of the Format menu")
+        .all_from_selector_required()
+        .await?;
+    // An item's text includes its keyboard shortcut, if any; its label
+    // doesn't.
+    let mut labels = Vec::new();
+    for menu_item in &menu_items {
+        labels.push(
+            menu_item
+                .find(By::Css(".tox-collection__item-label"))
+                .await?
+                .text()
+                .await?,
+        );
+    }
+    let find_item = |label: &str| {
+        let index = labels
+            .iter()
+            .position(|item_label| item_label == label)
+            .unwrap_or_else(|| {
+                panic!("The Format menu has no {label:?} item; its items are {labels:?}.")
+            });
+        &menu_items[index]
+    };
+
+    for (label, is_checked) in FORMAT_MENU_LIST_LABELS.iter().zip(expected_checked) {
+        assert_eq!(
+            find_item(label).attr("aria-checked").await?.as_deref(),
+            Some(if is_checked { "true" } else { "false" }),
+            "The Format menu's {label:?} item should be {}checked.",
+            if is_checked { "" } else { "un" }
+        );
+    }
+
+    match choose {
+        Some(label) => find_item(label).click().await?,
+        None => {
+            driver
+                .active_element()
+                .await?
+                .send_keys(Key::Escape)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+// Check that the doc block holds only a list of the kind `list_tag` names,
+// holding the paragraph `test_format_menu_lists` started with.
+async fn assert_list(
+    // The browser, with the Client's iframe selected.
+    driver: &WebDriver,
+    // The list's tag: `ul` or `ol`.
+    list_tag: &str,
+    // WebDriver's errors; failed checks panic instead.
+) -> Result<(), WebDriverError> {
+    let doc_block = driver.query(By::Css(DOC_BLOCK_CSS)).first().await?;
+    let items = doc_block
+        .find_all(By::Css(format!(":scope > {list_tag}:only-child > li")))
+        .await?;
+    assert_eq!(
+        items.len(),
+        1,
+        "Expected a single {list_tag} holding one item: {}",
+        doc_block.inner_html().await?
+    );
+    assert_eq!(items[0].text().await?, "Some text.");
+    Ok(())
+}
+
+// Receive the Client's update carrying the edit which turned the doc block
+// into a list, check its contents, and acknowledge it.
+async fn assert_list_update(
+    // The Server, through which the test plays the IDE.
+    codechat_server: &CodeChatEditorServerLog,
+    // The id of the next message the Client sends; updated as messages
+    // arrive.
+    client_id: &mut f64,
+    // The file the Client is editing.
+    path_str: &str,
+    // The version of the document the edit applies to.
+    version: f64,
+    // The edit the update should carry.
+    diff: StringDiff,
+    // The version of the document after the edit.
+) -> f64 {
+    let msg = next_unhandled_message(codechat_server, client_id, TIMEOUT)
+        .await
+        .expect("The Client sent no update carrying the edit.");
+    let client_version = get_version(&msg);
+    assert_eq!(
+        msg,
+        EditorMessage {
+            id: *client_id,
+            message: EditorMessageContents::Update(UpdateMessageContents {
+                file_path: path_str.to_string(),
+                cursor_position: Some(CursorPosition::Line(1)),
+                scroll_position: None,
+                is_re_translation: false,
+                contents: Some(CodeChatForWeb {
+                    metadata: SourceFileMetadata {
+                        mode: MARKDOWN_MODE.to_string(),
+                    },
+                    source: CodeMirrorDiffable::Diff(CodeMirrorDiff {
+                        doc: vec![diff],
+                        doc_blocks: vec![],
+                        version,
+                    }),
+                    version: client_version,
+                }),
+            })
+        }
+    );
+    codechat_server.send_result(*client_id, None).await.unwrap();
+    *client_id += MESSAGE_ID_INCREMENT;
+    client_version
+}
+
 // ### Links
 //
 // #### In non-editable content
@@ -1693,11 +1934,11 @@ async fn test_open_link_py_keyboard_core(
     // Select from the start of the link's paragraph through the link.
     driver
         .execute(
-            r#"const [link] = arguments;
+            r"const [link] = arguments;
             const range = document.createRange();
             range.setStart(link.parentElement, 0);
             range.setEndAfter(link);
-            tinymce.get(0).selection.setRng(range);"#,
+            tinymce.get(0).selection.setRng(range);",
             vec![link.to_json()?],
         )
         .await?;

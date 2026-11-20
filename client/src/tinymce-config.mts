@@ -111,6 +111,10 @@ export const init = async (
             // wants to edit. See the
             // [docs](https://www.tiny.cloud/docs/tinymce/latest/toolbar-configuration-options/#fixed_toolbar_container).
             fixed_toolbar_container: "#CodeChat-menu",
+            // Keep the menu bar in place even when the editor doesn't have
+            // focus, so the page doesn't shift when focus changes; instead,
+            // <xref ref="cc-7rW8Hk9XWI"></xref> disables it.
+            toolbar_persist: true,
             // Use the
             // [inline editing mode](https://www.tiny.cloud/docs/tinymce/latest/use-tinymce-inline/).
             inline: true,
@@ -124,6 +128,15 @@ export const init = async (
             // [menu](https://www.tiny.cloud/docs/tinymce/latest/menus-configuration-options/#menubar),
             // which is useless.
             menubar: "edit insert view format table tools help",
+            // TinyMCE's default Format menu, from `menu` in
+            // `tinymce/themes/silver/theme.js`, with the addition of the
+            // <xref ref="cc-5IjYcKOeVG">list menu items</xref>.
+            menu: {
+                format: {
+                    title: "Format",
+                    items: `bold italic underline strikethrough superscript subscript codeformat | styles blocks fontfamily fontsize align lineheight | ${BULLET_LIST_ITEM} ${NUMBERED_LIST_ITEM} | forecolor backcolor | language | removeformat`,
+                },
+            },
             // See
             // [License key](https://www.tiny.cloud/docs/tinymce/latest/license-key).
             license_key: "gpl",
@@ -196,6 +209,8 @@ export const init = async (
         });
         takeLinkGestures(editor);
         addLinkMenu(editor);
+        addListMenuItems(editor);
+        disableUiWhenBlurred(editor);
     };
 
     // Use these combined options to
@@ -363,4 +378,99 @@ const addLinkMenu = (
             }
         },
     });
+};
+
+// <h2 id="cc-5IjYcKOeVG">List menu items</h2>
+//
+// TinyMCE's
+// [docs](https://www.tiny.cloud/docs/tinymce/latest/advlist/#menu-items)
+// describe `bullist` and `numlist` menu items in the Format menu, but TinyMCE
+// registers these names only as toolbar buttons, which the Client hides. This
+// registers them as menu items. TinyMCE initializes its plugins after calling
+// `setup`, so a plugin registering its own menu items under these names would
+// replace these.
+//
+// TODO: remove this, and the Format menu in `init`, once TinyMCE provides these
+// menu items itself.
+const BULLET_LIST_ITEM = "bullist";
+const NUMBERED_LIST_ITEM = "numlist";
+
+const addListMenuItems = (
+    // The editor whose Format menu holds these items.
+    editor: Editor,
+) => {
+    for (const { name, text, icon, command } of [
+        {
+            name: BULLET_LIST_ITEM,
+            text: "Bullet list",
+            icon: "unordered-list",
+            command: "InsertUnorderedList",
+        },
+        {
+            name: NUMBERED_LIST_ITEM,
+            text: "Numbered list",
+            icon: "ordered-list",
+            command: "InsertOrderedList",
+        },
+    ]) {
+        editor.ui.registry.addToggleMenuItem(name, {
+            text,
+            icon,
+            onAction: () => editor.execCommand(command),
+            // TinyMCE rebuilds a menu's items each time it opens the menu, so
+            // this sets an item's state only once.
+            onSetup: (api) => {
+                api.setActive(editor.queryCommandState(command));
+                api.setEnabled(editor.selection.isEditable());
+            },
+        });
+    }
+};
+
+// <h2 id="cc-7rW8Hk9XWI">Disabling the menu bar without focus</h2>
+//
+// `toolbar_persist` stops TinyMCE from hiding its menu bar when the editor loses
+// focus. Without that, the menu bar would let the user edit content they can't
+// see: in a source file, TinyMCE moves out of a doc block scrolled out of view
+// and hides. So this disables the menu bar whenever TinyMCE would have hidden
+// it: while `editorManager.focusedEditor` isn't this editor. That's the state
+// behind the `focus` and `blur` events which TinyMCE's inline theme uses
+// (`render` in `tinymce/themes/silver/theme.js`); it changes only once focus
+// leaves both the editor and its own UI, so opening a menu or a dialog doesn't
+// disable the menu bar. `editor.hasFocus()` covers only the content area.
+//
+// Read-only mode is left alone. TinyMCE already disables the items which edit,
+// and `editor.ui.setEnabled(true)` does nothing in that mode, so a menu bar
+// disabled there would stay disabled once the editor regained focus.
+const disableUiWhenBlurred = (
+    // The editor whose menu bar this controls.
+    editor: Editor,
+) => {
+    const disableUnlessFocused = () => {
+        if (
+            editor.editorManager.focusedEditor !== editor &&
+            !editor.mode.isReadOnly()
+        ) {
+            editor.ui.setEnabled(false);
+        }
+    };
+    editor.on("focus", () => {
+        editor.ui.setEnabled(true);
+        // `setEnabled(true)` enables every control, including those which
+        // should stay disabled at the caret; a `NodeChange` restores their
+        // state.
+        editor.nodeChanged();
+    });
+    // TinyMCE updates `focusedEditor` only after dispatching `blur`. In design
+    // mode, the theme's `init` and `SwitchMode` handlers enable the menu bar,
+    // since they set each control's state from its context, such as the
+    // editor's mode. They run after this handler, which `setup` registers
+    // first. So wait for all of these to finish.
+    editor.on("blur init SwitchMode", () =>
+        queueMicrotask(disableUnlessFocused),
+    );
+    // The theme builds the menu bar after `init`, once its skin loads, then
+    // fires `NodeChange`. Its handler for that keeps the UI disabled when
+    // `editor.ui.isEnabled()` is false, and runs after this one.
+    editor.on("NodeChange", disableUnlessFocused);
 };
