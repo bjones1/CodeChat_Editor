@@ -1272,6 +1272,7 @@ static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
     // adding custom attributes?).
     .link_rel(None);
     allow_phrasing_attributes(&mut b);
+    allow_list_style_type(&mut b);
     b
 });
 
@@ -1351,6 +1352,7 @@ static CLEAN_FRAGMENT_HTML: LazyLock<Builder> = LazyLock::new(|| {
         .strip_comments(false)
         .link_rel(None);
     allow_phrasing_attributes(&mut b);
+    allow_list_style_type(&mut b);
     b
 });
 
@@ -1367,6 +1369,25 @@ fn allow_phrasing_attributes(
         .add_tag_attributes("bdi", &["dir"])
         .add_tag_attributes("data", &["value"])
         .add_tag_attributes("time", &["datetime"]);
+}
+
+/// Keep the numbering style of an ordered list. TinyMCE's list properties
+/// dialog (from the Format menu or the `lists` context menu) stores a lettered
+/// start (`b`, `C`, ...) as a `list-style-type` declaration in the list's
+/// `style` attribute; Markdown can't express this, so htmd keeps the list as
+/// HTML. `filter_style_properties` applies to every element allowing `style`,
+/// so allowing `style` on another element permits only this property there,
+/// too. It also replaces, rather than extends, the set of allowed properties,
+/// so every allowed property must be listed in this one call. For the same
+/// reason as `allow_phrasing_attributes`, every cleaner which can hold a list
+/// needs this.
+fn allow_list_style_type(
+    // The cleaner to update.
+    builder: &mut Builder<'static>,
+) {
+    builder
+        .add_tag_attributes("ol", &["style"])
+        .filter_style_properties(HashSet::from(["list-style-type"]));
 }
 
 /// A spec-compliant minifier.
