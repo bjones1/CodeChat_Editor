@@ -580,8 +580,8 @@ whose "Open link" item follows the link as a Ctrl+click does. A right click or
 long press on non-editable content beside its links offers no "Open link". With
 a non-editable element selected, the keyboard's context menu shortcut (the Menu
 key, or Shift+F10) shows the same menu, whose "Open link" item follows the
-element's first link, as Alt+Enter does. The Client also follows these links in the other ways it
-follows any link (see <xref ref="cc-5HePIJjsN2"></xref>):
+element's first link, as Alt+Enter does. The Client also follows these links in
+the other ways it follows any link (see <xref ref="cc-5HePIJjsN2"></xref>):
 
 * Ctrl+click (Cmd+click on macOS) follows the clicked link.
 * Alt+Enter, with the non-editable element selected, follows its first link.

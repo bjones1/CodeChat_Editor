@@ -124,7 +124,6 @@ Implementation
     * [extensions/VSCode/.gitignore](extensions/VSCode/.gitignore)
     * [builder/.gitignore](builder/.gitignore)
   * NPM/esbuild
-    * [HashReader.mts](client/src/HashReader.mts)
     * [client/package.json5](client/package.json5)
     * [client/tsconfig.json](client/tsconfig.json)
     * [client/eslint.config.js](client/eslint.config.js)

@@ -462,8 +462,8 @@ digraph {
     CCE_source -> esbuild
     esbuild -> "Bundled JavaScript"
     esbuild -> "Bundle metadata"
-    "Bundle metadata" -> "HashReader.mts"
-    "HashReader.mts" -> server_HTML
+    "Bundle metadata" -> "hashLocations.json" [label = "builder"]
+    "hashLocations.json" -> server_HTML
     CCE_webpage [label = "CodeChat Editor\nClient webpage"]
     "Bundled JavaScript" -> CCE_webpage
     server_HTML [label = "CodeChat Editor\nServer-generated\nHTML"]
