@@ -43,7 +43,7 @@ import {
     UpdateMessageContents,
 } from "./shared.mjs";
 import { onError, onDomContentLoaded } from "./CodeChatEditor.mjs";
-import { showToast as showToastCore } from "./show_toast.mjs";
+import { showToast as showToastCore, TOAST_NO_TIMEOUT } from "./show_toast.mjs";
 import { ResultErrTypes } from "./rust-types/ResultErrTypes.js";
 import { CursorPosition } from "./rust-types/CursorPosition.js";
 
@@ -86,6 +86,13 @@ class WebSocketComm {
     // reach the same session.
     outbox: EditorMessage[] = [];
 
+    // True once the Client has asked to close the websocket; see
+    // `closeWebsocket`.
+    closing = false;
+
+    // Called once `pendingMessages` empties; see `allAnswered`.
+    allAnsweredCallbacks: (() => void)[] = [];
+
     // The current filename of the file being edited. This is provided by the
     // IDE and passed back to it, but not otherwise used by the Framework.
     currentFilename: string | undefined = undefined;
@@ -118,12 +125,17 @@ class WebSocketComm {
         this.ws = new ReconnectingWebSocket!(wsUrl, undefined, {
             maxReconnectAttempts: 10,
         });
+
         this.ws.onopen = () => {
             consoleLog(
                 `CodeChat Editor Client: websocket to CodeChat Server open.`,
             );
             for (const em of this.outbox.splice(0)) {
                 this.send(em);
+            }
+            // Finish a close requested while the websocket reconnected.
+            if (this.closing) {
+                this.ws.close();
             }
         };
 
@@ -138,6 +150,23 @@ class WebSocketComm {
             _event: Event,
         ) => {
             consoleLog("CodeChat Editor Client: websocket closed.");
+            // If this came after a `RequestClose` message, then the Client data
+            // is now saved and it's safe to close the window. See
+            // <xref ref="cc-QJkiGAm66X"></xref>.
+            if (this.closing) {
+                window.close();
+                // A browser lets a script close only a window it opened or a
+                // top-level window whose history holds a single page; a VSCode
+                // webview shows this page in an iframe, which can't be closed.
+                // If the window stays open, report that the editor closed. See
+                // [Window.close()](https://developer.mozilla.org/en-US/docs/Web/API/Window/close).
+                if (!window.closed) {
+                    showToast(
+                        "The CodeChat Editor has closed. You may now close this window.",
+                        TOAST_NO_TIMEOUT,
+                    );
+                }
+            }
         };
 
         // Handle websocket messages.
@@ -315,7 +344,7 @@ class WebSocketComm {
                     if (pendingMessage !== undefined) {
                         const { timerId, resolve } = pendingMessage;
                         clearTimeout(timerId);
-                        delete this.pendingMessages[id];
+                        this.removePending(id);
                         resolve(resultContents);
                     }
 
@@ -342,10 +371,29 @@ class WebSocketComm {
                     break;
                 }
 
+                // <span id="cc-QJkiGAm66X">Server-requested (graceful)
+                // shutdown</span>.
                 case "RequestClose": {
-                    this.enqueue(async () =>
-                        this.sendResult(id, await saveClient("closing")),
-                    );
+                    // Prevent further edits when shutting down.
+                    getClient()?.setReadOnly(true);
+                    this.enqueue(async () => {
+                        const saveError = await saveClient("closing");
+                        // Per the shutdown protocol (see `client_websocket` in
+                        // [webserver.rs](../../server/src/webserver.rs)), wait
+                        // for the Server to answer every message sent before
+                        // closing the websocket. `saveClient` waited only for
+                        // the save's `Update`; the Server answers some messages
+                        // itself but forwards others to the IDE, so an earlier
+                        // message, such as an autosave, may still be
+                        // unanswered. Reply only then, too: once the IDE has
+                        // this reply, it may close the Client before those
+                        // answers arrive.
+                        await this.allAnswered();
+                        this.sendResult(id, saveError);
+                        // After the websocket closes, the resulting event will
+                        // close this window.
+                        this.closeWebsocket();
+                    });
                     break;
                 }
 
@@ -430,8 +478,46 @@ class WebSocketComm {
         this.pendingMessages[messageId]?.resolve({
             Err: { MessageTimeout: messageId },
         });
-        delete this.pendingMessages[messageId];
+        this.removePending(messageId);
         reportError(`Error: server timeout for message id ${messageId}`);
+    };
+
+    // Stop tracking a message whose `Result` arrived or timed out.
+    removePending = (
+        // The message's id.
+        id: number,
+    ) => {
+        delete this.pendingMessages[id];
+        if (Object.keys(this.pendingMessages).length === 0) {
+            for (const callback of this.allAnsweredCallbacks.splice(0)) {
+                callback();
+            }
+        }
+    };
+
+    // Resolve once every message sent so far has received its `Result` or
+    // timed out. A message held in the `outbox` starts its timeout only when
+    // sent, so while the websocket reconnects, this waits for the reconnection.
+    allAnswered = () =>
+        new Promise<void>((resolve) => {
+            if (Object.keys(this.pendingMessages).length === 0) {
+                resolve();
+            } else {
+                this.allAnsweredCallbacks.push(resolve);
+            }
+        });
+
+    // Close the websocket once the `outbox` is sent. While the websocket
+    // reconnects, closing it would either discard the `outbox` or, when a
+    // reconnection is already scheduled, leave that reconnection to open a
+    // websocket which then stays open (see `close` in
+    // `ReconnectingWebSocket.cjs`). Instead, `onopen` closes the websocket
+    // after sending the `outbox`.
+    closeWebsocket = () => {
+        this.closing = true;
+        if (this.ws.readyState === WebSocket.OPEN) {
+            this.ws.close();
+        }
     };
 
     // Send a message to the Server or, while the websocket reconnects, hold it
@@ -685,12 +771,18 @@ declare global {
     }
 }
 
-const showToast = (text: string) => {
+const showToast = (
+    // The message to show.
+    text: string,
+    // How long to show the toast, in ms, or `TOAST_NO_TIMEOUT`; omit this for
+    // the default.
+    duration?: number,
+) => {
     const client = getClient();
     if (client === undefined) {
-        showToastCore(text);
+        showToastCore(text, duration);
     } else {
-        client.showToast(text);
+        client.showToast(text, duration);
     }
 };
 

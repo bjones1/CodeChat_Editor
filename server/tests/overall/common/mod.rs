@@ -38,6 +38,7 @@ use std::{
     fs,
     panic::AssertUnwindSafe,
     path::{Path, PathBuf},
+    pin::pin,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
@@ -53,7 +54,7 @@ use thirtyfour::{
     LoggingPrefsLogLevel, TypingData, WebDriver, WebElement, error::WebDriverError,
     prelude::ElementQueryable,
 };
-use tokio::time::sleep;
+use tokio::{select, time::sleep};
 use tracing::{debug, error, info, warn};
 use tracing_log::LogTracer;
 use tracing_subscriber::EnvFilter;
@@ -439,20 +440,24 @@ pub async fn harness<
     // it to Rust logging. Do this even when the test failed or panicked, since
     // the console output often explains the failure.
     forward_browser_logs(&driver).await;
+    // Stop the Server while the browser still shows the Client, since stopping
+    // the Server first asks the Client to save and close. Dropping the last
+    // reference to the Server then drops its caches, which stops their
+    // watchers: the Server keeps watching a project's directory after its last
+    // connection closes (see the LRU map of project caches in
+    // `cache-spec.md`), and re-reads that directory as files in it are deleted.
+    // Report a failure to close only after the cleanup below, so that the
+    // browser and the temporary directories are always removed.
+    let stop_result = match Arc::into_inner(server).and_then(OnceLock::into_inner) {
+        Some(server) => stop_server_as_ide(&server).await,
+        None => Ok(()),
+    };
     // Always explicitly close the browser. On a loaded machine, chromedriver has
     // dropped the request to close it, though the browser closed; dropping the
     // failed `WebDriver` then repeats the request. This says nothing about the
     // code under test, so only warn.
     if let Err(err) = driver.quit().await {
         warn!("Unable to quit the browser: {err}");
-    }
-    // Then stop the Server, which keeps watching a project's directory after
-    // its last connection closes (see the LRU map of project caches in
-    // `cache-spec.md`), and re-reads that directory as files in it are
-    // deleted. Dropping the last reference to the Server drops its caches,
-    // which stops their watchers.
-    if let Some(server) = Arc::into_inner(server).and_then(OnceLock::into_inner) {
-        server.stop_server().await;
     }
     // Report any errors produced when removing the temporary directory.
     remove_dir(temp_dir.into_persistent().path(), REMOVE_TEMP_DIR_TIMEOUT).await?;
@@ -465,10 +470,62 @@ pub async fn harness<
         warn!("Unable to remove Chrome's profile: {err}");
     }
 
-    ret.unwrap_or_else(
+    let ret = ret.unwrap_or_else(
         // Convert a panic to an error.
         |err| Err::<(), Box<dyn Error + Send + Sync>>(Box::from(format!("{err:#?}"))),
-    )
+    );
+    match stop_result {
+        // A test which passed must leave the Client able to close cleanly.
+        Err(err) if ret.is_ok() => {
+            Err(Box::from(format!("The Client didn't close cleanly: {err}")))
+        }
+        // A failed test may leave the Client in any state, so the test's own
+        // error explains more than this one.
+        Err(err) => {
+            warn!("The Client didn't close cleanly: {err}");
+            ret
+        }
+        Ok(()) => ret,
+    }
+}
+
+// Stop the Server, playing the IDE while it does so. `stop_server` sends the
+// Client a `RequestClose`; the Client then saves, replies, and closes its
+// websocket. Both the save's `Update` and the reply reach the IDE only through
+// `get_message`, which the VSCode extension's message loop calls; without a
+// caller, `stop_server` waits until the reply times out.
+async fn stop_server_as_ide(
+    // The Server to stop.
+    server: &CodeChatEditorServer,
+    // `stop_server`'s report of whether the Client closed cleanly.
+) -> std::io::Result<()> {
+    let mut stop = pin!(server.stop_server());
+    loop {
+        select! {
+            result = &mut stop => return result,
+            Some(msg) = server.get_message() => match msg.message {
+                // The Client's save before closing, or an update which a failed
+                // test left unanswered.
+                EditorMessageContents::Update(_) => {
+                    if let Err(err) = server.send_result(msg.id, None).await {
+                        warn!("Unable to acknowledge update {}: {err}", msg.id);
+                    }
+                }
+                // Answer as an IDE without that file open would, so that the
+                // Server reads it from disk.
+                EditorMessageContents::LoadFile(..) => {
+                    if let Err(err) = server.send_result_loadfile(msg.id, None).await {
+                        warn!("Unable to answer LoadFile {}: {err}", msg.id);
+                    }
+                }
+                // Includes timeouts for requests which a failed test left
+                // unanswered.
+                EditorMessageContents::Result(_) => {}
+                EditorMessageContents::Closed => debug!("The Client closed."),
+                message => warn!("Unexpected message {} while closing: {message:?}", msg.id),
+            },
+        }
+    }
 }
 
 // How long `remove_dir` keeps retrying to remove a test's temporary directory,

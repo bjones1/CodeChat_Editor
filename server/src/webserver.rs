@@ -1341,9 +1341,9 @@ pub fn client_websocket<S: BuildHasher + 'static>(
         // 2).
         //
         // 1. The IDE plugin needs to close.
-        //    1. The IDE plugin sends a `Closed` message.
+        //    1. The IDE plugin sends a `RequestClose` message.
         //    2. The Client replies with a `Result` message, acknowledging the
-        //       close. It sends an `Update` message if necessary to save the
+        //       close. It first sends an `Update` message if necessary to save the
         //       current file.
         //    3. After receiving the acknowledge from the Update message (if
         //       sent), the Client closes the websocket. The rest of this

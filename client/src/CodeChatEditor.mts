@@ -127,7 +127,7 @@ declare global {
                 cursorPosition?: CursorPosition,
                 scrollLine?: number,
             ) => void;
-            showToast: (text: string) => void;
+            showToast: (text: string, duration?: number) => void;
             setReadOnly: (readOnly: boolean) => void;
             // True once the Framework begins replacing this page; see
             // `setRootIframeSrc` in

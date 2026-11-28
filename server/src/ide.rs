@@ -58,6 +58,7 @@ use tokio::{
     sync::{
         Mutex,
         mpsc::{self, Receiver, Sender},
+        oneshot,
     },
     task::JoinHandle,
     time::sleep,
@@ -71,7 +72,7 @@ use crate::{
     translation::{CreatedTranslationQueues, create_translation_queues},
     webserver::{
         self, CursorPosition, EditorMessage, EditorMessageContents, INITIAL_IDE_MESSAGE_ID,
-        MESSAGE_ID_INCREMENT, REPLY_TIMEOUT_MS, ResultErrTypes, ResultOkTypes,
+        MESSAGE_ID_INCREMENT, MessageResult, REPLY_TIMEOUT_MS, ResultErrTypes, ResultOkTypes,
         UpdateMessageContents, WebAppState,
     },
 };
@@ -94,17 +95,47 @@ async fn start_server(
     server.await
 }
 
+/// A message sent by `send_message_timeout` whose `Result` hasn't arrived yet.
+struct PendingMessage {
+    /// Produces a `MessageTimeout` error if the `Result` doesn't arrive in
+    /// time.
+    timer: JoinHandle<()>,
+    /// Where to deliver the `Result` or timeout error for a caller awaiting
+    /// it; `None` reports them through `get_message` instead.
+    result_tx: Option<oneshot::Sender<MessageResult>>,
+}
+
+/// The state of the Client.
+#[derive(PartialEq)]
+enum RunState {
+    /// The client is running.
+    Running,
+    /// The Client shutdown process has started.
+    Stopping,
+    /// Don't allow sending any more messages except a `Result`.
+    StoppingNoMessages,
+    /// The Client has stopped. Refuse calls to `get_message`.
+    Stopped,
+}
+
 // Provide a class to start and stop the server. All its fields are opaque,
 // since only Rust should use them.
 pub struct CodeChatEditorServer {
     app_state: WebAppState,
     server_handle: ServerHandle,
+    state: std::sync::Mutex<RunState>,
     from_ide_tx: Sender<EditorMessage>,
-    to_ide_rx: Arc<Mutex<Receiver<EditorMessage>>>,
-    current_id: Arc<Mutex<f64>>,
-    pending_messages: Arc<Mutex<HashMap<u64, JoinHandle<()>>>>,
-    expired_messages_tx: Sender<f64>,
-    expired_messages_rx: Arc<Mutex<Receiver<f64>>>,
+    /// The queues which `get_message` reads: messages for the IDE, then the IDs
+    /// of messages whose `Result` never arrived. `get_message` always reads
+    /// both, so one lock guards them. It's a Tokio `Mutex`, since `get_message`
+    /// holds it across `recv().await`.
+    receivers: Mutex<(Receiver<EditorMessage>, Receiver<f64>)>,
+    current_id: std::sync::Mutex<f64>,
+    /// Unlike `receivers`, this and `expired_messages_tx` are never locked
+    /// across an `await`, which keeps `get_message` cancel-safe.
+    pending_messages: Arc<std::sync::Mutex<HashMap<u64, PendingMessage>>>,
+    /// `None` once `stop_server` has closed the expired-message queue.
+    expired_messages_tx: std::sync::Mutex<Option<Sender<f64>>>,
 }
 
 impl CodeChatEditorServer {
@@ -157,44 +188,83 @@ impl CodeChatEditorServer {
         Ok(CodeChatEditorServer {
             app_state,
             server_handle,
+            state: std::sync::Mutex::new(RunState::Running),
             from_ide_tx: websocket_queues.from_websocket_tx,
-            to_ide_rx: Arc::new(Mutex::new(websocket_queues.to_websocket_rx)),
+            receivers: Mutex::new((websocket_queues.to_websocket_rx, expired_messages_rx)),
             // Use a unique ID for each websocket message sent. See the
             // Implementation section on Message IDs for more information.
-            current_id: Arc::new(Mutex::new(INITIAL_IDE_MESSAGE_ID)),
-            pending_messages: Arc::new(Mutex::new(HashMap::new())),
-            expired_messages_tx,
-            expired_messages_rx: Arc::new(Mutex::new(expired_messages_rx)),
+            current_id: std::sync::Mutex::new(INITIAL_IDE_MESSAGE_ID),
+            pending_messages: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            expired_messages_tx: std::sync::Mutex::new(Some(expired_messages_tx)),
         })
     }
 
-    // This returns `None` if both the incoming-message queue and the
-    // expired-message queue are closed, or the next available message
-    // (an incoming message, or a synthetic timeout `Result` for an
-    // unacknowledged message) otherwise.
+    /// This returns `None` if both the incoming-message queue and the
+    /// expired-message queue are closed, or the next available message (an
+    /// incoming message, or a synthetic timeout `Result` for an unacknowledged
+    /// message) otherwise. A `Result` which a caller of `send_message_timeout`
+    /// awaits goes to that caller instead. This is cancel-safe: once a message
+    /// is received, nothing awaits before it's delivered, so dropping this
+    /// future (as `get_message_timeout` does) never loses a message.
     pub async fn get_message(&self) -> Option<EditorMessage> {
         // Get a message -- either an expired message result or an incoming
         // message.
-        let mut to_ide_rx = self.to_ide_rx.lock().await;
-        let mut expired_messages_rx = self.expired_messages_rx.lock().await;
-        select! {
-            Some(m) = to_ide_rx.recv() => {
-                // Cancel the timer on this pending message.
-                if let Some(task) = self.pending_messages.lock().await.remove(&m.id.to_bits()) {
-                    task.abort();
-                }
-                // Return it.
-                Some(m)
-            },
-            Some(id) = expired_messages_rx.recv() =>
-                // Report this unacknowledged message.
-                Some(
-                    EditorMessage {
-                        id,
-                        message: EditorMessageContents::Result(Err(webserver::ResultErrTypes::MessageTimeout(id)))
+        let mut receivers = self.receivers.lock().await;
+        let (to_ide_rx, expired_messages_rx) = &mut *receivers;
+        loop {
+            if *self.state.lock().expect("mutex poisoned.") == RunState::Stopped {
+                return None;
+            }
+            select! {
+                Some(EditorMessage { id, message }) = to_ide_rx.recv() => {
+                    if message == EditorMessageContents::Closed {
+                        *self.state.lock().expect("mutex poisoned.") = RunState::Stopped;
                     }
-                ),
-            else => None,
+                    // Cancel the timer on this pending message.
+                    let Some(pending) = self
+                        .pending_messages
+                        .lock()
+                        .expect("mutex poisoned.")
+                        .remove(&id.to_bits())
+                    else {
+                        return Some(EditorMessage { id, message });
+                    };
+                    pending.timer.abort();
+                    match (pending.result_tx, message) {
+                        (Some(result_tx), EditorMessageContents::Result(result)) => {
+                            // If the awaiting caller was cancelled, no one
+                            // else wants this `Result`, so drop it.
+                            let _ = result_tx.send(result);
+                        }
+                        (_, message) => return Some(EditorMessage { id, message }),
+                    }
+                },
+                Some(id) = expired_messages_rx.recv() => {
+                    // A timer which expired as `stop_server` ran may still
+                    // deliver its message; since the server stopped, don't
+                    // report it.
+                    if self
+                        .expired_messages_tx
+                        .lock()
+                        .expect("mutex poisoned.")
+                        .is_none()
+                    {
+                        continue;
+                    }
+                    // Report this unacknowledged message.
+                    return Some(
+                        EditorMessage {
+                            id,
+                            message: EditorMessageContents::Result(Err(webserver::ResultErrTypes::MessageTimeout(id)))
+                        }
+                    );
+                },
+                else => {
+                    // The websocket is closed or the expired messages queue is closed; either indicates the Client has shut down.
+                    *self.state.lock().expect("mutex poisoned.") = RunState::Stopped;
+                    return None;
+                }
+            }
         }
     }
 
@@ -206,16 +276,27 @@ impl CodeChatEditorServer {
         }
     }
 
-    // Send the provided message contents; add in an ID and add this to the list
-    // of pending messages. This produces a timeout if a matching `Result`
-    // message isn't received with the timeout.
+    /// Send the provided message contents; add in an ID and add this to the
+    /// list of pending messages. This produces a timeout if a matching
+    /// `Result` message isn't received within the timeout.
     async fn send_message_timeout(
         &self,
+        // The message to send.
         editor_message_contents: EditorMessageContents,
+        // Where to deliver this message's `Result` or timeout error, or `None`
+        // to report them through `get_message`.
+        result_tx: Option<oneshot::Sender<MessageResult>>,
+        // The ID assigned to the sent message.
     ) -> std::io::Result<f64> {
+        if *self.state.lock().expect("mutex poisoned.") == RunState::StoppingNoMessages {
+            return Err(std::io::Error::other(
+                "Cannot send messages during shutdown.",
+            ));
+        }
+
         // Get and update the current ID.
         let id = {
-            let mut id = self.current_id.lock().await;
+            let mut id = self.current_id.lock().expect("mutex poisoned.");
             let old_id = *id;
             *id += MESSAGE_ID_INCREMENT;
             old_id
@@ -227,40 +308,100 @@ impl CodeChatEditorServer {
         };
 
         // Start a timeout in case the message isn't acknowledged.
-        let expired_messages_tx = self.expired_messages_tx.clone();
-        // Important: there's already a Tokio runtime since this is an async
-        // function. Use that to spawn a new task; there's not an Actix
-        // System/Arbiter running in this thread.
-        let waiting_task = Handle::current().spawn(async move {
-            sleep(REPLY_TIMEOUT_MS).await;
-            // Since the websocket failed to send a `Result`, produce a timeout
-            // `Result` for it.
-            if let Err(err) = expired_messages_tx.send(id).await {
-                error!("Error -- unable to send expired message: {err}");
-            }
-        });
-        // Add this to the list of pending message.
-        self.pending_messages
-            .lock()
-            .await
-            .insert(editor_message.id.to_bits(), waiting_task);
+        //
+        // Hold this lock until the message is pending. `stop_server` takes
+        // the `Sender` under this lock before discarding pending messages,
+        // so each message either becomes pending in time to be discarded or
+        // finds the server stopped. To avoid deadlock, always lock
+        // `expired_messages_tx` before `pending_messages`.
+        {
+            let expired_messages_tx_guard =
+                self.expired_messages_tx.lock().expect("mutex poisoned.");
+            let expired_messages_tx = expired_messages_tx_guard
+                .clone()
+                .ok_or_else(|| std::io::Error::other("Server stopped"))?;
+            let pending_messages = self.pending_messages.clone();
+            // Important: there's already a Tokio runtime since this is an async
+            // function. Use that to spawn a new task; there's not an Actix
+            // System/Arbiter running in this thread.
+            let timer = Handle::current().spawn(async move {
+                sleep(REPLY_TIMEOUT_MS).await;
+                // Since the websocket failed to send a `Result`, produce a
+                // timeout `Result` for it. Deliver it directly to an awaiting
+                // caller, rather than through `get_message`, so that the caller
+                // wakes even if nothing is calling `get_message`.
+                //
+                // Removing this message's entry under the lock decides who
+                // handles it: `get_message` and `stop_server` remove the entry
+                // before aborting this timer, but this task may already be past
+                // its `sleep` when the abort arrives.
+                let pending = pending_messages
+                    .lock()
+                    .expect("mutex poisoned.")
+                    .remove(&id.to_bits());
+                match pending {
+                    // The `Result` arrived or the server stopped; there's
+                    // nothing to report.
+                    None => {}
+                    Some(PendingMessage {
+                        result_tx: Some(result_tx),
+                        ..
+                    }) => {
+                        // If the awaiting caller was cancelled, no one else
+                        // wants this timeout, so drop it.
+                        let _ = result_tx.send(Err(ResultErrTypes::MessageTimeout(id)));
+                    }
+                    Some(PendingMessage {
+                        result_tx: None, ..
+                    }) => {
+                        if let Err(err) = expired_messages_tx.send(id).await {
+                            error!("Error -- unable to send expired message: {err}");
+                        }
+                    }
+                }
+            });
+            // Add this to the list of pending messages.
+            self.pending_messages
+                .lock()
+                .expect("mutex poisoned.")
+                .insert(id.to_bits(), PendingMessage { timer, result_tx });
+        }
 
-        self.send_message_raw(editor_message).await?;
+        if let Err(err) = self.send_message_raw(editor_message).await {
+            // No `Result` will arrive for a message which was never sent, so
+            // discard it rather than later report a timeout for it.
+            if let Some(pending) = self
+                .pending_messages
+                .lock()
+                .expect("mutex poisoned.")
+                .remove(&id.to_bits())
+            {
+                pending.timer.abort();
+            }
+            return Err(err);
+        }
         Ok(id)
     }
 
     // Send a message with no timeout or other additional steps.
     async fn send_message_raw(&self, editor_message: EditorMessage) -> std::io::Result<()> {
-        self.from_ide_tx
-            .send(editor_message)
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))
+        if *self.state.lock().expect("mutex poisoned.") == RunState::Stopped {
+            Err(std::io::Error::other(
+                "Cannot send messages to closed client.",
+            ))
+        } else {
+            self.from_ide_tx
+                .send(editor_message)
+                .await
+                .map_err(|e| std::io::Error::other(e.to_string()))
+        }
     }
 
     pub async fn send_message_opened(&self, hosted_in_ide: bool) -> std::io::Result<f64> {
-        self.send_message_timeout(EditorMessageContents::Opened(webserver::IdeType::VSCode(
-            hosted_in_ide,
-        )))
+        self.send_message_timeout(
+            EditorMessageContents::Opened(webserver::IdeType::VSCode(hosted_in_ide)),
+            None,
+        )
         .await
     }
 
@@ -268,8 +409,11 @@ impl CodeChatEditorServer {
         &self,
         capture_event: CaptureEventWire,
     ) -> std::io::Result<f64> {
-        self.send_message_timeout(EditorMessageContents::Capture(Box::new(capture_event)))
-            .await
+        self.send_message_timeout(
+            EditorMessageContents::Capture(Box::new(capture_event)),
+            None,
+        )
+        .await
     }
 
     #[must_use]
@@ -312,7 +456,7 @@ impl CodeChatEditorServer {
     // binary/None if ignored) is ignored by the server, so it's always sent as
     // `None`.
     pub async fn send_message_current_file(&self, url: String) -> std::io::Result<f64> {
-        self.send_message_timeout(EditorMessageContents::CurrentFile(url, None))
+        self.send_message_timeout(EditorMessageContents::CurrentFile(url, None), None)
             .await
     }
 
@@ -326,24 +470,27 @@ impl CodeChatEditorServer {
         cursor_position: Option<u32>,
         scroll_position: Option<f64>,
     ) -> std::io::Result<f64> {
-        self.send_message_timeout(EditorMessageContents::Update(UpdateMessageContents {
-            file_path,
-            cursor_position: cursor_position.map(CursorPosition::Line),
-            scroll_position,
-            is_re_translation: false,
-            contents: option_contents.map(|contents| CodeChatForWeb {
-                metadata: SourceFileMetadata {
-                    // The IDE doesn't need to provide the `mode`; this will
-                    // determined by the server.
-                    mode: String::new(),
-                },
-                source: CodeMirrorDiffable::Plain(CodeMirror {
-                    doc: contents.0,
-                    doc_blocks: vec![],
+        self.send_message_timeout(
+            EditorMessageContents::Update(UpdateMessageContents {
+                file_path,
+                cursor_position: cursor_position.map(CursorPosition::Line),
+                scroll_position,
+                is_re_translation: false,
+                contents: option_contents.map(|contents| CodeChatForWeb {
+                    metadata: SourceFileMetadata {
+                        // The IDE doesn't need to provide the `mode`; this will
+                        // determined by the server.
+                        mode: String::new(),
+                    },
+                    source: CodeMirrorDiffable::Plain(CodeMirror {
+                        doc: contents.0,
+                        doc_blocks: vec![],
+                    }),
+                    version: contents.1,
                 }),
-                version: contents.1,
             }),
-        }))
+            None,
+        )
         .await
     }
 
@@ -378,14 +525,70 @@ impl CodeChatEditorServer {
         .await
     }
 
-    // This returns after the server shuts down.
-    pub async fn stop_server(&self) {
-        self.server_handle.stop(true).await;
-        // Since the server is closing, don't report any expired message.
-        self.expired_messages_rx.lock().await.close();
-        // Stop all running timers, now that no new messages will arrive.
-        for (_id, join_handle) in self.pending_messages.lock().await.drain() {
-            join_handle.abort();
+    /// Send a request to close the Client, then wait for its response. The
+    /// Client saves before replying, and both that save's `Update` and the
+    /// reply arrive through `get_message`; unless another task is calling it
+    /// (as the VSCode extension's message loop does), this returns only after
+    /// the timeout.
+    async fn wait_request_close(
+        &self,
+        // The Client's reply, or a `MessageTimeout` error if it didn't reply in
+        // time. This is an `Err` only if the request couldn't be sent or the
+        // server stopped before the reply arrived.
+    ) -> std::io::Result<()> {
+        if *self.state.lock().expect("mutex poisoned.") != RunState::Running {
+            // If this was already called, don't re-run it.
+            return Ok(());
         }
+        *self.state.lock().expect("mutex poisoned.") = RunState::Stopping;
+        let (result_tx, result_rx) = oneshot::channel();
+        self.send_message_timeout(EditorMessageContents::RequestClose, Some(result_tx))
+            .await?;
+        // Prevent any other messages from going out.
+        *self.state.lock().expect("mutex poisoned.") = RunState::StoppingNoMessages;
+        let Ok(client_response) = result_rx.await else {
+            // An error here means the `Result` couldn't be delivered, because the queue shut down. This means the Client shut down before it could respond. While there might be unsaved data, the current design doesn't provide a way to avoid this. Rather than report an error, simply indicate that the Client was closed.
+            return Ok(());
+        };
+        match client_response {
+            Ok(ResultOkTypes::Void) => Ok(()),
+            Ok(ResultOkTypes::LoadFile(lf)) => Err(std::io::Error::other(format!(
+                "closing Client: Client replied with unexpected LoadFile {lf:#?}"
+            ))),
+            Err(err) => Err(std::io::Error::other(format!("closing client: {err}"))),
+        }
+    }
+
+    /// This returns after the server shuts down. It must be safe for the IDE to
+    /// call multiple times (between the awaits below) to help keep the IDE code
+    /// simpler. The server is always shut down; any errors indicate problems
+    /// shutting the Client down.
+    pub async fn stop_server(&self) -> std::io::Result<()> {
+        // Wait until the server shutdown finishes to return with an error.
+        let result = self.wait_request_close().await;
+        // The Client is closed or unresponsive; prevent further `get_message` calls.
+        *self.state.lock().expect("mutex poisoned.") = RunState::Stopped;
+        self.server_handle.stop(true).await;
+        // Take the `Sender` before discarding pending messages: afterwards,
+        // `send_message_timeout` fails instead of adding a pending message
+        // which the loop below would miss. Since the server is closing, don't
+        // report any expired message: `get_message` discards those received
+        // once the `Sender` is gone, and dropping it closes the queue once the
+        // timers drop their clones of it.
+        self.expired_messages_tx
+            .lock()
+            .expect("mutex poisoned.")
+            .take();
+        // Stop all running timers. Dropping each `result_tx` wakes any caller
+        // still awaiting a `Result`.
+        for (_id, pending) in self
+            .pending_messages
+            .lock()
+            .expect("mutex poisoned.")
+            .drain()
+        {
+            pending.timer.abort();
+        }
+        result
     }
 }

@@ -188,7 +188,7 @@ impl CodeChatEditorServer {
 
     // This returns after the server shuts down.
     #[napi]
-    pub async fn stop_server(&self) {
-        self.0.stop_server().await;
+    pub async fn stop_server(&self) -> std::io::Result<()> {
+        self.0.stop_server().await
     }
 }

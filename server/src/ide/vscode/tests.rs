@@ -49,10 +49,10 @@ use tokio_tungstenite::{
 
 use crate::webserver::{
     EditorMessage, EditorMessageContents, INITIAL_CLIENT_MESSAGE_ID, INITIAL_IDE_MESSAGE_ID,
-    INITIAL_MESSAGE_ID, IdeType, MESSAGE_ID_INCREMENT, ResultErrTypes,
+    INITIAL_MESSAGE_ID, IdeType, MESSAGE_ID_INCREMENT, RESERVED_MESSAGE_ID, ResultErrTypes,
 };
 use crate::{
-    ide::vscode::VscodeRoutes,
+    ide::{CodeChatEditorServer, vscode::VscodeRoutes},
     translation::{EolType, find_eol_type},
     webserver::{init_server, setup_server, test_root_path},
 };
@@ -1731,6 +1731,65 @@ async fn test_vscode_ide_websocket5() {
             _ => panic!("Unexpected message."),
         }
     }
+
+    check_logger_errors(0);
+    // Report any errors produced when removing the temporary directory.
+    temp_dir.close().unwrap();
+}
+
+/// Read the next message which the Server sends to a `CodeChatEditorServer`.
+async fn read_ide(
+    // The IDE's interface to the Server.
+    ide: &CodeChatEditorServer,
+    // The message read.
+) -> EditorMessage {
+    ide.get_message_timeout(Duration::from_secs(6))
+        .await
+        .expect("Timeout waiting for IDE message")
+}
+
+/// Start a `CodeChatEditorServer`, then open the Client in the VSCode browser
+/// through it, as `open_client` does through the IDE websocket. This doesn't
+/// connect a Client websocket. It returns the temporary directory holding the
+/// Server's capture spool, the Server, and the raw connection ID which a Client
+/// websocket connects with. (rustfmt moves a return-value comment placed in an
+/// empty parameter list onto the signature's first line.)
+async fn prep_ide_test() -> (TempDir, CodeChatEditorServer, String) {
+    configure_testing_logger();
+    // The Server finds its bundled files using the root path this sets.
+    init_server(&test_root_path(), log::LevelFilter::Debug).unwrap();
+    let temp_dir = TempDir::new().unwrap();
+    let ide = CodeChatEditorServer::new_with_capture_spool(&temp_dir.path().join("capture-spool"))
+        .unwrap();
+
+    let opened_id = ide.send_message_opened(true).await.unwrap();
+    assert_eq!(
+        read_ide(&ide).await,
+        EditorMessage {
+            id: opened_id,
+            message: EditorMessageContents::Result(Ok(ResultOkTypes::Void)),
+        }
+    );
+    let em = read_ide(&ide).await;
+    assert_eq!(em.id, RESERVED_MESSAGE_ID);
+    let client_html = cast!(&em.message, EditorMessageContents::ClientHtml);
+    ide.send_result(em.id, None).await.unwrap();
+
+    // The `ClientHtml` is the only place the Server reports the connection ID:
+    // its iframe loads `/vsc/cf/{connection_id_raw}`.
+    let (_, after_prefix) = client_html.split_once("/vsc/cf/").unwrap();
+    let connection_id_raw = after_prefix.split_once('"').unwrap().0.to_string();
+    (temp_dir, ide, connection_id_raw)
+}
+
+/// Verify that `wait_request_close` reports a timeout when no Client replies,
+/// even though nothing calls `get_message`.
+#[actix_web::test]
+async fn test_wait_request_close_timeout() {
+    // Don't connect a Client websocket, so the `RequestClose` goes unanswered.
+    let (temp_dir, ide, _) = prep_ide_test().await;
+
+    assert!(ide.stop_server().await.is_err());
 
     check_logger_errors(0);
     // Report any errors produced when removing the temporary directory.
