@@ -4,7 +4,8 @@ Project 2 submission
 Team members are Altynay Kishkenebayeva, Aiym Saparkhan,
 <span id="author-1794145613557">Daulet Bakytkhanov</span>,
 <span id="author-1794145678874">Ali Zhumatayev</span>. The specification
-consists of the file [yaml-spec.md](yaml-spec.md).
+consists of the file [yaml-spec.md](yaml-spec.md); its test cases are in
+[yaml-support.tests.md](yaml-support.tests.md).
 
 Responsibilities:
 -----------------
@@ -22,6 +23,16 @@ Draft submission
 The following statements summarize LLM output on each team member's computer,
 based on the prompt "Verify that you can compile and run the project in the
 current git repo."
+
+* **Ali** (Claude Opus 5.5, extra high effort; macOS, Rust 1.99.1, Node
+  20.17.0): `cargo build` in `server/` succeeded in 1 min 42 s, and the
+  standalone binary builds and runs (`codechat-editor-standalone --help`).
+  `codechat-editor-standalone serve` stops at startup because
+  `server/hashLocations.json` is missing; the client build (`./bt build`)
+  produces it, and that build needs pnpm, which is not installed on this
+  machine. `cargo test --lib` in `server/`: 140 passed, 16 failed, 1 ignored;
+  all 16 failures are `ide::vscode` websocket tests that start the webserver
+  and stop on the same missing file.
 
 ### Altynay
 
@@ -205,17 +216,53 @@ implementation review.
 
 ### Ali
 
+GitHub userid: AliZhumatayev
+
 #### Contributions
 
-Lorem ipsum
+I ran final specification review rounds 6–10 with Claude Opus 5.5, applying
+the instructor's feedback and checking the specification against the CodeChat
+Editor code and pulldown-cmark.
 
 #### Spec review rounds
 
-Lorem ipsum
+| Round | Findings | Main changes made |
+| --- | ---: | --- |
+| 6 | 18 | Checked the spec against the editor code and pulldown-cmark (`Options::all()` already enables YAML metadata blocks; Ammonia removes `<script>`); together with instructor feedback, delegated Markdown to HTML to pulldown-cmark, limited front matter to the start of a document, removed the CRLF, duplicate-attribute, strict Base64, and DOM-traversal rules, and moved test cases to a separate file. |
+| 7 | 8 | Aligned Scope and Terms with pulldown-cmark's delimiters, made YAML elements in source doc blocks an error, added the blank line only when content follows, and fixed a stale separator reference and test case 14. |
+| 8 | 3 | Applied payload checks to both direct text and Base64, merged the duplicate YAML element definition, and removed a duplicated reconstruction formula. |
+| 9 | 3 | Extended the sanitization rule to minify-html and made the "payload read from HTML" wording consistent. |
+| 10 | 3 | Removed one unclear sentence; rejected the other two findings as optional or contradicting round 6 decisions. A final check also restored the rule that a Base64 element must have no text content, which round 6 had dropped by mistake. |
 
 #### Last LLM spec review
 
-Lorem ipsum
+Model: Claude Opus 5.5, extra high effort (Claude Code). Review instruction for
+round 10:
+“Review `YAML team 2 specification/yaml-spec.md` against the CodeChat Editor
+code. List only contradictions, ambiguities that would let two implementations
+behave differently, and rules that cannot be implemented. Do not propose new
+features.” Strikethrough marks findings I rejected.
+
+1. HTML to Markdown rule 4: “Container-only whitespace may retain the normal
+   converter's behavior” is unclear, and the preceding sentence (“Do not remove
+   adjacent text nodes or comments”) already covers it. Remove it.
+2. ~~Acceptance tests: the TinyMCE rule mentions undo/redo and copy/paste, but
+   the editor test covers only opening, editing, and saving. Add tests for
+   undo/redo and copy/paste.~~ Rejected: the list is a minimum; the
+   implementation may add editor tests.
+3. ~~Acceptance tests: no test checks that a CRLF file keeps its front matter.
+   Add one.~~ Rejected: line endings are delegated to the existing
+   `eol_convert` (round 6); this would re-add removed scope.
+
+Finding 1 was applied.
+
+#### Implementation review rounds
+
+Pending: to be filled after reviewing Daulet's implementation.
+
+#### Last LLM implementation review
+
+Pending: to be filled after reviewing Daulet's implementation.
 
 <br><!-- ================================ -->
 
