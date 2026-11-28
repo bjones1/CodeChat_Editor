@@ -46,6 +46,7 @@ import "tinymce/skins/ui/oxide/content.inline.css";
 import "tinymce/models/dom/index.js";
 
 // Import plugins.
+import "tinymce/plugins/accordion/index.js";
 import "tinymce/plugins/advlist/index.js";
 import "tinymce/plugins/anchor/index.js";
 import "tinymce/plugins/charmap/index.js";
@@ -99,7 +100,7 @@ export const init = async (
             // [plugins](https://www.tiny.cloud/docs/tinymce/latest/plugins/).
             // These must be accompanied by the corresponding import above.
             plugins:
-                "advlist anchor charmap directionality help image link lists media quickbars searchreplace table visualblocks visualchars",
+                "accordion advlist anchor charmap directionality help image link lists media quickbars searchreplace table visualblocks visualchars",
             // The imports above apply the skins; don't try to dynamically load
             // the skin's CSS.
             skin: false,
