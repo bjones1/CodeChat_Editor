@@ -39,6 +39,7 @@ rendered page.
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
 | 1     | 15       | Child elements moved after the tag instead of discarded; missing `data-content` keeps the text; htmd, ammonia, and TinyMCE requirements stated; errors decided by the cache only (directory error dropped); `<filetoc>` in fragments is an error; paths keyed by lexical normalization; indentation, path-escape, self-link, and empty-title edge cases defined |
+| 2     | 11       | Odd-indent and tab placement made consistent; comments moved out like elements; `data-content` holds escaped inner HTML; `<filetoc>` in a paragraph is an error; only non-error fragments in source files disable a `<filetoc>`; exact-case lookup and `\` rejected; TinyMCE `whitespace_elements` and dprint wrapping covered; transient errors during the initial walk acknowledged |
 
 ### Last specification review
 

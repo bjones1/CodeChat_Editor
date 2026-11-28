@@ -43,20 +43,23 @@ The example above renders as a bulleted list of four links; the link to
 Syntax
 ------
 
-* The element's direct text children form a list of lines. A line which is
-  empty after trimming whitespace is skipped; every other line names one file.
-  "Previous line" and "first line" below refer to non-skipped lines.
+* The element's direct text children, concatenated in order, form a list of
+  lines. A line which is empty after trimming whitespace is skipped; every
+  other line names one file. "Previous line" and "first line" below refer to
+  non-skipped lines.
 * A path is relative to the directory of the file containing the `<filetoc>`,
   exactly as the destination of a Markdown link is. In `toc.md`, this is the
-  project root. Paths use `/` as the separator on every platform; they are
-  percent-decoded, matching Markdown link destinations, so a path containing a
-  space may be written either literally or as `%20`.
+  project root. Paths use `/` as the separator on every platform, and a `\` in
+  a path is an error; paths are percent-decoded, matching Markdown link
+  destinations, so a path containing a space may be written either literally
+  or as `%20`.
 * Leading spaces set a line's nesting level: each two spaces is one level, and
   an odd count rounds down. A line may be at most one level deeper than the
   previous line; the first line must be at level 0. A line which is deeper, or
-  whose indent contains a tab or an odd number of spaces, is placed at the
-  deepest level allowed (for a tab, the previous line's level) and still links
-  to its file, followed by an error message.
+  whose indent has an odd number of spaces, is placed at the lesser of its
+  rounded-down level and the deepest level allowed; a line whose indent
+  contains a tab takes the previous line's level, or level 0 if it is the first
+  line. Each still links to its file, followed by an error message.
 * Trailing whitespace on a line is ignored.
 * Before percent-decoding, a path may not contain a fragment (`#id`) or a query
   (`?...`); use an `<xref>` to link to a location within a file. A literal `#`
@@ -65,10 +68,10 @@ Syntax
 * A `<filetoc>` allows no attributes; all are silently stripped during
   hydration. In particular, a `<filetoc>` is never a `Target`, so an `id` is
   stripped.
-* No child elements are allowed. Any child element is moved after the
-  `<filetoc>`'s closing tag, as for a `<fragment>`, so that the next save
-  doesn't erase it. A `<filetoc>` nested in another is therefore moved out and
-  hydrated on its own.
+* No child elements or comments are allowed. Any child node other than text is
+  moved after the `<filetoc>`'s closing tag, as for a `<fragment>`, so that the
+  next save doesn't erase it. A `<filetoc>` nested in another is therefore
+  moved out and hydrated on its own.
 
 ### Markdown constraints
 
@@ -83,6 +86,9 @@ first blank line. Therefore:
   leaving the `<filetoc>` unclosed; the remaining lines are parsed as Markdown,
   and the elements this produces are moved after the `<filetoc>` (see above).
   The `<filetoc>` lists only the lines before the blank line.
+* A `<filetoc>` which doesn't start a block ends up inside a paragraph. Since a
+  list can't be placed in a `<p>`, such a `<filetoc>` renders an inline error
+  message instead of its list.
 
 Rendering
 ---------
@@ -122,11 +128,14 @@ the closing tag.
   file to itself is empty.
 * The same file may be listed more than once; each listing produces its own
   link.
-* A file which lists itself uses the title from the source being rendered, not
-  the cached title.
-* A `<filetoc>` in a doc block captured by a `<fragment>` renders an error
-  message in place of its list, since its relative links would break when the
-  fragment is gathered into another file.
+* A file which lists itself needs no special case: its title is committed
+  before hydration, and a commit never outdates its own file.
+* A `<filetoc>` in a doc block captured by a `<fragment>` in a source file
+  renders an error message in place of its list, since its relative links would
+  break when the fragment is gathered into another file. This applies only to a
+  fragment which isn't itself an error; in particular, every fragment in a
+  Markdown document is an error and captures nothing. Such a `<filetoc>` records
+  no listings.
 
 ### Errors
 
@@ -137,15 +146,21 @@ and nesting level, so the rest of the list renders as written. Errors are:
 
 * the path isn't a file in the project: the cache has no entry for it. This
   covers a file which doesn't exist, lies outside the project's root directory,
-  or is ignored by the walker, and a directory;
+  or is ignored by the walker, and a directory. The lookup is an exact match
+  against the cache's key, so a path whose case differs from the file's is an
+  error even on a case-insensitive filesystem. While the walker is still
+  populating the cache, listed files may briefly show this error; each resolves
+  as the walk adds it, as for a `Missing` id;
 * the path contains a fragment or a query, is absolute, is a URL, or has an
   invalid percent escape;
 * the line's indentation is invalid (see Syntax); this error is appended to the
   link rather than replacing it.
 
-A `<filetoc>` outside a project (in a single-file "project") renders each line
-as the file's name linked by path, without checking that the file exists, since
-references to other files don't work outside a project.
+Outside a project (in a single-file "project"), only the check that the file is
+in the project is skipped, since references to other files don't work outside a
+project: every other error still applies, and each valid line links to its file
+with the file's name as its text, except that a self-listing keeps its own
+title.
 
 ### Editing and dehydration
 
@@ -153,9 +168,10 @@ A hydrated `<filetoc>` is marked `contenteditable="false"`; its list can't be
 edited in the Client. To change it, edit the source in the IDE, or edit the
 `<filetoc>` with TinyMCE's source code view.
 
-* During hydration, the element's text, as parsed, is stored in its
-  `data-content` attribute, attribute-encoded as for an `<xref>`. Any previous
-  `data-content` is overwritten.
+* During hydration, the element's serialized inner HTML (its text, with `&` and
+  `<` escaped), as parsed, is stored in its `data-content` attribute,
+  attribute-encoded as for an `<xref>`. Any previous `data-content` is
+  overwritten.
 * Dehydration replaces the element's children with the text from
   `data-content`, then removes the `data-content` and `contenteditable`
   attributes. If `data-content` is missing -- for example, a `<filetoc>` just
@@ -165,19 +181,22 @@ edited in the Client. To change it, edit the source in the IDE, or edit the
 * Leading and trailing whitespace of the stored text may be trimmed by the
   Client, as for an `<xref>`'s `data-content`; this affects only an indent on
   the first line, which is an error anyway.
-* Converting the dehydrated HTML to Markdown must reproduce the element as an
-  HTML block: a blank line, the opening tag, the stored lines unchanged
-  (including leading spaces), the closing tag, then a blank line, with each
-  line prefixed by the indent or `>` of any enclosing list item or blockquote.
-  htmd today writes unknown elements such as this one as inline HTML with
-  collapsed whitespace, so this requires a dedicated `filetoc` handler.
+* Converting the dehydrated HTML to Markdown, including the word wrapping which
+  follows htmd, must reproduce the element as an HTML block: a blank line, the
+  opening tag, the stored lines unchanged and HTML-escaped (including leading
+  spaces), the closing tag, then a blank line, with each line prefixed by the
+  indent or `>` of any enclosing list item or blockquote. htmd today writes
+  unknown elements such as this one as inline HTML with collapsed whitespace,
+  so this requires a dedicated `filetoc` handler.
 * The Server's `AMMONIA_OPTIONS` allowlist must include `filetoc` with its
   `contenteditable` and `data-content` attributes, since all hydrated HTML
   passes through it.
 * The Client's TinyMCE configuration must register `filetoc` as a block custom
   element (in `custom_elements`, without the `~` used for the inline `<xref>`)
   and allow `filetoc[contenteditable|data-content]` in
-  `extended_valid_elements`.
+  `extended_valid_elements`. It must also add `filetoc` to
+  `whitespace_elements`, keeping TinyMCE's defaults, so that a `<filetoc>`
+  typed in the source code view keeps its newlines and indentation.
 
 Cache
 -----
@@ -199,7 +218,8 @@ path. Each `FileEntry` stores the paths its `<filetoc>`s list, alongside
 `xrefs`. `Cache::file_dependents` maps each listed path to the set of files
 which list it. A listed path is joined to the directory of the containing file
 and lexically normalized (`.` and `..` resolved, without filesystem access),
-since a file which doesn't exist can't be canonicalized. Like an `IdEntry` in
+since a file which doesn't exist can't be canonicalized; the containing file's
+directory is already canonical, as every cache path is. Like an `IdEntry` in
 the `Missing` state, an entry may exist for a path the cache doesn't know,
 holding the files waiting on it, and an entry with no dependents is removed.
 When a file is committed, its old listings are unlinked and its new ones linked,
@@ -208,11 +228,10 @@ the round trip used for cross-references.
 A listed file's state, for the purpose of outdating its dependents, is its
 presence in the cache and its title. When the cache adds or removes a file, or
 a commit changes its title, every file in `file_dependents` for that path is
-marked outdated. A rename is a delete
-followed by a create, so it outdates the dependents of both paths. The existing
-rules for outdated files then apply; in particular, if the dependent is the
-project TOC, the cache sends `TocOutdated` to all connections, which updates
-each sidebar.
+marked outdated. A rename is a delete followed by a create, so it outdates the
+dependents of both paths. The existing rules for outdated files then apply; in
+particular, if the dependent is the project TOC, the cache sends `TocOutdated`
+to all connections, which updates each sidebar.
 
 Design decisions
 ----------------
