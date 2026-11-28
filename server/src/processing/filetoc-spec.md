@@ -43,27 +43,32 @@ The example above renders as a bulleted list of four links; the link to
 Syntax
 ------
 
-* The element's text content is a list of lines. Each non-empty line names one
-  file.
+* The element's direct text children form a list of lines. A line which is
+  empty after trimming whitespace is skipped; every other line names one file.
+  "Previous line" and "first line" below refer to non-skipped lines.
 * A path is relative to the directory of the file containing the `<filetoc>`,
   exactly as the destination of a Markdown link is. In `toc.md`, this is the
   project root. Paths use `/` as the separator on every platform; they are
   percent-decoded, matching Markdown link destinations, so a path containing a
   space may be written either literally or as `%20`.
-* Leading spaces set a line's nesting level: each two spaces is one level. Tabs
-  and an odd number of leading spaces are errors for that line. A line may be
-  at most one level deeper than the line before it; the first line must be at
-  level 0. A line which violates this is rendered at the deepest level allowed,
-  with an error message.
+* Leading spaces set a line's nesting level: each two spaces is one level, and
+  an odd count rounds down. A line may be at most one level deeper than the
+  previous line; the first line must be at level 0. A line which is deeper, or
+  whose indent contains a tab or an odd number of spaces, is placed at the
+  deepest level allowed (for a tab, the previous line's level) and still links
+  to its file, followed by an error message.
 * Trailing whitespace on a line is ignored.
-* A path may not contain a fragment (`#id`) or a query (`?...`); such a line
-  produces an error message. Use an `<xref>` to link to a location within a
-  file.
+* Before percent-decoding, a path may not contain a fragment (`#id`) or a query
+  (`?...`); use an `<xref>` to link to a location within a file. A literal `#`
+  in a file name is written as `%23`. An absolute path, a URL, or an invalid
+  percent escape is also an error.
 * A `<filetoc>` allows no attributes; all are silently stripped during
   hydration. In particular, a `<filetoc>` is never a `Target`, so an `id` is
   stripped.
-* Any child elements are discarded; only the text content is read. A
-  `<filetoc>` nested in another `<filetoc>` is therefore reduced to its text.
+* No child elements are allowed. Any child element is moved after the
+  `<filetoc>`'s closing tag, as for a `<fragment>`, so that the next save
+  doesn't erase it. A `<filetoc>` nested in another is therefore moved out and
+  hydrated on its own.
 
 ### Markdown constraints
 
@@ -72,19 +77,24 @@ In Markdown, `<filetoc>` is an HTML block of CommonMark
 first blank line. Therefore:
 
 * The opening tag must be alone on its line and cannot interrupt a paragraph:
-  precede it with a blank line.
+  precede it with a blank line. Follow the closing tag with a blank line, or the
+  following Markdown becomes part of the HTML block.
 * The list may not contain a blank line. A blank line ends the HTML block,
-  leaving the `<filetoc>` unclosed; the remaining lines are parsed as Markdown.
-  The resulting element contains only the lines before the blank line.
+  leaving the `<filetoc>` unclosed; the remaining lines are parsed as Markdown,
+  and the elements this produces are moved after the `<filetoc>` (see above).
+  The `<filetoc>` lists only the lines before the blank line.
 
 Rendering
 ---------
 
 The cache hydrates a `<filetoc>` to a nested list of links. Each list item links
-to the listed file; the link's content is that file's title:
+to the listed file; the link's content is that file's title. The example below
+is schematic: the actual `data-content` value is the encoded text described in
+Editing and dehydration, including the newlines after the opening tag and before
+the closing tag.
 
 ```html
-<filetoc contenteditable="false" data-content="README.md&#10;docs/design.md&#10;  docs/implementation.md">
+<filetoc contenteditable="false" data-content="(the encoded lines)">
   <ul>
     <li><a href="README.md">The CodeChat Editor</a></li>
     <li><a href="docs/design.md">CodeChat Editor Design</a>
@@ -102,14 +112,21 @@ to the listed file; the link's content is that file's title:
   hydrated to support math. It is taken before cache hydration, for the same
   reason as a cross-reference's link text: see layer 1 under
   <xref ref="cc-P-g5o100jN"></xref>.
-* If the file has no `<h1>`, or isn't translatable (an image, a PDF, etc.), the
-  title is the file's name, without its directory.
+* If the file has no `<h1>`, the cleaned `<h1>` contains no non-whitespace
+  character (the rule used for an `<xref>`'s optional content), or the file
+  isn't translatable (an image, a PDF, etc.), the title is the file's name,
+  without its directory.
 * The `href` is the path to the file relative to the file containing the
-  `<filetoc>`, as for a cross-reference.
+  `<filetoc>`, as for a cross-reference, percent-encoded. A file which lists
+  itself uses its own file name as the `href`, since a relative path from a
+  file to itself is empty.
 * The same file may be listed more than once; each listing produces its own
   link.
 * A file which lists itself uses the title from the source being rendered, not
   the cached title.
+* A `<filetoc>` in a doc block captured by a `<fragment>` renders an error
+  message in place of its list, since its relative links would break when the
+  fragment is gathered into another file.
 
 ### Errors
 
@@ -118,15 +135,17 @@ line's path, followed by an error message in a `<span class="cc-error">`, the
 same form as a cross-reference's errors. The line still occupies its position
 and nesting level, so the rest of the list renders as written. Errors are:
 
-* the file isn't in the project: it doesn't exist, it lies outside the
-  project's root directory, or the walker ignores it;
-* the path is a directory;
-* the path contains a fragment or a query;
-* the line's indentation is invalid (see Syntax).
+* the path isn't a file in the project: the cache has no entry for it. This
+  covers a file which doesn't exist, lies outside the project's root directory,
+  or is ignored by the walker, and a directory;
+* the path contains a fragment or a query, is absolute, is a URL, or has an
+  invalid percent escape;
+* the line's indentation is invalid (see Syntax); this error is appended to the
+  link rather than replacing it.
 
 A `<filetoc>` outside a project (in a single-file "project") renders each line
-as the file's name linked by path, since the cache has no titles; a listed file
-which doesn't exist produces an error, as above.
+as the file's name linked by path, without checking that the file exists, since
+references to other files don't work outside a project.
 
 ### Editing and dehydration
 
@@ -134,43 +153,62 @@ A hydrated `<filetoc>` is marked `contenteditable="false"`; its list can't be
 edited in the Client. To change it, edit the source in the IDE, or edit the
 `<filetoc>` with TinyMCE's source code view.
 
-* During hydration, the element's text content, as parsed, is stored in its
+* During hydration, the element's text, as parsed, is stored in its
   `data-content` attribute, attribute-encoded as for an `<xref>`. Any previous
   `data-content` is overwritten.
 * Dehydration replaces the element's children with the text from
   `data-content`, then removes the `data-content` and `contenteditable`
-  attributes. If `data-content` is missing, the `<filetoc>` is empty.
+  attributes. If `data-content` is missing -- for example, a `<filetoc>` just
+  typed in the source code view -- the element's text is kept as is. Edits in
+  the source code view therefore change `data-content`, or replace the element
+  with an unhydrated `<filetoc>`; edits to the rendered list are discarded.
+* Leading and trailing whitespace of the stored text may be trimmed by the
+  Client, as for an `<xref>`'s `data-content`; this affects only an indent on
+  the first line, which is an error anyway.
 * Converting the dehydrated HTML to Markdown must reproduce the element as an
-  HTML block: the opening tag, the stored lines unchanged (including leading
-  spaces), then the closing tag, each on its own line.
-* The Client's TinyMCE configuration must accept `<filetoc>` as a custom
-  block element with the `contenteditable` and `data-content` attributes, as
-  it does for `<xref>`.
+  HTML block: a blank line, the opening tag, the stored lines unchanged
+  (including leading spaces), the closing tag, then a blank line, with each
+  line prefixed by the indent or `>` of any enclosing list item or blockquote.
+  htmd today writes unknown elements such as this one as inline HTML with
+  collapsed whitespace, so this requires a dedicated `filetoc` handler.
+* The Server's `AMMONIA_OPTIONS` allowlist must include `filetoc` with its
+  `contenteditable` and `data-content` attributes, since all hydrated HTML
+  passes through it.
+* The Client's TinyMCE configuration must register `filetoc` as a block custom
+  element (in `custom_elements`, without the `~` used for the inline `<xref>`)
+  and allow `filetoc[contenteditable|data-content]` in
+  `extended_valid_elements`.
 
 Cache
 -----
 
 ### Titles
 
-The cache stores each file's title in its `FileEntry`. A title is a pure
-function of the file's source, so it belongs to layer 1 of
-<xref ref="cc-P-g5o100jN"></xref>; `<filetoc>` hydration depends only on layer
-1, which keeps propagation finite.
+The cache stores each file's optional title in its `FileEntry`: absent if the
+file has no usable `<h1>` or isn't translatable. A title is a pure function of
+the file's source, so it belongs to layer 1 of
+<xref ref="cc-P-g5o100jN"></xref>. `<filetoc>` hydration, like `<xref>`
+hydration (layer 2), depends only on layer 1, which keeps propagation finite;
+since a `<filetoc>` inside a fragment renders only an error, fragment content
+(layer 3) never depends on titles.
 
 ### Dependencies
 
 A `<filetoc>` depends on files, not ids, so the cache tracks its dependents by
-path: `Cache::file_dependents` maps the canonicalized absolute path of each
-listed file to the set of files whose `<filetoc>`s list it. Like an `IdEntry`
-in the `Missing` state, an entry may exist for a path the cache doesn't know,
+path. Each `FileEntry` stores the paths its `<filetoc>`s list, alongside
+`xrefs`. `Cache::file_dependents` maps each listed path to the set of files
+which list it. A listed path is joined to the directory of the containing file
+and lexically normalized (`.` and `..` resolved, without filesystem access),
+since a file which doesn't exist can't be canonicalized. Like an `IdEntry` in
+the `Missing` state, an entry may exist for a path the cache doesn't know,
 holding the files waiting on it, and an entry with no dependents is removed.
 When a file is committed, its old listings are unlinked and its new ones linked,
 the round trip used for cross-references.
 
 A listed file's state, for the purpose of outdating its dependents, is its
-presence in the cache, whether it is translatable, and its title. When the
-cache adds or removes a file, or a commit changes its title, every file in
-`file_dependents` for that path is marked outdated. A rename is a delete
+presence in the cache and its title. When the cache adds or removes a file, or
+a commit changes its title, every file in `file_dependents` for that path is
+marked outdated. A rename is a delete
 followed by a create, so it outdates the dependents of both paths. The existing
 rules for outdated files then apply; in particular, if the dependent is the
 project TOC, the cache sends `TocOutdated` to all connections, which updates
@@ -194,6 +232,12 @@ Design decisions
   `<filetoc>` lists whole files only.
 * **Dependencies by path.** A file may have no ids at all, so the existing
   id-keyed `dependents` can't express "this TOC lists that file".
+* **No `<filetoc>` in fragments.** Supporting it would require re-hydrating its
+  links in the gathering file and would make fragment content depend on titles;
+  a TOC inside a gathered code excerpt has no clear use.
+* **Errors from the cache only.** Every error is decided by what the cache
+  holds, so hydration needs no filesystem access and every result is tracked
+  by `file_dependents`.
 
 Out of scope
 ------------

@@ -22,13 +22,23 @@ fork, branch, and this submission file.
 
 ### Build and run test
 
-(Summarized LLM output)
+The first `./bt build` failed because `cargo-nextest` was missing; `./bt
+install` then failed on `npm install -g pnpm` (no write access to the system npm
+prefix), and succeeded when rerun with `NPM_CONFIG_PREFIX=$HOME/.local`,
+installing pnpm, cargo-binstall, cargo-nextest, and the other tools. After that,
+`./bt build` completed: it built the Rust server and builder, generated the
+TypeScript bindings, bundled the Client with esbuild, and type-checked the
+VSCode extension, with only warnings (unused dependencies `test_utils` and
+`tracing-subscriber`, one unreachable call). Running the standalone server with
+`cargo run -- --port 8765 serve` in `extensions/standalone` started the Actix
+webserver, and a request for `/fw/fsb/<repo>/toc.md` returned HTTP 200 with the
+rendered page.
 
 ### Specification review rounds
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
-|       |          |                   |
+| 1     | 15       | Child elements moved after the tag instead of discarded; missing `data-content` keeps the text; htmd, ammonia, and TinyMCE requirements stated; errors decided by the cache only (directory error dropped); `<filetoc>` in fragments is an error; paths keyed by lexical normalization; indentation, path-escape, self-link, and empty-title edge cases defined |
 
 ### Last specification review
 
