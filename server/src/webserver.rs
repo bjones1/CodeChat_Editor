@@ -346,6 +346,10 @@ pub enum ResultErrTypes {
     OpenFileFailed(String, String),
     #[error("unable to update Client contents: {0}")]
     ClientUpdateError(String),
+    #[error("JSON encoding failed: {0}")]
+    JsonEncodingError(String),
+    #[error("Send failed; websocket is closed")]
+    WebsocketSendFailed,
 }
 
 /// Specify the type of IDE that this client represents.
@@ -1501,20 +1505,26 @@ pub fn client_websocket<S: BuildHasher + 'static>(
 
                 // Forward a message from the processing task to the websocket.
                 Some(m) = to_websocket_rx.recv() => {
-                    // Pre-process this message.
-                    match m.message {
-                        // If it's a `Result`, no additional processing is
-                        // needed.
-                        EditorMessageContents::Result(_) => {},
-                        // A `Closed` message causes the websocket to close.
-                        EditorMessageContents::Closed => {
-                            info!("Closing per request.");
-                            is_closing = true;
-                            break;
-                        },
-                        // All other messages are added to the pending queue and
-                        // assigned a unique id.
-                        _ => {
+                    // A `Closed` message causes the websocket to close.
+                    if m.message == EditorMessageContents::Closed {
+                        info!("Closing per request.");
+                        is_closing = true;
+                        break;
+                    }
+
+                    // Otherwise, encode then send the message to the websocket.
+                    let is_result = matches!(m.message, EditorMessageContents::Result(_));
+                    let send_result = match serde_json::to_string(&m) {
+                        Ok(s) => session
+                            .text(s)
+                            .await
+                            .map_err(|_| ResultErrTypes::WebsocketSendFailed),
+                        Err(err) => Err(ResultErrTypes::JsonEncodingError(err.to_string())),
+                    };
+                    match send_result {
+                        // Await the reply to each sent message other than a
+                        // `Result`.
+                        Ok(()) if !is_result => {
                             let timeout_tx = from_websocket_tx.clone();
                             let waiting_task = actix_rt::spawn(async move {
                                 sleep(REPLY_TIMEOUT_MS).await;
@@ -1523,7 +1533,7 @@ pub fn client_websocket<S: BuildHasher + 'static>(
                                 // Since the websocket failed to send a
                                 // `Result`, produce a timeout `Result` for it.
                                 'timeout: {
-                                        queue_send!(timeout_tx.send(EditorMessage {
+                                    queue_send!(timeout_tx.send(EditorMessage {
                                         id: m.id,
                                         message: EditorMessageContents::Result(Err(err))
                                     }), 'timeout);
@@ -1531,18 +1541,24 @@ pub fn client_websocket<S: BuildHasher + 'static>(
                             });
                             pending_messages.insert(m.id.to_bits(), waiting_task);
                         }
-                    }
-
-                    // Send the message to the websocket.
-                    match serde_json::to_string(&m) {
-                        Ok(s) => {
-                            if let Err(err) = session.text(&*s).await {
-                                error!("Unable to send: {err}");
+                        Ok(()) => {}
+                        Err(err) => {
+                            let is_closed = matches!(err, ResultErrTypes::WebsocketSendFailed);
+                            // Nothing awaits a reply to a `Result`, so only
+                            // log its failure. Reply to any other message now,
+                            // rather than at its timeout.
+                            if is_result {
+                                error!("{err}");
+                            } else {
+                                queue_send!(from_websocket_tx.send(EditorMessage {
+                                    id: m.id,
+                                    message: EditorMessageContents::Result(Err(err))
+                                }));
+                            }
+                            // A failed send means the websocket closed.
+                            if is_closed {
                                 break;
                             }
-                        }
-                        Err(err) => {
-                            error!("Encoding failure {err}");
                         }
                     }
                 }
