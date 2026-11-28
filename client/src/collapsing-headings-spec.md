@@ -100,16 +100,18 @@ Rules
    visible edit, outgoing content and the saved file must match those with all
    sections shown. Toggling alone sends no document content; a cursor in visible
    text maps to the same text with sections collapsed or shown.
-7. **Cursor in hidden content:** the cursor never stays in hidden content.
-   When it moves there, every collapsed section hiding it opens, as
-   CodeMirror's folding already does for code. This covers the cursor the IDE
-   sends, a search or go-to-line that selects hidden content (including
-   TinyMCE's search in Markdown documents), following a link or
-   cross-reference, and a Client edit or Server update that leaves the cursor
-   in a collapsed section, such as changing a heading's level so that a
-   collapsed section now holds the cursor. A line in a doc block that is only
-   partly hidden points to that doc block, which is visible, so it opens
-   nothing. A scroll position alone never opens a section.
+7. **Cursor in hidden content:** the cursor never stays in hidden content. When
+   it moves there, every collapsed section hiding it opens. This is a design
+   decision; the alternative was to keep the section collapsed and move the
+   cursor past the fold. Opening it matches how CodeMirror's folding already
+   treats code, so collapsed sections and code folds behave the same across the
+   Client's UI. This covers the cursor the IDE sends, a search or go-to-line
+   that selects hidden content (including TinyMCE's search in Markdown
+   documents), following a link or cross-reference, and a Client edit or Server
+   update that leaves the cursor in a collapsed section, such as changing a
+   heading's level so that a collapsed section now holds the cursor. A line in a
+   doc block that is only partly hidden points to that doc block, which is
+   visible, so it opens nothing. A scroll position alone never opens a section.
    Two of these cases need fixes in the Client first, and this spec assumes
    they will be made: in Markdown documents the Client doesn't yet follow the
    IDE's cursor (`scrollToLine` is a `TODO`), and same-file links don't yet
