@@ -68,13 +68,14 @@ class WebSocketComm {
     // that's not a type.
     ws: WebSocket;
 
-    // A map of message id to (timer id, callback) for all pending messages.
+    // A map of message id to (timer id, resolver) for all pending messages.
     pendingMessages: Record<
         number,
         {
             // Undefined until `send` transmits the message.
             timerId?: number;
-            callback: () => void;
+            // Settles the promise which `sendMessage` returned.
+            resolve: (result: MessageResult) => void;
         }
     > = {};
 
@@ -279,17 +280,10 @@ class WebSocketComm {
                     // Execute this after all other messages have been
                     // processed.
                     this.enqueue(async () => {
-                        const cce = getClient();
                         // If the save fails, there's no recourse; load the new
                         // file anyway.
                         const saveError =
                             await saveClient("loading a new file");
-                        // Now, it's safe to load a new file. Tell the client to
-                        // allow this navigation -- the document it contains has
-                        // already been saved.
-                        if (cce !== undefined) {
-                            cce.allow_navigation = true;
-                        }
                         this.setRootIframeSrc(currentFile + testSuffix);
                         this.sendResult(id, saveError);
                     });
@@ -314,18 +308,18 @@ class WebSocketComm {
                         rootIframe!.contentWindow?.CodeChatEditor?.doDebug();
                         break;
                     }
-                    // Cancel the timer for this message and remove it from
-                    // `pendingMessages`.
+                    // Cancel the timer for this message, deliver its result,
+                    // and remove it from `pendingMessages`.
+                    const resultContents = value as MessageResult;
                     const pendingMessage = this.pendingMessages[id];
                     if (pendingMessage !== undefined) {
-                        const { timerId, callback } = pendingMessage;
+                        const { timerId, resolve } = pendingMessage;
                         clearTimeout(timerId);
-                        callback();
                         delete this.pendingMessages[id];
+                        resolve(resultContents);
                     }
 
                     // Report if this was an error.
-                    const resultContents = value as MessageResult;
                     if ("Err" in resultContents) {
                         reportError(
                             `Error in message ${id}: ${JSON.stringify(resultContents.Err)}.`,
@@ -381,6 +375,8 @@ class WebSocketComm {
             );
     };
 
+    // Show `url` in the `rootIframe`. Every caller first saves the page this
+    // replaces.
     setRootIframeSrc = (url: string) => {
         assert(rootIframe !== undefined);
         // Is this navigation to an id in the current document? The Server's
@@ -408,6 +404,16 @@ class WebSocketComm {
         // we can't use it for `currentFilename`. Instead, signal that the
         // `currentFilename` should be set on the next `Update` message.
         this.currentFilename = undefined;
+        // Let the page being replaced navigate away. It stays live until the
+        // new page loads; an `Update` it sent meanwhile would name no file or,
+        // once the new page's first `Update` arrives, the wrong one. So, this
+        // flag also stops it from sending any, and the page becomes read-only
+        // so that the user can't make edits which it would then discard.
+        const client = getClient();
+        if (client !== undefined) {
+            client.allow_navigation = true;
+            client.setReadOnly(true);
+        }
         // Set the new src to (re)load content. At startup, the `srcdoc`
         // attribute shows some welcome text. Remove it so that we can now
         // assign the `src` attribute.
@@ -421,6 +427,9 @@ class WebSocketComm {
     };
 
     reportServerTimeout = (messageId: number) => {
+        this.pendingMessages[messageId]?.resolve({
+            Err: { MessageTimeout: messageId },
+        });
         delete this.pendingMessages[messageId];
         reportError(`Error: server timeout for message id ${messageId}`);
     };
@@ -458,9 +467,9 @@ class WebSocketComm {
     sendMessage = (
         // The message to send.
         message: EditorMessageContents,
-        // Called when the Server's `Result` arrives, whether `Ok` or `Err`.
-        callback: () => void = () => 0,
-    ) => {
+        // The Server's `Result`, or a `MessageTimeout` error if none arrived in
+        // time. This never rejects, so callers may ignore it.
+    ): Promise<MessageResult> => {
         const id = this.wsId;
         // The Client gets every third ID -- the IDE gets another third, while
         // the Server gets the final third.
@@ -475,8 +484,10 @@ class WebSocketComm {
         consoleLog(
             `CodeChat Editor Client: sent message ${id}, ${formatStruct(message)}`,
         );
-        this.pendingMessages[id] = { callback };
-        this.send({ id, message });
+        return new Promise((resolve) => {
+            this.pendingMessages[id] = { resolve };
+            this.send({ id, message });
+        });
     };
 
     // This is called by the Client when the user navigates to another webpage.
@@ -488,11 +499,8 @@ class WebSocketComm {
             if (url.host === window.location.host) {
                 // If this points to the Server, then tell the IDE to load a new
                 // file.
-                this.sendMessage(
-                    { CurrentFile: [url.toString(), null] },
-                    () => {
-                        this.setRootIframeSrc(url.toString());
-                    },
+                this.sendMessage({ CurrentFile: [url.toString(), null] }).then(
+                    () => this.setRootIframeSrc(url.toString()),
                 );
             } else {
                 // Otherwise, navigate to the provided page.
@@ -528,19 +536,26 @@ const getClient = () => {
     }
 };
 
-// Save the Client's contents if the `rootIframe` contains the Client and the
-// contents were modified, reporting any error.
+// If the `rootIframe` contains the Client, save its modified contents, or wait
+// for a save already in progress, then report whether the Server accepted the
+// save.
 const saveClient = async (
     // The action which requires this save, used in the error message.
     action: string,
     // The error to send in the `Result` for the message which requested this
     // action, or `undefined` if the save succeeded.
 ): Promise<ResultErrTypes | undefined> => {
+    let result: MessageResult | undefined;
     try {
-        await getClient()?.sendUpdate(true);
+        result = await getClient()?.sendUpdate(true);
     } catch (err) {
         reportError(`Unable to save before ${action}: ${err}`);
         return { ClientUpdateError: getErrorMessage(err) };
+    }
+    // The `Result` handler or `reportServerTimeout` has already reported this
+    // error.
+    if (result !== undefined && "Err" in result) {
+        return { ClientUpdateError: JSON.stringify(result.Err) };
     }
     return undefined;
 };

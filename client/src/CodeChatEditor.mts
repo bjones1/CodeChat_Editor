@@ -77,6 +77,7 @@ import {
     CodeMirrorDiffable,
     UpdateMessageContents,
     CodeMirror,
+    MessageResult,
     autoUpdateTimeoutMs,
     getErrorMessage,
     rand,
@@ -119,13 +120,18 @@ declare global {
                 scrollLine?: number,
             ) => Promise<void>;
             doDebug: () => void;
-            sendUpdate: (onlyIfDirty: boolean) => Promise<void>;
+            sendUpdate: (
+                onlyIfDirty: boolean,
+            ) => Promise<MessageResult | undefined>;
             scrollToLine: (
                 cursorPosition?: CursorPosition,
                 scrollLine?: number,
             ) => void;
             showToast: (text: string) => void;
             setReadOnly: (readOnly: boolean) => void;
+            // True once the Framework begins replacing this page; see
+            // `setRootIframeSrc` in
+            // [CodeChatEditorFramework.mts](CodeChatEditorFramework.mts).
             allow_navigation: boolean;
         };
         CodeChatEditor_test: unknown;
@@ -161,6 +167,19 @@ export const setIsDirty = (value: boolean = true) => {
 };
 
 export const getIsDirty = () => isDirty;
+
+// An `Update` which the Client has sent. A promise which resolves to another
+// promise instead resolves to that promise's value, so this wraps the `Result`
+// to let a caller wait for the send alone.
+type SentUpdate = {
+    // The Server's `Result` for this `Update`.
+    result: Promise<MessageResult>;
+};
+
+// The most recent save -- an `Update` carrying the document's contents -- from
+// when the save clears `isDirty` until the Server answers. A clean document may
+// therefore still be saving.
+let pendingSave: Promise<SentUpdate> | undefined;
 
 // True while the IDE holds text which the Server can't translate. The Client
 // still shows the last text which translated, and the Server rejects edits to
@@ -581,14 +600,22 @@ export const setTinymceContent = async (
 
 // Save CodeChat Editor contents if dirty; send the current selection and scroll
 // position.
-const sendUpdate = async (onlyIfDirty: boolean = false) => {
+const startUpdate = async (
+    // True to send nothing when the document is clean.
+    onlyIfDirty: boolean,
+    // The `Update`, once sent. When `onlyIfDirty` skips a clean document, this
+    // is instead any save still in progress, or `undefined`. Once the Framework
+    // begins replacing this page, nothing is sent, and this is `undefined`.
+): Promise<SentUpdate | undefined> => {
+    // A selection change can still start the autosave timer on a page being
+    // replaced.
+    if (window.CodeChatEditor.allow_navigation) {
+        return undefined;
+    }
     if (onlyIfDirty && !getIsDirty()) {
-        return;
+        return pendingSave;
     }
     clearAutoUpdateTimer();
-
-    // <a id="save"></a>Save the provided contents back to the filesystem, by
-    // sending an update message over the websocket.
     consoleLog(
         "CodeChat Editor Client: sent Update - saving document/updating cursor location.",
     );
@@ -619,59 +646,89 @@ const sendUpdate = async (onlyIfDirty: boolean = false) => {
         setCodeMirrorPositions(update);
     }
 
-    // Add the contents only if the document is dirty.
-    if (isDirtyNow) {
-        try {
-            // Everything dirty so far is about to be copied into this update.
-            // Clear the flag now, before any await, so that an edit made while
-            // MathJax retypesets below marks the document dirty again.
-            setIsDirty(false);
-            /// @ts-expect-error("Declare here; it will be completed later.")
-            let codeMirrorDiffable: CodeMirrorDiffable = {};
-            if (isDocOnly()) {
-                // Untypeset all math before saving the document.
-                const codechatBody = document.getElementById("CodeChat-body");
-                assert(codechatBody instanceof HTMLDivElement);
-                mathJaxUnTypeset(codechatBody);
-                // Use a try/finally to ensure that the document is retypeset
-                // even if errors occur.
-                try {
-                    // To save a document only, simply get the HTML from the
-                    // only Tiny MCE div. Update the `doc_contents` to stay in
-                    // sync with the Server.
-                    docContent = tinymceInstance()!.save({ format: "raw" });
-                    // The `save()` flushes any duplicate `Dirty` events. After
-                    // this, following `Dirty` events are genuine.
-                    ignoreTinyMceDirty = false;
-                    (
-                        codeMirrorDiffable as {
-                            Plain: CodeMirror;
-                        }
-                    ).Plain = {
-                        doc: docContent,
-                        doc_blocks: [],
-                    };
-                } finally {
-                    // Retypeset all math after saving the document.
-                    await mathJaxTypeset(codechatBody);
-                }
-            } else {
-                codeMirrorDiffable = codeMirrorSave();
-                assert("Plain" in codeMirrorDiffable);
-            }
-            update.contents = {
-                metadata: currentMetadata,
-                version: rand(),
-                source: codeMirrorDiffable,
-            };
-        } catch (err) {
-            // If the save fails, mark the now unused data as dirty.
-            setIsDirty(true);
-            throw err;
-        }
+    if (!isDirtyNow) {
+        return { result: webSocketComm().sendMessage({ Update: update }) };
     }
+    // `saveContents` clears `isDirty` before its first `await`, so record this
+    // save before anything else runs.
+    const save = saveContents(update);
+    pendingSave = save;
+    const clearPendingSave = () => {
+        if (pendingSave === save) {
+            pendingSave = undefined;
+        }
+    };
+    save.then(({ result }) => result).then(clearPendingSave, clearPendingSave);
+    return save;
+};
 
-    webSocketComm().sendMessage({ Update: update });
+// Like `startUpdate`, but wait for the Server's answer. The Framework calls this
+// to save before it replaces or closes this page.
+const sendUpdate = async (
+    // True to send nothing when the document is clean.
+    onlyIfDirty: boolean,
+    // The `Result` of the `Update` which `startUpdate` provides, or `undefined`
+    // if it provides none.
+): Promise<MessageResult | undefined> =>
+    (await startUpdate(onlyIfDirty))?.result;
+
+// <a id="save"></a>Save the document's contents back to the filesystem by
+// sending them in an `Update` over the websocket.
+const saveContents = async (
+    // The `Update` to send, which already holds the selection and scroll
+    // position.
+    update: UpdateMessageContents,
+    // The `Update`, once sent.
+): Promise<SentUpdate> => {
+    try {
+        // Everything dirty so far is about to be copied into this update. Clear
+        // the flag now, before any await, so that an edit made while MathJax
+        // retypesets below marks the document dirty again.
+        setIsDirty(false);
+        /// @ts-expect-error("Declare here; it will be completed later.")
+        let codeMirrorDiffable: CodeMirrorDiffable = {};
+        if (isDocOnly()) {
+            // Untypeset all math before saving the document.
+            const codechatBody = document.getElementById("CodeChat-body");
+            assert(codechatBody instanceof HTMLDivElement);
+            mathJaxUnTypeset(codechatBody);
+            // Use a try/finally to ensure that the document is retypeset even
+            // if errors occur.
+            try {
+                // To save a document only, simply get the HTML from the only
+                // Tiny MCE div. Update the `doc_contents` to stay in sync with
+                // the Server.
+                docContent = tinymceInstance()!.save({ format: "raw" });
+                // The `save()` flushes any duplicate `Dirty` events. After
+                // this, following `Dirty` events are genuine.
+                ignoreTinyMceDirty = false;
+                (
+                    codeMirrorDiffable as {
+                        Plain: CodeMirror;
+                    }
+                ).Plain = {
+                    doc: docContent,
+                    doc_blocks: [],
+                };
+            } finally {
+                // Retypeset all math after saving the document.
+                await mathJaxTypeset(codechatBody);
+            }
+        } else {
+            codeMirrorDiffable = codeMirrorSave();
+            assert("Plain" in codeMirrorDiffable);
+        }
+        update.contents = {
+            metadata: currentMetadata,
+            version: rand(),
+            source: codeMirrorDiffable,
+        };
+    } catch (err) {
+        // If the save fails, mark the now unused data as dirty.
+        setIsDirty(true);
+        throw err;
+    }
+    return { result: webSocketComm().sendMessage({ Update: update }) };
 };
 
 // ### Auto update feature
@@ -693,7 +750,7 @@ export const startAutoUpdateTimer = () => {
             return;
         }
         consoleLog("CodeChat Editor Client: auto updating.");
-        sendUpdate();
+        startUpdate(false);
     }, autoUpdateTimeoutMs);
 };
 
@@ -730,8 +787,8 @@ const onNavigate = (navigateEvent: NavigateEvent) => {
         return;
     }
 
-    // If the IDE initiated this navigation via a `CurrentFile` message, then
-    // allow it.
+    // If the Framework initiated this navigation, it already saved this page,
+    // so allow it.
     if (window.CodeChatEditor.allow_navigation) {
         // We don't need to reset this flag, since this window will be reloaded.
         return;
@@ -829,18 +886,16 @@ const saveThenNavigate = (codeChatEditorUrl: URL) => {
         window.navigation.removeEventListener("navigate", onNavigate);
         webSocketComm().currentFile(codeChatEditorUrl);
     };
-    if (getIsDirty()) {
-        // Navigate after the save completes. If the save fails, still
-        // navigate -- otherwise the user is stranded on the current page with
-        // only a generic error toast -- but report the failure so the lost save
-        // isn't silent.
-        sendUpdate(true).then(navigate, (reason) => {
-            showToast(`Error saving before navigation: ${reason}`);
-            navigate();
-        });
-    } else {
+    // Navigate once any save, including one already in progress, is sent; the
+    // `CurrentFile` which `navigate` sends then follows it to the Server. The
+    // Framework reports an error which the Server returns for the save. If the
+    // save fails before it's sent, still navigate -- otherwise the user is
+    // stranded on the current page with only a generic error toast -- but
+    // report the failure so the lost save isn't silent.
+    startUpdate(true).then(navigate, (reason) => {
+        showToast(`Error saving before navigation: ${reason}`);
         navigate();
-    }
+    });
 };
 
 // This can be called by the framework. Therefore, make no assumptions about
