@@ -1,0 +1,30 @@
+# The CodeChat Editor, a word processor for software developers.<br>Copyright
+# (C) 2024-2026 Bryan A. Jones.
+#
+# This file is part of the CodeChat Editor.
+#
+# The CodeChat Editor is free software: you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by the Free
+# Software Foundation, either version 3 of the License, or (at your option) any
+# later version.
+#
+# The CodeChat Editor is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+# FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+# details.
+#
+# You should have received a copy of the GNU General Public License along with
+# the CodeChat Editor. If not, see
+# [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
+#
+# `audit.toml` - Configure `cargo audit`
+# =====================================
+# See the [example file](https://github.com/rustsec/rustsec/blob/main/cargo-audit/audit.toml.example).
+
+[advisories]
+ignore = [
+    # This is h2 0.3.x via actix-http; needs h2 0.4.16 or newer. See [Update h2 to >=0.4.16 for actix-http](https://github.com/actix/actix-web/issues/4199).
+    "RUSTSEC-2026-0258",
+    # This is `cookie` v0.16.2 via actix-web; needs `cookie` >= 0.18.3.
+    "RUSTSEC-2026-0594",
+]
