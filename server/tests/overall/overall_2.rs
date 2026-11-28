@@ -433,6 +433,8 @@ async fn test_ide_update_not_echoed_core(
     tinymce_contents.send_keys(Key::Right).await.unwrap();
     assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
+    assert_no_more_messages(&codechat_server).await;
+
     Ok(())
 }
 
@@ -510,6 +512,8 @@ async fn test_ide_update_not_echoed_doc_only_core(
     // back.
     body_content.send_keys(Key::Right).await.unwrap();
     assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
+
+    assert_no_more_messages(&codechat_server).await;
 
     Ok(())
 }

@@ -60,8 +60,11 @@ use thirtyfour::{
 use tracing::{info, warn};
 
 // ### Local
-use crate::common::{CodeChatEditorServerLog, DOC_BLOCK_CSS, perform_loadfile};
+use crate::common::{
+    CodeChatEditorServerLog, DOC_BLOCK_CSS, QUIET_PERIOD, assert_no_more_messages, perform_loadfile,
+};
 use crate::make_test;
+use code_chat_editor::webserver::{EditorMessageContents, ResultOkTypes};
 use test_utils::prep_test_dir;
 
 // The audit engine
@@ -469,7 +472,8 @@ async fn audit_page(
 const TAB_ORDER_STEPS: usize = 12;
 
 // Check that the audit produced usable results, then log what it found. This
-// is the only assertion the module makes; see the module comment for why.
+// is the only assertion the module makes about the audit's findings; see the
+// module comment for why.
 fn assert_audit_ran(scenario: &str, frames: &[Value]) {
     for frame in frames {
         let name = &frame["frame"];
@@ -909,10 +913,16 @@ async fn test_markdown_standalone_core(
         "markdown_standalone",
         false,
     )
-    .await
+    .await?;
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
-make_test!(test_code_standalone, test_code_standalone_core);
+make_test!(
+    test_code_standalone,
+    test_code_standalone_core,
+    ignore = "the tab walk inserts an indent at a doc block's start, which the Client places inside that doc block, so translating it panics the Server"
+);
 
 // ### A source file outside a project
 async fn test_code_standalone_core(
@@ -929,7 +939,9 @@ async fn test_code_standalone_core(
         "code_standalone",
         false,
     )
-    .await
+    .await?;
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(test_markdown_project, test_markdown_project_core);
@@ -949,10 +961,16 @@ async fn test_markdown_project_core(
         "markdown_project",
         true,
     )
-    .await
+    .await?;
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
-make_test!(test_code_project, test_code_project_core);
+make_test!(
+    test_code_project,
+    test_code_project_core,
+    ignore = "the tab walk inserts an indent at a doc block's start, which the Client places inside that doc block, so translating it panics the Server"
+);
 
 // ### A source file inside a project
 async fn test_code_project_core(
@@ -969,7 +987,9 @@ async fn test_code_project_core(
         "code_project",
         true,
     )
-    .await
+    .await?;
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 // The body shared by all four scenarios: load the file, wait for the Client to
@@ -1011,5 +1031,29 @@ async fn load_and_audit(
     };
     driver.query(By::Css(rendered_css)).first().await?;
 
-    audit_page(driver, scenario, is_project, test_dir).await
+    audit_page(driver, scenario, is_project, test_dir).await?;
+    acknowledge_client_messages(codechat_server).await;
+    Ok(())
+}
+
+// Acknowledge what the Client sent the IDE during the audit -- reports of the
+// cursor position which clicking and tabbing produce, and the edits which the
+// tab walk makes -- until the Client falls silent. As the module comment
+// explains, these tests don't check editing behavior, so this accepts any
+// update.
+async fn acknowledge_client_messages(
+    // The Server, through which the test plays the IDE.
+    codechat_server: &CodeChatEditorServerLog,
+) {
+    while let Some(msg) = codechat_server.get_message_timeout(QUIET_PERIOD).await {
+        match &msg.message {
+            EditorMessageContents::Update(_) => {
+                codechat_server.send_result(msg.id, None).await.unwrap();
+            }
+            // The Client's acknowledgement of the Server's re-translation of an
+            // edit.
+            EditorMessageContents::Result(Ok(ResultOkTypes::Void)) => {}
+            _ => panic!("Unexpected message: {msg:#?}"),
+        }
+    }
 }

@@ -764,6 +764,8 @@ async fn test_client_core(
         "The Client never acknowledged the last request."
     );
 
+    assert_no_more_messages(&codechat_server).await;
+
     Ok(())
 }
 

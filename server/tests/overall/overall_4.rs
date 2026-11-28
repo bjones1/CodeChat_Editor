@@ -799,5 +799,7 @@ async fn test_indent_doc_block_at_file_start_core(
     assert_eq!(doc_block_indent.inner_html().await.unwrap(), "  ");
     assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
+    assert_no_more_messages(&codechat_server).await;
+
     Ok(())
 }

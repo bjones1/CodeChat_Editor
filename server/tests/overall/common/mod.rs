@@ -250,7 +250,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(15);
 // that the Client has nothing more to send. This must comfortably exceed the
 // Client's autosave delay (`autoUpdateTimeoutMs` in `client/src/shared.mts`),
 // since an unwanted edit arrives one delay after the event which produced it.
-const QUIET_PERIOD: Duration = Duration::from_secs(2);
+pub const QUIET_PERIOD: Duration = Duration::from_secs(2);
 
 // The editable contents of a CodeChat Editor document -- a file translated
 // entirely to a single doc block, with no CodeMirror editor around it.

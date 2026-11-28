@@ -671,6 +671,8 @@ async fn test_nested_list_creation_core(
          item above it: {source_text:?}"
     );
 
+    assert_no_more_messages(&codechat_server).await;
+
     Ok(())
 }
 
@@ -1207,6 +1209,8 @@ async fn test_format_menu_lists_core(
     choose_format_menu_list_item(&driver, [false, true], None).await?;
     assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
+    assert_no_more_messages(&codechat_server).await;
+
     Ok(())
 }
 
@@ -1386,7 +1390,10 @@ async fn test_open_non_editable_link_core(
     test_dir: PathBuf,
     // WebDriver's errors; failed checks panic instead.
 ) -> Result<(), WebDriverError> {
-    open_markdown_non_editable_link(codechat_server, driver, test_dir, MenuTrigger::Pointer).await
+    open_markdown_non_editable_link(&codechat_server, driver, test_dir, MenuTrigger::Pointer)
+        .await?;
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1403,7 +1410,11 @@ async fn test_open_non_editable_link_keyboard_core(
     test_dir: PathBuf,
     // WebDriver's errors; failed checks panic instead.
 ) -> Result<(), WebDriverError> {
-    open_markdown_non_editable_link(codechat_server, driver, test_dir, MenuTrigger::Keyboard).await
+    open_markdown_non_editable_link(&codechat_server, driver, test_dir, MenuTrigger::Keyboard)
+        .await
+        .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1448,7 +1459,15 @@ async fn test_open_non_editable_link_beside_core(
     {
         assert_ne!(menu_item.text().await?, "Open link");
     }
+    // Acknowledge the reports of the cursor position which the right click
+    // produces.
+    let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
+    assert_eq!(
+        next_unhandled_message(&codechat_server, &mut client_id, SETTLE_TIME).await,
+        None
+    );
 
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1479,6 +1498,7 @@ async fn test_open_non_editable_link_py_unfocused_core(
     .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
 
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1498,13 +1518,16 @@ async fn test_open_non_editable_link_py_math_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         "mjx-container a",
         LinkDestination::OtherFile,
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1518,13 +1541,16 @@ async fn test_open_non_editable_link_py_xref_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         "xref[ref='other-target'] a",
         LinkDestination::OtherFile,
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1539,13 +1565,16 @@ async fn test_open_non_editable_link_py_xref_same_file_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         "xref[ref='test-target'] a",
         LinkDestination::ThisFile("test-target"),
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1559,13 +1588,16 @@ async fn test_open_non_editable_link_py_fragment_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         "fragment#test-fragment a",
         LinkDestination::OtherFile,
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1580,13 +1612,16 @@ async fn test_open_non_editable_link_py_fragment_same_file_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         "fragment#test-near-fragment a",
         LinkDestination::ThisFile("test-far-gather"),
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1600,13 +1635,16 @@ async fn test_open_non_editable_link_py_gather_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         ".cc-gather-items a[href$='#other-fragment']",
         LinkDestination::OtherFile,
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1621,13 +1659,16 @@ async fn test_open_non_editable_link_py_gather_same_file_core(
     test_dir: PathBuf,
 ) -> Result<(), WebDriverError> {
     follow_link_project_link(
-        codechat_server,
+        &codechat_server,
         driver,
         test_dir,
         ".cc-gather-items a[href$='#test-far-fragment']",
         LinkDestination::ThisFile("test-far-fragment"),
     )
     .await
+    .unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 // #### In a doc block not holding TinyMCE
@@ -1651,7 +1692,9 @@ async fn test_click_link_py_unfocused_core(
     let link =
         assert_not_followed(&codechat_server, &driver, &mut client_id, PLAIN_LINK_CSS).await?;
     // The cursor lands where the click did, in the link.
-    assert_cursor_in(&driver, &link).await
+    assert_cursor_in(&driver, &link).await.unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1673,6 +1716,7 @@ async fn test_ctrl_click_link_py_unfocused_core(
     )
     .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1697,6 +1741,7 @@ async fn test_ctrl_alt_click_link_py_unfocused_core(
     )
     .await?;
     assert_not_followed(&codechat_server, &driver, &mut client_id, PLAIN_LINK_CSS).await?;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1721,7 +1766,9 @@ async fn test_focus_link_py_unfocused_core(
         .await?;
     let link =
         assert_not_followed(&codechat_server, &driver, &mut client_id, PLAIN_LINK_CSS).await?;
-    assert_cursor_in(&driver, &link).await
+    assert_cursor_in(&driver, &link).await.unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 // The same, for a link in non-editable content. TinyMCE keeps the cursor out of
@@ -1741,6 +1788,7 @@ async fn test_click_non_editable_link_py_unfocused_core(
     let mut client_id =
         click_unfocused_link(&codechat_server, &driver, &test_dir, link_css, &[]).await?;
     assert_not_followed(&codechat_server, &driver, &mut client_id, link_css).await?;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1764,6 +1812,7 @@ async fn test_ctrl_click_non_editable_link_py_unfocused_core(
     )
     .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1791,6 +1840,7 @@ async fn test_ctrl_click_link_py_core(
         .await?;
     click_holding(&driver, &link, &[FOLLOW_KEY]).await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1823,7 +1873,9 @@ async fn test_click_new_tab_link_py_core(
     click_holding(&driver, &link, &[]).await?;
     let link =
         assert_not_followed(&codechat_server, &driver, &mut client_id, PLAIN_LINK_CSS).await?;
-    assert_cursor_in(&driver, &link).await
+    assert_cursor_in(&driver, &link).await.unwrap();
+    assert_no_more_messages(&codechat_server).await;
+    Ok(())
 }
 
 make_test!(
@@ -1845,6 +1897,7 @@ async fn test_ctrl_click_non_editable_link_core(
     click_holding(&driver, &link, &[FOLLOW_KEY]).await?;
     let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.md")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1863,6 +1916,7 @@ async fn test_alt_enter_link_py_core(
     assert_cursor_in(&driver, &link).await?;
     press_alt_enter(&driver).await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1884,6 +1938,7 @@ async fn test_alt_enter_non_editable_link_core(
     press_alt_enter(&driver).await?;
     let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.md")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1908,6 +1963,7 @@ async fn test_open_link_py_core(
     open_link_from_context_menu(&driver, &link_css, MenuTrigger::Pointer, EDITABLE_LINK_MENU)
         .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -1950,6 +2006,7 @@ async fn test_open_link_py_keyboard_core(
     )
     .await?;
     assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py")).await;
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -2000,6 +2057,7 @@ async fn test_open_link_py_near_target_core(
         is_in_view(&driver, "test-near-target").await,
         "Following the link didn't scroll #test-near-target into view."
     );
+    assert_no_more_messages(&codechat_server).await;
     Ok(())
 }
 
@@ -2170,7 +2228,7 @@ async fn query_markdown_non_editable(
 // `MARKDOWN_NON_EDITABLE_LINK`, then follow the link.
 async fn open_markdown_non_editable_link(
     // The Server, through which the test plays the IDE.
-    codechat_server: CodeChatEditorServerLog,
+    codechat_server: &CodeChatEditorServerLog,
     // The browser showing the Client.
     driver: WebDriver,
     // The directory holding `test.md` and the `other.md` it links to.
@@ -2179,7 +2237,7 @@ async fn open_markdown_non_editable_link(
     trigger: MenuTrigger,
     // WebDriver's errors; failed checks panic instead.
 ) -> Result<(), WebDriverError> {
-    load_markdown_non_editable_link(&codechat_server, &driver, &test_dir).await;
+    load_markdown_non_editable_link(codechat_server, &driver, &test_dir).await;
     open_link_from_context_menu(
         &driver,
         &format!("{DOC_BLOCK_CSS} a"),
@@ -2188,7 +2246,7 @@ async fn open_markdown_non_editable_link(
     )
     .await?;
     let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
-    assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.md")).await;
+    assert_requests_file(codechat_server, &mut client_id, &test_dir.join("other.md")).await;
 
     Ok(())
 }
@@ -2273,7 +2331,7 @@ async fn load_link_project(
 // that it leads to `destination`.
 async fn follow_link_project_link(
     // The Server, through which the test plays the IDE.
-    codechat_server: CodeChatEditorServerLog,
+    codechat_server: &CodeChatEditorServerLog,
     // The browser showing the Client.
     driver: WebDriver,
     // The directory in which to create the project.
@@ -2283,7 +2341,7 @@ async fn follow_link_project_link(
     // Where the link should lead.
     destination: LinkDestination,
 ) -> Result<(), WebDriverError> {
-    let mut client_id = load_link_project(&codechat_server, &driver, &test_dir, link_css).await?;
+    let mut client_id = load_link_project(codechat_server, &driver, &test_dir, link_css).await?;
     let link_css = &click_into_link_doc_block(&driver, link_css).await?;
 
     match destination {
@@ -2295,8 +2353,7 @@ async fn follow_link_project_link(
                 NON_EDITABLE_LINK_MENU,
             )
             .await?;
-            assert_requests_file(&codechat_server, &mut client_id, &test_dir.join("other.py"))
-                .await;
+            assert_requests_file(codechat_server, &mut client_id, &test_dir.join("other.py")).await;
         }
         LinkDestination::ThisFile(id) => {
             assert!(
@@ -2321,7 +2378,7 @@ async fn follow_link_project_link(
             // Following a link within the current file mustn't ask the IDE to
             // open a file.
             assert_eq!(
-                next_unhandled_message(&codechat_server, &mut client_id, SETTLE_TIME).await,
+                next_unhandled_message(codechat_server, &mut client_id, SETTLE_TIME).await,
                 None
             );
         }
@@ -2554,6 +2611,20 @@ async fn assert_not_followed(
     link_css: &str,
     // The link, now in the doc block holding TinyMCE.
 ) -> Result<WebElement, WebDriverError> {
+    // The gesture moves the cursor, which the Client reports only once any
+    // move of TinyMCE into the doc block finishes. That move retypesets math,
+    // which on a loaded machine can outlast `SETTLE_TIME`, so wait for the
+    // report before waiting for the Client to fall silent.
+    let unreported_id = *client_id;
+    while *client_id == unreported_id {
+        let msg = codechat_server
+            .get_message_timeout(TIMEOUT)
+            .await
+            .expect("The Client never reported the new cursor position.");
+        if let Some(msg) = handle_routine_message(codechat_server, client_id, msg).await {
+            panic!("Unexpected message: {msg:#?}");
+        }
+    }
     assert_eq!(
         next_unhandled_message(codechat_server, client_id, SETTLE_TIME).await,
         None
@@ -2594,7 +2665,12 @@ async fn assert_cursor_in(
     Ok(())
 }
 
-// Check that the Client's next request asks the IDE to open `file`.
+// Check that the Client's next request asks the IDE to open `file`, then open
+// it as the IDE does: acknowledge the request, which makes the Client load
+// `file`, then answer the Server's request for its contents. Handle what
+// follows until the Client falls silent, including a report of the cursor's
+// position in the file which the Client left, which the gesture that followed
+// the link may produce after the request.
 async fn assert_requests_file(
     // The Server, through which the test plays the IDE.
     codechat_server: &CodeChatEditorServerLog,
@@ -2616,17 +2692,33 @@ async fn assert_requests_file(
             ),
         })
     );
+    codechat_server.send_result(*client_id, None).await.unwrap();
+    *client_id += MESSAGE_ID_INCREMENT;
+
+    loop {
+        let msg = codechat_server
+            .get_message_timeout(TIMEOUT)
+            .await
+            .unwrap_or_else(|| panic!("The Server never requested {}.", path.display()));
+        let is_requested = matches!(
+            &msg.message,
+            EditorMessageContents::LoadFile(load_path, _) if *load_path == path
+        );
+        if let Some(msg) = handle_routine_message(codechat_server, client_id, msg).await {
+            panic!("Unexpected message: {msg:#?}");
+        }
+        if is_requested {
+            break;
+        }
+    }
+    assert_eq!(
+        next_unhandled_message(codechat_server, client_id, SETTLE_TIME).await,
+        None
+    );
 }
 
-// Return the next message the IDE receives, handling those which need no
-// attention from the tests above:
-//
-// * A successful result, such as the Client's acknowledgement of a
-//   re-translation from the Server.
-// * A request to load a file, answered as an IDE without that file open would,
-//   so that the Server reads it from disk.
-// * The Client's report of a new cursor or scroll position, which this
-//   acknowledges.
+// Return the next message the IDE receives which `handle_routine_message`
+// doesn't handle.
 async fn next_unhandled_message(
     // The Server, through which the test plays the IDE.
     codechat_server: &CodeChatEditorServerLog,
@@ -2638,21 +2730,46 @@ async fn next_unhandled_message(
     // The message, or `None` if none arrives within `timeout`.
 ) -> Option<EditorMessage> {
     while let Some(msg) = codechat_server.get_message_timeout(timeout).await {
-        match &msg.message {
-            EditorMessageContents::Result(Ok(ResultOkTypes::Void)) => {}
-            EditorMessageContents::LoadFile(..) => {
-                codechat_server
-                    .send_result_loadfile(msg.id, None)
-                    .await
-                    .unwrap();
-            }
-            EditorMessageContents::Update(UpdateMessageContents { contents: None, .. }) => {
-                assert_eq!(msg.id, *client_id);
-                codechat_server.send_result(msg.id, None).await.unwrap();
-                *client_id += MESSAGE_ID_INCREMENT;
-            }
-            _ => return Some(msg),
+        if let Some(msg) = handle_routine_message(codechat_server, client_id, msg).await {
+            return Some(msg);
         }
+    }
+    None
+}
+
+// Handle a message the IDE receives which needs no attention from the tests
+// above:
+//
+// * A successful result, such as the Client's acknowledgement of a
+//   re-translation from the Server.
+// * A request to load a file, answered as an IDE without that file open would,
+//   so that the Server reads it from disk.
+// * The Client's report of a new cursor or scroll position, which this
+//   acknowledges.
+async fn handle_routine_message(
+    // The Server, through which the test plays the IDE.
+    codechat_server: &CodeChatEditorServerLog,
+    // The id of the next message the Client sends; updated if `msg` is from
+    // the Client.
+    client_id: &mut f64,
+    // The message to handle.
+    msg: EditorMessage,
+    // `msg`, if it isn't one of the messages above.
+) -> Option<EditorMessage> {
+    match &msg.message {
+        EditorMessageContents::Result(Ok(ResultOkTypes::Void)) => {}
+        EditorMessageContents::LoadFile(..) => {
+            codechat_server
+                .send_result_loadfile(msg.id, None)
+                .await
+                .unwrap();
+        }
+        EditorMessageContents::Update(UpdateMessageContents { contents: None, .. }) => {
+            assert_eq!(msg.id, *client_id);
+            codechat_server.send_result(msg.id, None).await.unwrap();
+            *client_id += MESSAGE_ID_INCREMENT;
+        }
+        _ => return Some(msg),
     }
     None
 }
