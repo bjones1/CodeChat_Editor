@@ -44,7 +44,7 @@ Syntax
 ------
 
 * The element's direct text children, concatenated in order, form a list of
-  lines. A line which is empty after trimming whitespace is skipped; every
+  lines. A line which is empty after trimming ASCII whitespace is skipped; every
   other line names one file. "Previous line" and "first line" below refer to
   non-skipped lines.
 * A path is relative to the directory of the file containing the `<filetoc>`,
@@ -53,13 +53,14 @@ Syntax
   a path is an error; paths are percent-decoded, matching Markdown link
   destinations, so a path containing a space may be written either literally
   or as `%20`.
-* Leading spaces set a line's nesting level: each two spaces is one level, and
-  an odd count rounds down. A line may be at most one level deeper than the
-  previous line; the first line must be at level 0. A line which is deeper, or
-  whose indent has an odd number of spaces, is placed at the lesser of its
-  rounded-down level and the deepest level allowed; a line whose indent
-  contains a tab takes the previous line's level, or level 0 if it is the first
-  line. Each still links to its file, followed by an error message.
+* Leading spaces (U+0020) set a line's nesting level: each two spaces is one
+  level, and an odd count rounds down. A line may be at most one level deeper
+  than the level at which the previous line was placed; the first line must be
+  at level 0. A line which is deeper, or whose indent has an odd number of
+  spaces, is placed at the lesser of its rounded-down level and the deepest
+  level allowed; a line whose indent contains a tab or other whitespace takes
+  the previous line's level, or level 0 if it is the first line. Each still
+  links to its file, followed by an error message.
 * Trailing whitespace on a line is ignored.
 * Before percent-decoding, a path may not contain a fragment (`#id`) or a query
   (`?...`); use an `<xref>` to link to a location within a file. A literal `#`
@@ -87,8 +88,10 @@ first blank line. Therefore:
   and the elements this produces are moved after the `<filetoc>` (see above).
   The `<filetoc>` lists only the lines before the blank line.
 * A `<filetoc>` which doesn't start a block ends up inside a paragraph. Since a
-  list can't be placed in a `<p>`, such a `<filetoc>` renders an inline error
-  message instead of its list.
+  list can't be placed in an element which accepts only phrasing content (a
+  `<p>`, a heading, etc.), such a `<filetoc>` renders an inline error message
+  instead of its list, records no listings, and is written back to Markdown
+  inline, unchanged.
 
 Rendering
 ---------
@@ -122,14 +125,16 @@ the closing tag.
   character (the rule used for an `<xref>`'s optional content), or the file
   isn't translatable (an image, a PDF, etc.), the title is the file's name,
   without its directory.
-* The `href` is the path to the file relative to the file containing the
-  `<filetoc>`, as for a cross-reference, percent-encoded. A file which lists
-  itself uses its own file name as the `href`, since a relative path from a
-  file to itself is empty.
+* The `href` is computed by `relative_url`, as for a cross-reference, then
+  percent-encoded (at least `%`, `#`, `?`, and space), since the listed path
+  was percent-decoded. A file which lists itself uses its own file name as the
+  `href`, since a relative path from a file to itself is empty. A self-listing
+  needs no special case for outdating: its title is committed before
+  hydration, and a commit never outdates its own file.
 * The same file may be listed more than once; each listing produces its own
   link.
-* A file which lists itself needs no special case: its title is committed
-  before hydration, and a commit never outdates its own file.
+* A `<filetoc>` with no lines renders no list, leaving the element empty, since
+  TinyMCE removes an empty `<ul>`.
 * A `<filetoc>` in a doc block captured by a `<fragment>` in a source file
   renders an error message in place of its list, since its relative links would
   break when the fragment is gathered into another file. This applies only to a
@@ -151,8 +156,8 @@ and nesting level, so the rest of the list renders as written. Errors are:
   error even on a case-insensitive filesystem. While the walker is still
   populating the cache, listed files may briefly show this error; each resolves
   as the walk adds it, as for a `Missing` id;
-* the path contains a fragment or a query, is absolute, is a URL, or has an
-  invalid percent escape;
+* the path contains a fragment, a query, or a `\`, is absolute, is a URL, or
+  has an invalid percent escape;
 * the line's indentation is invalid (see Syntax); this error is appended to the
   link rather than replacing it.
 
@@ -168,23 +173,26 @@ A hydrated `<filetoc>` is marked `contenteditable="false"`; its list can't be
 edited in the Client. To change it, edit the source in the IDE, or edit the
 `<filetoc>` with TinyMCE's source code view.
 
-* During hydration, the element's serialized inner HTML (its text, with `&` and
-  `<` escaped), as parsed, is stored in its `data-content` attribute,
+* During hydration, after non-text children are moved out, the element's
+  serialized inner HTML is stored in its `data-content` attribute,
   attribute-encoded as for an `<xref>`. Any previous `data-content` is
   overwritten.
-* Dehydration replaces the element's children with the text from
-  `data-content`, then removes the `data-content` and `contenteditable`
+* Dehydration replaces the element's children with `data-content`, parsed as
+  HTML as for an `<xref>`, then removes the `data-content` and `contenteditable`
   attributes. If `data-content` is missing -- for example, a `<filetoc>` just
-  typed in the source code view -- the element's text is kept as is. Edits in
+  typed in the source code view -- only its direct text children are kept;
+  element children, which hydration generated, are dropped. Edits in
   the source code view therefore change `data-content`, or replace the element
   with an unhydrated `<filetoc>`; edits to the rendered list are discarded.
 * Leading and trailing whitespace of the stored text may be trimmed by the
   Client, as for an `<xref>`'s `data-content`; this affects only an indent on
   the first line, which is an error anyway.
 * Converting the dehydrated HTML to Markdown, including the word wrapping which
-  follows htmd, must reproduce the element as an HTML block: a blank line, the
-  opening tag, the stored lines unchanged and HTML-escaped (including leading
-  spaces), the closing tag, then a blank line, with each line prefixed by the
+  follows htmd, must reproduce the element as an HTML block: the opening tag,
+  the stored lines unchanged and HTML-escaped (including leading spaces) except
+  that lines empty after trimming are omitted, then the closing tag, preceded
+  and followed by a blank line where it adjoins other content in the same
+  container, with each line prefixed by the
   indent or `>` of any enclosing list item or blockquote. htmd today writes
   unknown elements such as this one as inline HTML with collapsed whitespace,
   so this requires a dedicated `filetoc` handler.
@@ -193,9 +201,10 @@ edited in the Client. To change it, edit the source in the IDE, or edit the
   passes through it.
 * The Client's TinyMCE configuration must register `filetoc` as a block custom
   element (in `custom_elements`, without the `~` used for the inline `<xref>`)
-  and allow `filetoc[contenteditable|data-content]` in
-  `extended_valid_elements`. It must also add `filetoc` to
-  `whitespace_elements`, keeping TinyMCE's defaults, so that a `<filetoc>`
+  and allow `filetoc[contenteditable]` in `extended_valid_elements`, matching
+  `xref[contenteditable|ref]`; `data-*` attributes survive without being
+  listed. It must also set `whitespace_elements` to TinyMCE's default list
+  followed by `filetoc`, so that a `<filetoc>`
   typed in the source code view keeps its newlines and indentation.
 
 Cache
