@@ -367,13 +367,14 @@ async fn test_8_core(
 
     // ### Insert a newline at the end of the document
     //
-    // Move to the end of the last paragraph, then start a new paragraph there.
-    // Wait for a re-translation as the lines change; as above, cursor-only
-    // updates may come first.
+    // Move from the second (empty) paragraph to the end of the last paragraph,
+    // "4", then start a new paragraph there. Press `Down` exactly twice: when
+    // pressed on the last paragraph, it may move the caret out of the doc block
+    // into the empty code line which follows it, where `Enter` then inserts a
+    // line of code. Wait for a re-translation as the lines change; as above,
+    // cursor-only updates may come first.
     tinymce_contents
-        .send_keys(
-            Key::Down + Key::Down + Key::Down + Key::Down + Key::Down + Key::End + Key::Enter,
-        )
+        .send_keys(Key::Down + Key::Down + Key::End + Key::Enter)
         .await
         .unwrap();
 

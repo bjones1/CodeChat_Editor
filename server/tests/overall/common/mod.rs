@@ -791,7 +791,12 @@ pub async fn goto_line(
 // only partially handles them. So rather than branch by OS,
 // \[`beginning_of_document`\] and \[`end_of_document`\] always use the
 // repeated-arrow-key approach below, which works uniformly on every platform
-// and in both CodeMirror and TinyMCE elements.
+// and in both CodeMirror and TinyMCE elements -- except in a doc block with a
+// code line below it, where a `Down` pressed on the doc block's last line may
+// move the caret into that line, as the arrow-key specification above
+// `docBlockNavKeymap` in `CodeMirror-integration.mts` requires; likewise for
+// `Up` and a code line above it. Whether the caret stays there depends on
+// timing, so in such a doc block, move by an exact number of lines instead.
 //
 // Each helper accepts `keys_after`, sent in the same `send_keys` call as the
 // navigation keys (rather than a separate `send_keys` call afterward): each
