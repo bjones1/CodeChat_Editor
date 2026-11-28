@@ -232,7 +232,11 @@ Implementation
   the same paths. A diff maps CodeMirror's folds through its changes; a full
   update recreates the view and its `foldState`. Restore collapsed state by
   heading key after each path (rule 9), without inserting fold state into the
-  content used as the next diff's base.
+  content used as the next diff's base. Then open any restored section that
+  still hides the cursor (rule 7): `foldState` clears a fold only when a
+  transaction sets the selection, so include `unfoldEffect` for that fold in
+  the same transaction; in Markdown documents, leave that section's
+  `<details>` open.
   Existing heading ids serve cross-references and must remain unchanged.
 * **Cursor, scroll and edits:** in source files, setting CodeMirror's
   selection to the IDE's cursor line opens the folds around it (rule 7).
