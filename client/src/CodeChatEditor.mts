@@ -280,9 +280,10 @@ const _openLp = async (
     scrollLine?: number,
 ) => {
     // Note that globals, such as `isDirty` and document contents, may change
-    // between `await` calls. The only calls to `await` are for initialization,
-    // which should only cause an async delay on its first execution. So, we
-    // should be OK for the rest of this function.
+    // between `await` calls: the user can edit while TinyMCE loads or MathJax
+    // loads and typesets. So, mark the document clean as soon as the IDE's text
+    // replaces the Client's, before any later `await`, so that edits made
+    // afterwards stay dirty.
     //
     // Now, make all decisions about `isDirty`: if the text is dirty, do some
     // special processing; simply applying the update could cause either data
@@ -307,6 +308,15 @@ const _openLp = async (
     if (!isReTranslation) {
         setReadOnly(false);
     }
+
+    // Per the discussion above, the IDE's text overwrites the Client's edits, so
+    // mark the document clean and stop the auto update timer.
+    let isMarkedClean = false;
+    const markClean = () => {
+        clearAutoUpdateTimer();
+        setIsDirty(false);
+        isMarkedClean = true;
+    };
 
     try {
         // Use
@@ -398,15 +408,26 @@ const _openLp = async (
                         );
                     },
                 });
+                // TinyMCE now holds the IDE's text, which the user can edit
+                // while MathJax typesets.
+                markClean();
+                await mathJaxTypeset(codechatBody);
+                // Focus only now, since focusing starts the auto update timer.
+                // Loading MathJax can take longer than the timer's delay, so
+                // focusing before the typeset could send an `Update` before the
+                // Framework replies to this load.
                 tinymceInstance()!.focus();
             } else {
                 docContent =
                     "Plain" in source
                         ? source.Plain.doc
                         : applyDiffStr(docContent, source.Diff.doc);
-                setTinymceContent(docContent);
+                // `setTinymceContent` replaces the contents before its first
+                // `await`, so mark them clean before waiting for its typeset.
+                const typeset = setTinymceContent(docContent);
+                markClean();
+                await typeset;
             }
-            await mathJaxTypeset(codechatBody);
             scrollToLine(cursorPosition, scrollLine);
         } else {
             await codeMirrorLoad(
@@ -420,11 +441,13 @@ const _openLp = async (
     } finally {
         // Use a `finally` block to ensure the cleanup code always runs.
         //
-        // Per the discussion at the beginning of this function, the dirty
-        // contents have been overwritten by contents from the IDE. By the same
-        // reasoning, restart the auto update timer.
-        clearAutoUpdateTimer();
-        setIsDirty(false);
+        // The CodeMirror and `OutOfSync` paths, and a doc-only path which fails
+        // before marking the document clean, do so here. This is safe for
+        // CodeMirror, since `codeMirrorLoad` awaits only before it replaces the
+        // text.
+        if (!isMarkedClean) {
+            markClean();
+        }
 
         // <a id="CodeChatEditor_test"></a>If tests should be run, then the
         // [following global variable](CodeChatEditor-test.mts#CodeChatEditor_test)
@@ -527,17 +550,14 @@ export const restoreSelection = ({
 };
 
 // Replace TinyMCE's contents with text from the IDE, keeping the cursor in
-// place if TinyMCE has focus. The doc-only mode and the doc block TinyMCE is
-// editing both use this, so that neither sends this text back to the IDE as an
-// edit.
-//
-// TODO: record the undo level after typesetting math, which changes TinyMCE's
-// content; until then, text containing math is still sent back. Remove this
-// once both callers typeset before recording the undo level.
-export const setTinymceContent = (
+// place if TinyMCE has focus, then typeset its math. The doc-only mode and the
+// doc block TinyMCE is editing both use this, so that neither sends this text
+// back to the IDE as an edit.
+export const setTinymceContent = async (
     // The sanitized HTML to show.
     contents: string,
-) => {
+    // Resolves once the math is typeset.
+): Promise<void> => {
     const editor = tinymceInstance()!;
     const sel = editor.hasFocus() ? saveSelection() : undefined;
     editor.setContent(contents);
@@ -547,13 +567,16 @@ export const setTinymceContent = (
     // record it now. `setDirty(true)`, which `undoManager.add()` calls, fires
     // `Dirty` only when TinyMCE was clean; mark it dirty without firing the
     // event beforehand, then mark it clean, so that the next genuine change
-    // still produces a `Dirty` event.
+    // still produces a `Dirty` event. Typesetting the math below leaves this
+    // level current, since undo levels hold math untypeset; see
+    // <xref ref="cc-wA3vFt7ahr">`keepMathUntypesetInUndo`</xref>.
     editor.isNotDirty = false;
     editor.undoManager.add();
     editor.setDirty(false);
     if (sel !== undefined) {
         restoreSelection(sel);
     }
+    await mathJaxTypeset(editor.getBody());
 };
 
 // Save CodeChat Editor contents if dirty; send the current selection and scroll

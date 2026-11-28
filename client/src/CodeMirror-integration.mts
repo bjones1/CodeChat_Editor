@@ -552,11 +552,12 @@ class DocBlockWidget extends WidgetType {
         // for all user input).
         window.MathJax?.typesetClear?.([contentsDiv]);
         if (isTinymce) {
+            // This typesets the contents, too.
             setTinymceContent(this.contents);
         } else {
             contentsDiv.innerHTML = this.contents;
+            mathJaxTypeset(contentsDiv);
         }
-        mathJaxTypeset(contentsDiv);
 
         // Indicate the update was successful. TODO: but, contents are still
         // pending if it contains math...
@@ -592,6 +593,10 @@ class DocBlockWidget extends WidgetType {
         }
     }
 }
+
+// The attribute of each `mjx-container` holding the source of the math it
+// renders.
+const MATH_SOURCE_ATTRIBUTE = "data-codechat-math";
 
 // Typeset the provided node; taken from the
 // [MathJax docs](https://docs.mathjax.org/en/latest/web/typeset.html#handling-asynchronous-typesetting).
@@ -644,9 +649,18 @@ export const mathJaxTypeset = async (
                 output: {
                     postFilters: [
                         /*eslint-disable-next-line @typescript-eslint/no-explicit-any */
-                        (obj: { data: any }) => {
+                        (obj: { math: any; data: any }) => {
                             obj.data.classList.add("mceNonEditable");
                             obj.data.contentEditable = false;
+                            // Record the math's source exactly as
+                            // `mathJaxUnTypeset` restores it, for
+                            // `keepMathUntypesetInUndo`.
+                            obj.data.setAttribute(
+                                MATH_SOURCE_ATTRIBUTE,
+                                obj.math.start.delim +
+                                    obj.math.math +
+                                    obj.math.end.delim,
+                            );
                         },
                     ],
                 },
@@ -707,6 +721,75 @@ export const mathJaxUnTypeset = (node: HTMLElement) => {
         .forEach((item: any) => {
             item.removeFromDocument(true);
         });
+};
+
+// <a id="cc-wA3vFt7ahr"></a>Keep math untypeset in TinyMCE's undo levels.
+// TinyMCE records each level from its DOM, where math is typeset, which causes
+// two problems:
+//
+// 1. Typesetting changes the DOM, so the next level TinyMCE records -- on a
+//    blur, a navigation key, or a `save()` -- differs from the last, marking
+//    TinyMCE dirty. Its `Dirty` event would send this unedited content back to
+//    the IDE as an edit.
+// 2. Undoing to a level which holds typeset math restores MathJax's output as
+//    plain HTML. MathJax tracks only the elements it rendered, so
+//    `mathJaxUnTypeset` can't untypeset these, and the next save sends them to
+//    the IDE in place of the math's source.
+//
+// So, replace the typeset math in each level with its source before TinyMCE
+// compares the level to the last one, then typeset the math which an undo or
+// redo restores.
+//
+// A trade-off: TinyMCE records each level's bookmark from the typeset DOM, so
+// an undo or redo misplaces the cursor when math precedes it in the same
+// element.
+export const keepMathUntypesetInUndo = (
+    // The editor whose undo levels to change.
+    editor: Editor,
+) => {
+    editor.on("BeforeAddUndo", ({ level }) => {
+        if (level.type === "fragmented") {
+            level.fragments = level.fragments.map(untypesetHtml);
+        } else {
+            level.content = untypesetHtml(level.content);
+        }
+    });
+    // Replacing all of TinyMCE's contents, as restoring a level does, removes
+    // its typeset math, which MathJax must then forget; see the
+    // [MathJax docs](https://docs.mathjax.org/en/latest/web/typeset.html#updating-previously-typeset-content).
+    // Replacing only the selection, as a paste does, leaves the rest of the
+    // math in place, so skip that. TinyMCE restores a fragmented level, which
+    // it uses only when its contents hold an `iframe`, without this event, so
+    // MathJax keeps the math such an undo removes; this wastes memory but is
+    // otherwise harmless.
+    editor.on("BeforeSetContent", ({ selection }) => {
+        if (!selection) {
+            window.MathJax?.typesetClear?.([editor.getBody()]);
+        }
+    });
+    editor.on("Undo Redo", () => mathJaxTypeset(editor.getBody()));
+};
+
+// Replace each `mjx-container` in HTML from TinyMCE with the source of its
+// math.
+const untypesetHtml = (
+    // The HTML of TinyMCE's contents, or of one of their nodes.
+    html: string,
+    // `html` with its math untypeset.
+): string => {
+    if (!html.includes("<mjx-container")) {
+        return html;
+    }
+    // Parsing a template's contents loads no images and runs no custom
+    // elements' code.
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    for (const container of template.content.querySelectorAll(
+        `mjx-container[${MATH_SOURCE_ATTRIBUTE}]`,
+    )) {
+        container.replaceWith(container.getAttribute(MATH_SOURCE_ATTRIBUTE)!);
+    }
+    return template.innerHTML;
 };
 
 // Given a doc block div element, return the contents div and if TinyMCE is
@@ -782,10 +865,11 @@ const elementIsInDocBlock = (target: EventTarget | null): boolean | Element => {
 //    the resulting dirty flag should be ignored.
 // 2. When the existing TinyMCE instance is focused, existing math should be
 //    untypeset, then the dirty ignored.
-// 3. When MathJax typesets math on a TinyMCE focus out event, the dirty flag
-//    gets set. This should be ignored. However, typesetting is an async
-//    operation, so we assume it's OK to await the typeset completion. This will
-//    lead to nasty bugs at some point.
+// 3. Typesetting math changes TinyMCE's content, which would set the dirty flag
+//    the next time TinyMCE records an undo level, such as on a blur. To prevent
+//    this, TinyMCE's undo levels hold math untypeset; see
+//    `keepMathUntypesetInUndo`. Typesetting is asynchronous, so `onDirty` waits
+//    for any typeset in progress to finish before copying the contents.
 // 4. When an HTML doc block is assigned to the TinyMCE instance for editing,
 //    the dirty flag is set. This must be ignored.
 //

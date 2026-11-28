@@ -24,7 +24,7 @@
 // -------
 //
 // ### Standard library
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // ### Third-party
 use dunce::canonicalize;
@@ -350,8 +350,9 @@ make_test!(test_ide_update_not_echoed, test_ide_update_not_echoed_core);
 // Verify that text the IDE sends to the doc block TinyMCE is editing isn't sent
 // back as an edit when the cursor moves afterwards. TinyMCE records content it
 // didn't produce as an undo level on the next navigation key, marking itself
-// dirty; see `setTinymceContent` in `CodeChatEditor.mts`. Keep math out of this
-// doc block, since typesetting it also changes TinyMCE's content.
+// dirty; see `setTinymceContent` in `CodeChatEditor.mts`. Math, whose
+// typesetting also changes TinyMCE's content, has its own test,
+// `test_math_not_echoed`.
 async fn test_ide_update_not_echoed_core(
     codechat_server: CodeChatEditorServerLog,
     driver: WebDriver,
@@ -510,6 +511,219 @@ async fn test_ide_update_not_echoed_doc_only_core(
     body_content.send_keys(Key::Right).await.unwrap();
     assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
+    Ok(())
+}
+
+make_test!(test_math_not_echoed, test_math_not_echoed_core);
+
+// Verify that typesetting the math TinyMCE holds isn't sent back as an edit, and
+// that undoing an edit restores the math's source. TinyMCE records its undo
+// levels from its DOM, where math is typeset, so the Client replaces the typeset
+// math in each level with its source; see `keepMathUntypesetInUndo` in
+// `CodeMirror-integration.mts`. Otherwise, typesetting looks like a change the
+// next time TinyMCE records an undo level, such as on a blur or a navigation
+// key, and an undo restores MathJax's output, which the Client can't untypeset.
+// The Client typesets the contents TinyMCE receives as it moves into a doc
+// block, from the IDE, after each save, and after an undo, so this checks all
+// four.
+async fn test_math_not_echoed_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    assert_math_not_echoed(
+        &codechat_server,
+        &driver,
+        &test_dir,
+        "test.py",
+        "# ",
+        "#TinyMCE-inst",
+    )
+    .await
+}
+
+make_test!(
+    test_math_not_echoed_doc_only,
+    test_math_not_echoed_doc_only_core
+);
+
+// The same as `test_math_not_echoed`, but for a CodeChat Editor document, where
+// TinyMCE edits the entire file and receives its first contents as it
+// initializes rather than as it moves.
+async fn test_math_not_echoed_doc_only_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    assert_math_not_echoed(
+        &codechat_server,
+        &driver,
+        &test_dir,
+        "test.md",
+        "",
+        DOC_BLOCK_CSS,
+    )
+    .await
+}
+
+// ### Support for these tests
+//
+// Load a file holding one line of text with math, then check that TinyMCE
+// doesn't send it back as an edit after each of the typesets which
+// `test_math_not_echoed` lists.
+async fn assert_math_not_echoed(
+    // The Server, through which the test plays the IDE.
+    codechat_server: &CodeChatEditorServerLog,
+    // The browser showing the Client.
+    driver: &WebDriver,
+    // The directory holding the file.
+    test_dir: &Path,
+    // The file to load, whose extension selects the Client's mode.
+    file_name: &str,
+    // The text preceding each line of the file: a comment delimiter, which
+    // makes the line a doc block, or nothing in a CodeChat Editor document.
+    line_prefix: &str,
+    // CSS selecting TinyMCE once it holds the file's text.
+    tinymce_css: &str,
+    // WebDriver's errors; failed checks panic instead.
+) -> Result<(), WebDriverError> {
+    let path = canonicalize(test_dir.join(file_name)).unwrap();
+    let path_str = path.to_str().unwrap().to_string();
+    perform_loadfile(
+        codechat_server,
+        test_dir,
+        file_name,
+        Some((format!("{line_prefix}Before $x^2$.\n"), 0.0)),
+        false,
+        6.0,
+    )
+    .await;
+    select_codechat_iframe(driver).await;
+
+    // Place the cursor in the text. In a source file, this moves TinyMCE into
+    // the doc block, which typesets its math. Waiting for the Client's report
+    // of the cursor's position also waits for that move to finish; see
+    // `isDocBlockPending` in `CodeMirror-integration.mts`.
+    let contents = driver
+        .query(By::Css(".CodeChat-doc-contents"))
+        .first()
+        .await?;
+    click_element_top_left(driver, &contents).await?;
+    let tinymce = driver.query(By::Css(tinymce_css)).first().await?;
+    tinymce
+        .query(By::Css("mjx-container"))
+        .desc("the typeset math")
+        .first()
+        .await?;
+    let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    // Leaving TinyMCE sends only the cursor's position.
+    blur_active_element(driver).await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+
+    // Replace the text from the IDE. Only the new text has emphasis, which
+    // identifies the math to wait for.
+    let ide_id = codechat_server
+        .send_message_update_plain(
+            path_str.clone(),
+            Some((format!("{line_prefix}*After* $y^2$.\n"), 1.0)),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        skip_cursor_updates(codechat_server, &mut client_id, &path_str).await,
+        EditorMessage {
+            id: ide_id,
+            message: EditorMessageContents::Result(Ok(ResultOkTypes::Void))
+        }
+    );
+    tinymce
+        .query(By::Css("em ~ * mjx-container"))
+        .desc("the new text's typeset math")
+        .first()
+        .await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    // Moving the cursor without editing sends only its position.
+    tinymce.send_keys(Key::Right).await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+
+    // Edit, which the Client saves; saving untypesets, then retypesets, the
+    // math.
+    tinymce.send_keys("z").await?;
+    let msg = skip_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    let edited = edited_text(&msg);
+    assert_eq!(msg.id, client_id);
+    codechat_server.send_result(client_id, None).await.unwrap();
+    client_id += MESSAGE_ID_INCREMENT;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    // Leaving TinyMCE again sends only the cursor's position.
+    blur_active_element(driver).await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+
+    // Undo the edit, which restores the text the IDE sent; the Client saves
+    // this, then typesets its math.
+    let undo_modifier = if cfg!(target_os = "macos") {
+        Key::Command
+    } else {
+        Key::Control
+    };
+    tinymce.send_keys(undo_modifier + "z").await?;
+    let msg = skip_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    assert_eq!(edited_text(&msg), edited.replacen('z', "", 1));
+    assert_eq!(msg.id, client_id);
+    codechat_server.send_result(client_id, None).await.unwrap();
+    client_id += MESSAGE_ID_INCREMENT;
+    tinymce
+        .query(By::Css("em ~ * mjx-container"))
+        .desc("the restored text's typeset math")
+        .first()
+        .await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+    // Leaving TinyMCE after the undo sends only the cursor's position.
+    blur_active_element(driver).await?;
+    assert_only_cursor_updates(codechat_server, &mut client_id, &path_str).await;
+
+    assert_no_more_messages(codechat_server).await;
+
+    Ok(())
+}
+
+// Return the text which an edit from the Client gives the IDE: the whole file,
+// or the text which its diff inserts.
+fn edited_text(
+    // The Client's `Update` holding the edit.
+    msg: &EditorMessage,
+    // That text. This panics if `msg` holds no edit.
+) -> String {
+    let EditorMessageContents::Update(UpdateMessageContents {
+        contents: Some(CodeChatForWeb { source, .. }),
+        ..
+    }) = &msg.message
+    else {
+        panic!("Expected an edit: {msg:#?}");
+    };
+    match source {
+        CodeMirrorDiffable::Plain(plain) => plain.doc.clone(),
+        CodeMirrorDiffable::Diff(diff) => diff
+            .doc
+            .iter()
+            .map(|change| change.insert.as_str())
+            .collect(),
+    }
+}
+
+// Move the focus out of the element holding it. Leaving TinyMCE makes it record
+// an undo level.
+async fn blur_active_element(
+    // The browser, with the Client's iframe selected.
+    driver: &WebDriver,
+    // WebDriver's errors.
+) -> Result<(), WebDriverError> {
+    driver
+        .execute("document.activeElement.blur();", Vec::new())
+        .await?;
     Ok(())
 }
 

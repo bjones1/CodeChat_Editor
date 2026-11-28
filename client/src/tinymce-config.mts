@@ -76,6 +76,7 @@ import "tinymce/plugins/visualchars/index.js";
 
 // Import local code.
 import { followLink } from "./CodeChatEditor.mjs";
+import { keepMathUntypesetInUndo } from "./CodeMirror-integration.mjs";
 
 // Initialization
 // --------------
@@ -211,6 +212,7 @@ export const init = async (
         addLinkMenu(editor);
         addListMenuItems(editor);
         disableUiWhenBlurred(editor);
+        keepMathUntypesetInUndo(editor);
     };
 
     // Use these combined options to
