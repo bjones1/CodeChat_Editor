@@ -1653,10 +1653,16 @@ async fn test_vscode_ide_websocket9() {
     let client = async move {
         let em = read_message(&mut ws_client).await;
         assert_eq!(em.message, EditorMessageContents::RequestClose);
-        assert_eq!(
-            ws_client.next().await.unwrap().unwrap(),
-            Message::Close(None)
-        );
+        // On a slow machine, the Server's periodic ping may precede its Close
+        // frame. Leaving the ping unanswered is harmless, since the Server
+        // closes the connection before its next ping would check for a pong.
+        loop {
+            match ws_client.next().await {
+                Some(Ok(Message::Close(None))) => break,
+                Some(Ok(Message::Ping(_))) => {}
+                msg => panic!("Unexpected message {msg:?}"),
+            }
+        }
     };
     let (stop_result, ()) = timeout(Duration::from_secs(15), async {
         join!(ide.stop_server(), client)
