@@ -58,6 +58,7 @@ use tokio::{select, time::sleep};
 use tracing::{debug, error, info, warn};
 use tracing_log::LogTracer;
 use tracing_subscriber::EnvFilter;
+use url::Url;
 
 // ### Local
 use code_chat_editor::{
@@ -427,7 +428,7 @@ pub async fn harness<
         let address = &client_html[address_start..address_end];
 
         // Open the Client and send it a file to load.
-        driver_clone.goto(address).await.unwrap();
+        goto_client(&driver_clone, address).await?;
         f(codechat_server, driver_clone.clone(), test_dir).await?;
         Ok(())
     })
@@ -487,6 +488,47 @@ pub async fn harness<
         }
         Ok(()) => ret,
     }
+}
+
+// How many times `goto_client` navigates to the Client before giving up.
+const GOTO_CLIENT_ATTEMPTS: u32 = 3;
+// How long `goto_client` waits for each navigation to show the Client.
+const GOTO_CLIENT_SETTLE: Duration = Duration::from_secs(2);
+
+/// Show the Client in the browser. On a loaded machine, chromedriver may report
+/// that a navigation succeeded while the browser still shows the blank `data:,`
+/// page which chromedriver opens as the session starts; the Client then never
+/// connects, so the Server holds every message sent to it. So, watch where the
+/// browser ends up, navigating again if it doesn't show the Client in time.
+/// Don't navigate again sooner: a navigation reported early may still commit,
+/// and navigating away from a Client which has connected ends its session,
+/// since the Server treats the websocket's close as deliberate.
+async fn goto_client(
+    // The browser.
+    driver: &WebDriver,
+    // The Client's URL, which the Server sent in its `ClientHtml` message.
+    address: &str,
+    // WebDriver's errors; a browser which never shows the Client panics
+    // instead.
+) -> Result<(), WebDriverError> {
+    // Compare URLs in the normalized form which `current_url` reports.
+    let address = Url::parse(address).unwrap();
+    for _ in 0..GOTO_CLIENT_ATTEMPTS {
+        driver.goto(address.as_str()).await?;
+        let deadline = Instant::now() + GOTO_CLIENT_SETTLE;
+        loop {
+            let current_url = driver.current_url().await?;
+            if current_url.as_str() == address.as_str() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                warn!("Navigating to the Client at {address} left the browser at {current_url}.");
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    }
+    panic!("The browser never showed the Client at {address}.");
 }
 
 // Stop the Server, playing the IDE while it does so. `stop_server` sends the
