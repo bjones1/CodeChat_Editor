@@ -169,21 +169,26 @@ struct MetafileOutput {
 // Constants
 // ---------
 //
-// Except where noted, these paths are relative to `server/`, which `main` makes
-// the current directory.
-static VSCODE_PATH: &str = "../extensions/VSCode";
-static CLIENT_PATH: &str = "../client";
+// Except where noted, these paths are relative to the root of the project,
+// which `main` makes the current directory.
+static VSCODE_PATH: &str = "extensions/VSCode";
+static CLIENT_PATH: &str = "client";
+static SERVER_PATH: &str = "server";
+// The Server's package name. Cargo commands which apply only to the Server
+// select it with `--package`, since from the workspace root they would
+// otherwise apply to every member.
+static SERVER_PACKAGE: &str = "codechat-editor-server";
 // The workspace manifest, which records the version the released packages
 // inherit.
-static WORKSPACE_MANIFEST_PATH: &str = "../Cargo.toml";
+static WORKSPACE_MANIFEST_PATH: &str = "Cargo.toml";
 // This program's own package. It sits outside the workspace (see its
 // `Cargo.toml`), so `--workspace` never reaches it and every tool below needs a
 // second, explicit pass over it.
-static BUILDER_PATH: &str = "../builder";
+static BUILDER_PATH: &str = "builder";
 static NAPI_TARGET: &str = "NAPI_TARGET";
 static DIST_VERSION: &str = "0.34.0";
 // The entry points for the Client's main esbuild run. The Server finds each
-// bundle by looking up its bundle name in `HASH_LOCATIONS_PATH`.
+// bundle by looking up its bundle name in `HASH_LOCATIONS_FILE_NAME`.
 //
 // <fragment id="cc-Gsfujf1log"></fragment>
 static CLIENT_ENTRY_POINTS: [ClientEntryPoint; 4] = [
@@ -210,9 +215,9 @@ static CLIENT_ENTRY_POINTS: [ClientEntryPoint; 4] = [
 ];
 // The metafile from the Client's main esbuild run, relative to `CLIENT_PATH`.
 static CLIENT_METAFILE: &str = "meta.json";
-// The file, relative to `server/`, holding a JSON object which maps each
-// bundle name to that bundle's path relative to `CLIENT_PATH`.
-static HASH_LOCATIONS_PATH: &str = "hashLocations.json";
+// The file, in `SERVER_PATH`, holding a JSON object which maps each bundle name
+// to that bundle's path relative to `CLIENT_PATH`.
+static HASH_LOCATIONS_FILE_NAME: &str = "hashLocations.json";
 
 // Code
 // ----
@@ -505,19 +510,15 @@ fn run_update() -> io::Result<()> {
     // Simply display outdated dependencies, but don't consider them an error.
     run_script("pnpm", &["outdated"], CLIENT_PATH, false)?;
     run_script("pnpm", &["outdated"], VSCODE_PATH, false)?;
+    // `cargo outdated` 0.19.0 joins a relative `--manifest-path` onto the
+    // current directory but never normalizes the result, then compares that
+    // path against the canonicalized workspace root. A `..` in this path
+    // therefore makes it reject the manifest as "a member of the wrong
+    // workspace".
     run_cmd!(
         cargo outdated --workspace;
+        cargo outdated --manifest-path=$BUILDER_PATH/Cargo.toml;
     )?;
-    // `cargo outdated` 0.19.0 joins a relative `--manifest-path` onto the
-    // current directory but never normalizes the result, so the `..` in
-    // `../builder/Cargo.toml` survives. Cargo then compares that path literally
-    // against the canonicalized workspace root it discovers and rejects the
-    // manifest as "a member of the wrong workspace". Running in `builder/`
-    // avoids the flag, and therefore the bug.
-    //
-    // TODO: fold this back into the `run_cmd!` above once cargo-outdated
-    // normalizes the path it builds.
-    run_script("cargo", &["outdated"], BUILDER_PATH, true)?;
     Ok(())
 }
 
@@ -529,28 +530,21 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
     } else {
         ("", "", "--fix")
     };
-    // RUSTSEC-2026-0258 is h2 0.3.x via actix-http; remove this ignore once
-    // actix-http publishes a compatible release on h2 0.4.16 or newer.
-    let h2_advisory_ignore = "RUSTSEC-2026-0258";
-    // `--workspace` reaches every workspace member from any member directory,
-    // so each tool runs once for the workspace plus once for `builder`. The
-    // lockfile paths are relative to `server/`, where this runs.
-    //
-    // `cargo sort` is the exception: its `--workspace` expands the manifest at
-    // the path it's given -- the current directory by default -- rather than
-    // the workspace root cargo would discover, so from `server/` it checks only
-    // `server/Cargo.toml`. Passing `..` aims it at the workspace root instead.
+    // Each tool runs once for the workspace plus once for `builder`.
     run_cmd!(
         cargo clippy --workspace --all-targets --all-features -- $clippy_check_only;
         cargo fmt --all $check;
         cargo clippy --all-targets --all-features --manifest-path=$BUILDER_PATH/Cargo.toml -- $clippy_check_only;
         cargo fmt --all $check --manifest-path=$BUILDER_PATH/Cargo.toml;
 
-        cargo audit --file=../Cargo.lock --ignore $h2_advisory_ignore;
-        cargo audit --file=$BUILDER_PATH/Cargo.lock --no-fetch --ignore $h2_advisory_ignore;
-
-        cargo sort --workspace $check ..;
+        cargo sort --workspace $check;
         cargo sort $check $BUILDER_PATH;
+
+        // The advisories to ignore live in `.cargo/audit.toml`, which `cargo
+        // audit` reads from the current directory or `$CARGO_HOME` but, unlike
+        // cargo, never from a parent directory.
+        cargo audit;
+        cargo audit --file=$BUILDER_PATH/Cargo.lock --no-fetch;
     )?;
     // `cargo machete` recurses into subdirectories on its own, so a single
     // invocation from the repo root covers every crate. It's run outside the
@@ -563,11 +557,11 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
     // its own arguments.
     if check_only {
         run_cmd!(
-            cargo-machete --with-metadata --skip-target-dir ..;
+            cargo-machete --with-metadata --skip-target-dir;
         )?;
     } else {
         run_cmd!(
-            cargo-machete --with-metadata --skip-target-dir --fix ..;
+            cargo-machete --with-metadata --skip-target-dir --fix;
         )?;
     }
     for (path, eslint_config) in [
@@ -589,7 +583,6 @@ fn run_full() -> io::Result<()> {
     run_build()?;
     // Verify that compiling for release produces no errors.
     run_cmd!(
-        cd ..;
         dist build;
     )?;
     run_test()
@@ -623,7 +616,7 @@ fn run_until_fail() -> io::Result<()> {
         println!("--- Iteration {iteration} ---");
         // `run_cmd!` returns an error if `cargo nextest` exits non-zero, which
         // breaks out of the loop -- the same behavior as the script.
-        run_cmd!(cargo nextest run --test overall).map_err(|err| {
+        run_cmd!(cargo nextest run --package $SERVER_PACKAGE --test overall).map_err(|err| {
             io::Error::other(format!("Test failed on iteration {iteration}: {err}"))
         })?;
     }
@@ -653,7 +646,7 @@ fn run_client_build(
 ) -> io::Result<()> {
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(
-        cargo nextest run export_bindings;
+        cargo nextest run --package $SERVER_PACKAGE export_bindings;
     )?;
 
     let esbuild = PathBuf::from_slash("node_modules/.bin/esbuild");
@@ -740,7 +733,7 @@ fn run_client_build(
 }
 
 /// Translate the metafile from the Client's main esbuild run into
-/// `HASH_LOCATIONS_PATH`, which the Server reads to find the bundles.
+/// `HASH_LOCATIONS_FILE_NAME`, which the Server reads to find the bundles.
 fn write_hash_locations() -> io::Result<()> {
     let metafile_path = format!("{CLIENT_PATH}/{CLIENT_METAFILE}");
     let metafile_json = fs::read_to_string(&metafile_path).map_err(|err| {
@@ -748,11 +741,12 @@ fn write_hash_locations() -> io::Result<()> {
     })?;
     let metafile: Metafile = serde_json::from_str(&metafile_json)
         .map_err(|err| io::Error::other(format!("Unable to parse {metafile_path}: {err}")))?;
+    let hash_locations_path = format!("{SERVER_PATH}/{HASH_LOCATIONS_FILE_NAME}");
     fs::write(
-        HASH_LOCATIONS_PATH,
+        &hash_locations_path,
         serde_json::to_string(&hash_locations(&metafile)?)?,
     )?;
-    println!("Wrote {HASH_LOCATIONS_PATH}.");
+    println!("Wrote {hash_locations_path}.");
     Ok(())
 }
 
@@ -817,7 +811,7 @@ fn run_extensions_build(
 
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(
-        cargo nextest run export_bindings;
+        cargo nextest run --package $SERVER_PACKAGE export_bindings;
     )?;
 
     // The main build for the extension.
@@ -890,10 +884,13 @@ fn run_postrelease(target: &str, tag: &str) -> io::Result<()> {
     let client_static_dir = format!("{VSCODE_PATH}/static");
     remove_dir_all_if_exists(&client_static_dir)?;
     quick_copy_dir(&format!("{CLIENT_PATH}/static/"), &client_static_dir, None)?;
-    copy_file("log4rs.yml", &format!("{VSCODE_PATH}/log4rs.yml"))?;
     copy_file(
-        HASH_LOCATIONS_PATH,
-        &format!("{VSCODE_PATH}/{HASH_LOCATIONS_PATH}"),
+        &format!("{SERVER_PATH}/log4rs.yml"),
+        &format!("{VSCODE_PATH}/log4rs.yml"),
+    )?;
+    copy_file(
+        &format!("{SERVER_PATH}/{HASH_LOCATIONS_FILE_NAME}"),
+        &format!("{VSCODE_PATH}/{HASH_LOCATIONS_FILE_NAME}"),
     )?;
 
     // Translate from the target triple to VSCE's target parameter.
@@ -940,7 +937,7 @@ fn run_postrelease(target: &str, tag: &str) -> io::Result<()> {
 
 fn run_coverage() -> io::Result<()> {
     run_cmd!(
-        cargo llvm-cov nextest --open;
+        cargo llvm-cov nextest --package $SERVER_PACKAGE --open;
     )
 }
 
@@ -974,11 +971,16 @@ impl Cli {
 }
 
 fn main() -> io::Result<()> {
-    // Change to the `server/` directory, so it can be run from anywhere. Locate
-    // it relative to this package's manifest. `bt` always runs this through
-    // `cargo run`, so the source tree is present.
+    // Change to the root of the project, so it can be run from anywhere. This
+    // must be the workspace root, not a member directory: `cargo audit` looks
+    // for its configuration only in the current directory, and `cargo sort
+    // --workspace` reads only the manifest there, so from a member directory
+    // it quietly checks just that member.
+    //
+    // Locate the root as the parent of this package's manifest directory. `bt`
+    // always runs this through `cargo run`, so the source tree is present.
     let mut root_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    root_path.push("../server");
+    root_path.pop();
     // Use `dunce.canonicalize`, since UNC paths booger up some of the build
     // tools (cargo can't delete the builder's binary, NPM doesn't accept UNC
     // paths.)
