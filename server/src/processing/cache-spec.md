@@ -234,126 +234,47 @@ Markdown document encloses:
   id="parsing"></fragment>`, therefore encloses that heading, which the gathered
   content shows first, and its entire section. This is the recommended
   placement. A fragment before the document's first heading ends at the first
-  heading of any level.
-* With `following="n"`, the block containing the tag followed by the next `n`
-  blocks, just as in a source file: `following="0"` encloses only the block
-  containing the tag, and `n` is clamped at the end of the document.
+  heading of any level. With no such heading after it, the fragment runs to the
+  end of the document; a heading followed directly by one which ends its
+  section encloses only itself.
+* With `following="n"`, the block containing the tag and the next `n` blocks,
+  as in a source file. A heading counts as a block and doesn't stop the count.
 
 Details:
 
-* Only top-level elements count as blocks. A fragment inside a list item or a
-  block quote therefore begins with the entire list or block quote.
-* The fragment's content is the cleaned, hydrated HTML of the blocks it
-  encloses. Unlike a source file's fragment, it carries no line numbers or
-  indents: a Markdown document's layout is its rendered HTML.
+* Blocks are counted in the rendered HTML, not in the Markdown source: a blank
+  line, a link reference definition, or a comment is no block. A fragment inside
+  a list, a block quote, a table, or an HTML container such as `<div>` begins
+  with that entire top-level block.
+* Likewise, only a top-level heading ends a section, whether written in ATX,
+  setext, or HTML syntax, such as a gather element's `<h3 id="..."
+  data-gather="...">`. A heading nested in another block ends nothing.
+* A tag alone in its own paragraph renders as an empty paragraph, which is a
+  block, so the fragment begins with it. Place the tag in a heading or on the
+  same line as the block it starts instead.
+* Fragments may overlap: one may lie in another's section, and each encloses its
+  own blocks.
 * The rules in the "Details" list of <xref ref="cc-gKXTXIZnFm"></xref> apply,
   reading "block" for "code/doc block", except the rule on reproducing a source
-  file's layout. In particular, a fragment whose blocks include a gather element
-  is an error; give it a `following` attribute which stops before the gather
-  element, or see "Edge cases and errors" below when the gather element is in
-  the tag's own block.
+  file's layout. Under the rule that a fragment may not contain a gather
+  element, a `following` which stops before the gather element avoids the
+  error, but a gather element in the tag's own top-level block can't be
+  excluded; move the tag to another block instead.
 
 #### Rendering a fragment's content
 
-A gather element displays a Markdown fragment's content as stored in the cache,
-with its cross-references re-hydrated. This content is produced when the
-fragment's document is hydrated, as follows:
+A Markdown fragment's content is the outer HTML of each enclosed block, in
+document order, cleaned as for any fragment (see
+<xref ref="cc-2dkkF9YJnL"></xref>). The comments and whitespace between
+enclosed blocks come along, as do those following the last one, up to the next
+block outside the fragment; those preceding the first enclosed block don't. The
+result is the document's own HTML, not a reproduction of its source:
+it has none of the `cc-fragment-*` wrappers, line numbers, or indents of a
+source file's fragment.
 
-1. Hydrate the document's cross-references, math, diagrams, and fragment
-   backlinks, but not its gather lists, which depend on fragment contents.
-2. Serialize the outer HTML of each enclosed block, in document order. The
-   comments and whitespace between enclosed blocks come along, as do those
-   following the last one, up to the next block outside the fragment; those
-   preceding the first enclosed block don't.
-3. Clean this HTML with the fragment cleaner, `CLEAN_FRAGMENT_HTML` in
-   `processing.rs`, whose code defines the complete rules. Among other things,
-   it removes every `id` and `data-gather`, so that the gathered copy defines
-   no target or gather element and duplicates no id; removes every
-   `<fragment>` along with its backlinks, including those of other fragments
-   in the same blocks; and keeps a `contenteditable` of `false` only on
-   `<span>` and `<xref>`, the markers which math and cross-reference hydration
-   add.
-
-Since step 2 copies the rendered blocks themselves, the result is the
-document's own HTML, not a reproduction of its source: it has none of the
-`cc-fragment-*` wrappers of a source file's fragment, nor the line numbers and
-indents noted under "Details" above.
-
-Consequences:
-
-* A heading keeps its level: a `##` section gathered under an `<h4>` still
-  shows an `<h2>`. The gathered copy is a quotation of the original, so its
-  outline isn't renumbered to fit the gathering document.
-* Without its `id`, a heading in the gathered copy can't be the target of a
-  cross-reference; a cross-reference to it leads to the original document.
-* A cross-reference in the fragment links from the gathering document, as for
-  any fragment; see <xref ref="cc-gKXTXIZnFm"></xref>.
-* Relative URLs, such as an image's `src="img/plot.svg"`, are copied unchanged,
-  so a gathering document in another directory resolves them against its own
-  location. As for all cleaned HTML, such URLs aren't supported; see
-  <xref ref="cc-2dkkF9YJnL"></xref>.
-
-#### Examples
-
-Each row shows the top-level blocks of a Markdown document, one per entry, and
-the blocks which fragment `f` encloses. `<fragment id="f" …>` stands for an
-empty tag with those attributes, such as `<fragment id="f"></fragment>`,
-followed by the rest of its block. The
-fragment's content never includes its own tag or backlinks. Every row has a
-matching `test_markdown_fragment_*` test in `tests.rs`.
-
-| Case | Blocks of the document | `f` encloses |
-| ---- | ---------------------- | ------------ |
-| Tag in a heading | `# Title`, `Intro.`, `## A <fragment id="f">`, `One.`, `### A.1`, `Two.`, `## B`, `Three.` | `## A`, `One.`, `### A.1`, `Two.` |
-| Tag partway through a section | `## A`, `Skipped.`, `<fragment id="f">Kept.`, `* A list.`, `# B`, `Excluded.` | `Kept.`, `* A list.` |
-| A higher heading ends a section, a deeper one does not | `### C <fragment id="f">`, `#### C.1`, `## D` | `### C`, `#### C.1` |
-| Empty section | `## A <fragment id="f">`, `## B`, `Text.` | `## A` only |
-| Last section | `# Title`, `## A <fragment id="f">`, `One.`, `Two.` | `## A`, `One.`, `Two.` |
-| Before the first heading | a list `* First.` / `* Second <fragment id="f">`, `After.`, `###### Low`, `Excluded.` | the list, `After.` |
-| No headings | `<fragment id="f">One.`, `Two.` | `One.`, `Two.` |
-| Tag inside a block quote (a table behaves the same way) | `Before.`, a block quote whose last paragraph holds the tag, `After.` | the whole block quote, `After.` |
-| `following="0"` | `<fragment id="f" following="0">Start.`, `## H`, `After.`, `End.` | `Start.` |
-| `following="2"` | the same document | `Start.`, `## H`, `After.`: a heading counts as a block |
-| `following="99"` | the same document | all four blocks: the count stops at the end |
-| A comment between blocks | `<fragment id="f" following="1">Start.`, `<!-- A note. -->`, `Next.`, `Excluded.` | `Start.`, the comment, `Next.`: a comment is carried along, but not counted |
-| Two fragments, one inside the other's section | `## Outer <fragment id="f">`, `Intro.`, `### Inner <fragment id="g">`, `Body.`, `## Next` | `f`: `## Outer` to `Body.`; `g`: `### Inner`, `Body.` |
-| Setext heading | `A <fragment id="f">` underlined with `-` (level 2), `Text.`, `### Deeper`, `B` underlined with `-` | `A`, `Text.`, `### Deeper` |
-
-#### Edge cases and errors
-
-These bullets describe the code in `processing.rs`;
-<xref ref="cc-MvsDHHHWVW"></xref> lists the test for each.
-
-* Blocks are counted in the rendered HTML, not in the Markdown source: a blank
-  line or a link reference definition is no block. A tag alone in its own
-  paragraph renders as an empty paragraph, which is a block, so the fragment
-  begins with it and `following="0"` encloses nothing visible. Put the tag on
-  the same line as the block it starts, as the examples do.
-* A fragment tag in a code span or a fenced code block is text, so no fragment
-  exists.
-* An `id` which is not a valid CSS identifier (`1x`) hydrates the tag to an
-  error, and no fragment is stored.
-* `following` must be a whole number. Spaces around it are accepted (`" 1 "`);
-  for `x`, `-1`, `1.5` or an empty value, both the tag and every gather element
-  listing the fragment show an error.
-* A gather element anywhere among the enclosed blocks, even inside a block
-  quote, makes the fragment's content an error: gather elements listing it show
-  the error, while the tag keeps its backlinks. A `following` which stops before
-  a gather element in a later block removes the error. A gather element in the
-  same top-level block as the tag cannot be excluded, so move the tag to
-  another block.
-* Only top-level headings bound a section. A raw HTML heading such as
-  `<h2 id="b">B</h2>` is top-level and bounds a section like `## B`. A heading
-  inside a block quote, a list or a raw HTML container such as `<div>` starts
-  nothing: a fragment in it begins with that whole block, and runs to the end
-  of the enclosing top-level section.
-* Text placed inside the tag (`<fragment id="f">Title</fragment>`) moves after
-  the tag and stays in the fragment.
-* A gather element may list a fragment from its own document, as long as it
-  lies outside the fragment's blocks; inside them, it is the error above.
-* A block added to a fragment's section joins the fragment. Every document which
-  gathers the fragment is marked outdated, and lists the new block when it is
-  next rendered.
+A heading therefore keeps its level: a `##` section gathered under an `<h4>`
+still shows an `<h2>`. The gathered copy is a quotation of the original, so its
+outline isn't renumbered to fit the gathering document.
 
 <h4 id="cc-MvsDHHHWVW">Testing</h4>
 
@@ -389,22 +310,19 @@ A document's gather list shows only fragments already in the cache, and a
 fragment's backlinks show only gather elements already in the cache; these
 tests therefore translate a document again after the document it depends on.
 
-The tests for the edge cases are:
+The tests for each rule are:
 
-| Edge case | Tests |
-| --------- | ----- |
-| Blocks are counted in the rendered HTML | `_following_skips_link_definitions`; `test_hydrate_fragment_in_markdown` for a tag alone in its paragraph |
-| A tag in code is text | `_in_code` |
-| An invalid `id` | `_invalid_id` |
-| `following` values | `_following_values` for the stored content, `_following_error_in_tag` for the tag |
+| Rule | Tests |
+| ---- | ----- |
+| Where a section ends | `_section`, `_mid_section`, `_before_first_heading`, `_section_end` |
+| `following` | `_following`, `_following_counts_only_elements`, `_following_skips_link_definitions` |
+| Top-level blocks and headings | `_nested_block`, `_heading_bounds` |
+| A tag alone in its paragraph | `test_hydrate_fragment_in_markdown` |
+| Overlapping fragments | `_nested_sections` |
 | A gather element among the enclosed blocks | `_contains_gather`, `_contains_nested_gather`, `_gather_in_own_block` |
-| Only top-level headings bound a section | `_heading_bounds` |
-| Text inside the tag | `_hoisted_content` |
-| A gather element in the fragment's own document | `_gather_same_file` |
-| A block added to a section | `_section_grows` |
+| Rules shared with source files | `_gathered`, `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows`, `_in_code` |
 
-A change to the examples or the edge cases needs a matching change to these
-tests.
+A change to these rules needs a matching change to these tests.
 
 #### Rationale
 
