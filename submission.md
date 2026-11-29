@@ -5,6 +5,11 @@ Team members are Armanzhan Onggarbay, Nurlybek Orynbassar, Miras Shaltayev, and
 Aidyn Tazhibay. The specification is the "Fragments in Markdown documents"
 section of
 [server/src/processing/cache-spec.md](server/src/processing/cache-spec.md).
+Following instructor feedback, the section was then revised: its "Examples"
+subsection was removed, keeping as rules the special cases it revealed, and
+rules which repeated the general "Fragments and gather elements" section were
+dropped, which merged "Edge cases and errors" into "Details". The reviews below
+predate this revision, so some refer to text which no longer exists.
 
 Draft submission
 ----------------
@@ -16,8 +21,9 @@ GitHub userid: aronggarbay
 #### Contributions
 
 Wrote the "Fragments in Markdown documents" section of `cache-spec.md` and its
-rationale, extended the `following` attribute to Markdown fragments, and added
-tests for Markdown fragments.
+rationale, revised the whole section to remove its examples and repeated rules
+after instructor feedback, extended the `following` attribute to Markdown
+fragments, and added tests for Markdown fragments.
 
 #### Build and run test
 
