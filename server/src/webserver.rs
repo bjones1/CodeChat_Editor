@@ -503,10 +503,10 @@ pub const REPLY_TIMEOUT_MS: Duration = if cfg!(test) {
 
 /// How often this server pings each websocket, which is also how long it waits
 /// for the answering pong before closing the websocket. The unit tests in
-/// `ide/vscode/tests.rs` read one websocket of a pair while leaving the other
-/// unread, and tungstenite answers a ping only while its websocket is read.
-/// Waiting on the cache's watcher can leave a websocket unread for longer than
-/// twice the normal delay, so the unit tests use a delay which no wait
+/// `ide/vscode/tests.rs` leave the Client's websocket unread while they wait
+/// for the IDE, and tungstenite answers a ping only while its websocket is
+/// read. Waiting on the cache's watcher can leave a websocket unread for longer
+/// than twice the normal delay, so the unit tests use a delay which no wait
 /// approaches.
 const WEBSOCKET_PING_DELAY: Duration = if cfg!(test) {
     Duration::from_secs(10)

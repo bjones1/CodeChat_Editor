@@ -72,8 +72,8 @@ use crate::{
     translation::{CreatedTranslationQueues, create_translation_queues},
     webserver::{
         self, CursorPosition, EditorMessage, EditorMessageContents, INITIAL_IDE_MESSAGE_ID,
-        MESSAGE_ID_INCREMENT, MessageResult, REPLY_TIMEOUT_MS, ResultErrTypes, ResultOkTypes,
-        UpdateMessageContents, WebAppState,
+        MESSAGE_ID_INCREMENT, MessageResult, REPLY_TIMEOUT_MS, RESERVED_MESSAGE_ID, ResultErrTypes,
+        ResultOkTypes, UpdateMessageContents, WebAppState,
     },
 };
 
@@ -122,6 +122,11 @@ enum RunState {
 // since only Rust should use them.
 pub struct CodeChatEditorServer {
     app_state: WebAppState,
+    /// The ID naming this connection in the Client's URLs. The IDE learns it
+    /// only from the iframe in the `ClientHtml` message, but tests, playing
+    /// the Client, need it before then.
+    #[cfg(test)]
+    connection_id_raw: String,
     server_handle: ServerHandle,
     state: std::sync::Mutex<RunState>,
     from_ide_tx: Sender<EditorMessage>,
@@ -164,9 +169,10 @@ impl CodeChatEditorServer {
         let app_state_task = app_state.clone();
         let translation_queues = create_translation_queues(connection_id.clone(), &app_state)
             .map_err(|err| std::io::Error::other(format!("Unable to create queues: {err}")))?;
+        let connection_id_raw_task = connection_id_raw.clone();
         thread::spawn(move || {
             start_server(
-                connection_id_raw,
+                connection_id_raw_task,
                 app_state_task,
                 translation_queues,
                 server,
@@ -187,6 +193,8 @@ impl CodeChatEditorServer {
         let (expired_messages_tx, expired_messages_rx) = mpsc::channel(100);
         Ok(CodeChatEditorServer {
             app_state,
+            #[cfg(test)]
+            connection_id_raw,
             server_handle,
             state: std::sync::Mutex::new(RunState::Running),
             from_ide_tx: websocket_queues.from_websocket_tx,
@@ -529,12 +537,13 @@ impl CodeChatEditorServer {
     /// Client saves before replying, and both that save's `Update` and the
     /// reply arrive through `get_message`; unless another task is calling it
     /// (as the VSCode extension's message loop does), this returns only after
-    /// the timeout.
+    /// the timeout. A Client which replies then closes its websocket; if the
+    /// Client doesn't reply in time, this closes the websocket instead.
     async fn wait_request_close(
         &self,
-        // The Client's reply, or a `MessageTimeout` error if it didn't reply in
-        // time. This is an `Err` only if the request couldn't be sent or the
-        // server stopped before the reply arrived.
+        // `Ok` if the Client acknowledged the request, or if the server stopped
+        // before the reply arrived; an `Err` if the request couldn't be sent,
+        // the Client didn't reply in time, or its reply reported an error.
     ) -> std::io::Result<()> {
         if *self.state.lock().expect("mutex poisoned.") != RunState::Running {
             // If this was already called, don't re-run it.
@@ -555,7 +564,24 @@ impl CodeChatEditorServer {
             Ok(ResultOkTypes::LoadFile(lf)) => Err(std::io::Error::other(format!(
                 "closing Client: Client replied with unexpected LoadFile {lf:#?}"
             ))),
-            Err(err) => Err(std::io::Error::other(format!("closing client: {err}"))),
+            Err(err) => {
+                // A graceful stop waits for open connections until Actix's
+                // shutdown timeout (30 s), so close the websocket of a Client
+                // which didn't reply. A Client which replied, even with an
+                // error, closes its own websocket; sending a `Closed` as well
+                // would race with that, logging an error when the Client's
+                // close wins.
+                if matches!(err, ResultErrTypes::MessageTimeout(_)) {
+                    // This fails only if the connection is already closed.
+                    let _ = self
+                        .send_message_raw(EditorMessage {
+                            id: RESERVED_MESSAGE_ID,
+                            message: EditorMessageContents::Closed,
+                        })
+                        .await;
+                }
+                Err(std::io::Error::other(format!("closing client: {err}")))
+            }
         }
     }
 
@@ -590,5 +616,28 @@ impl CodeChatEditorServer {
             pending.timer.abort();
         }
         result
+    }
+}
+
+// Tests play the Client, which fetches files from and connects its websocket
+// to URLs built from these.
+#[cfg(test)]
+impl CodeChatEditorServer {
+    /// Return the port which the Server listens on.
+    fn port(
+        &self,
+        // The port, which the OS assigned when the Server started, since the
+        // Server requested port 0.
+    ) -> u16 {
+        *self.app_state.port.lock().unwrap()
+    }
+
+    /// Return this connection's ID.
+    fn connection_id_raw(
+        &self,
+        // The ID as the Client's URLs name it, lacking the prefix which
+        // `connection_id_raw_to_str` adds.
+    ) -> &str {
+        &self.connection_id_raw
     }
 }
