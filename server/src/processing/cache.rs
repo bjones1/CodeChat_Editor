@@ -46,9 +46,9 @@ use ignore::{IncrementalIgnore, WalkBuilder};
 use log::warn;
 use lru::LruCache;
 use notify_debouncer_full::{
-    DebounceEventResult, Debouncer, RecommendedCache, new_debouncer_opt,
+    Config, DebounceEventResult, Debouncer, RecommendedCache, new_debouncer_opt,
     notify::{
-        self, Event, EventKind, RecommendedWatcher, RecursiveMode,
+        self, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode,
         event::{ModifyKind, RenameMode},
     },
 };
@@ -1417,15 +1417,24 @@ fn watch_project(
     // The running watcher; dropping it stops the watch.
 ) -> notify::Result<Debouncer<RecommendedWatcher, RecommendedCache>> {
     let handler_root = root.to_path_buf();
-    // The watcher only needs to learn of files added to, removed from, or
-    // modified in the project. notify 8 has no `Config::with_event_kinds`, so
-    // `watcher_path_states` must discard the events which don't matter.
-    //
-    // TODO: pass the kinds which matter to `Config::with_event_kinds` once
-    // notify-debouncer-full depends on notify 9.
     let mut debouncer = new_debouncer_opt::<_, RecommendedWatcher, RecommendedCache>(
-        Duration::from_secs(2),
-        None,
+        Config::default()
+            .with_timeout(Duration::from_secs(2))
+            .with_notify_config(
+                // The watcher only needs to learn of files added to, removed
+                // from, or modified in the project, so exclude access events.
+                // This replaces the debouncer's default watcher config, which
+                // does the same; `notify::Config::default()` doesn't.
+                //
+                // Per the spec, symlinks aren't followed, since a file reached
+                // through one would be cached twice. The walker skips a symlink
+                // the watcher reports; this keeps the watcher from reporting
+                // the files beneath a symlinked directory, which on some
+                // platforms it would otherwise watch.
+                notify::Config::default()
+                    .with_event_kinds(EventKindMask::CORE)
+                    .with_follow_symlinks(false),
+            ),
         move |result: DebounceEventResult| match result {
             Ok(debounced_events) => {
                 for path_state in debounced_events
@@ -1448,12 +1457,6 @@ fn watch_project(
             }
         },
         RecommendedCache::new(),
-        // Per the spec, symlinks aren't followed, since a file reached through
-        // one would be cached twice. The walker skips a symlink the watcher
-        // reports; this keeps the watcher from reporting the files beneath a
-        // symlinked directory, which on some platforms it would otherwise
-        // watch.
-        notify::Config::default().with_follow_symlinks(false),
     )?;
     debouncer.watch(root, RecursiveMode::Recursive)?;
     Ok(debouncer)
