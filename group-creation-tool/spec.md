@@ -201,6 +201,38 @@ SQLite (through the standard `sqlite3` module) for storage. The code lives in
 `group-creation-tool/`; the Entra client id, secret and redirect URI come from
 environment variables.
 
+Storage
+-------
+
+All data lives in one SQLite file whose path comes from an environment
+variable, with foreign keys enforced. The sign-in session is a signed cookie
+holding `tid`/`oid` and is not stored. Projects and students are identified
+within a survey by `pos`, their 0-based position in the organizer's list, which
+is also the roster order the algorithm uses.
+
+* `survey`: `id` (primary key), `token` (unique), `owner_tid`, `owner_oid`,
+  `m`, `w`, `c`, `created_at`, `closed_at` (null while open).
+* `project`: `survey_id`, `pos`, `name`. Key (`survey_id`, `pos`).
+* `student`: `survey_id`, `pos`, `userid`, and `tid`, `oid`, `name`,
+  `submitted_at`, which stay null until the first sign-in or submission;
+  `name` is refreshed from the ID token at every sign-in. Key
+  (`survey_id`, `pos`); (`survey_id`, `userid`) and (`survey_id`, `tid`, `oid`)
+  are unique.
+* `preference`: `survey_id`, `student_pos`, `kind` (`project` or `teammate`),
+  `item_pos` (a project's or student's `pos`), `category` (`preferred` or
+  `not_preferred`), `rank` (from 1). Key (`survey_id`, `student_pos`, `kind`,
+  `item_pos`); (`survey_id`, `student_pos`, `kind`, `category`, `rank`) is
+  unique. Unspecified items have no row.
+* `assignment`: `survey_id`, `student_pos`, `team`, `project_pos`,
+  `satisfaction`, `not_preferred_count`. Key (`survey_id`, `student_pos`).
+  Holds the latest groups as computed when they were formed; the result view
+  and the CSV are read from it, so later submissions do not change a result
+  already shown.
+
+A submission deletes the student's `preference` rows, inserts the new ones and
+sets `submitted_at` in one transaction. Forming groups replaces the survey's
+`assignment` rows in one transaction.
+
 Testing
 -------
 
@@ -215,3 +247,5 @@ Testing
 5. **Sign-in**: with MSAL mocked, an unlisted userid is rejected, a listed one
    is bound to its `tid`/`oid`, and a renamed account is still recognized.
 6. **CSV**: the export of a known result matches an expected file exactly.
+7. **Storage**: a second submission fully replaces the first, and a later
+   submission leaves an already formed result unchanged.

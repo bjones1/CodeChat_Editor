@@ -16,7 +16,8 @@ GitHub userid: timikxd
 
 Set up the fork and branch, wrote the specification draft (sign-in, surveys,
 scoring and the grouping algorithm), applied the round 4 and 5 fixes from the pull
-request review, and assembled this submission.
+request review, added the Storage section after the instructor's feedback,
+and assembled this submission.
 
 #### Build and run test
 
@@ -31,14 +32,17 @@ This draft contains only the specification of a new app (`group-creation-tool/`)
 | 3     | 2        | No changes: both findings trivial and rejected |
 | 4     | 4        | CodeRabbit findings on the PR, verified with Claude: comparisons round to 9 decimals so "better" is a strict order and the search terminates; bound accounts matched before userids; scoring described as a shared −1…1 scale; step 2's tie-break limitation stated |
 | 5     | 1        | Trivial wording fix: rounding is described as removing almost all floating-point noise, not all of it; strict order and termination unchanged |
+| 6     | 4        | Added a Storage section after the instructor's feedback (SQLite tables, keys, transactions); `assignment` stores satisfaction and not-preferred counts so a formed result stays consistent; `name` refreshed at each sign-in (2 findings rejected) |
+| 7     | 2        | Added a storage test (resubmission replaces data, formed result unchanged); 1 finding rejected |
 
 #### Last specification review
 
-Prompting Claude Opus 5.5, high effort, with `Check each of these review comments against group-creation-tool/spec.md; say whether it is correct and propose the smallest fix.` on the CodeRabbit review of round 4's changes on pull request #162 produced the following output (round 5, full text in [spec-review-round-5.md](spec-review-round-5.md)).
+Prompting Claude Opus 5.5, high effort, with `Review the new Storage section of group-creation-tool/spec.md against the rest of the spec. Report data the spec uses but does not store, stored data nothing uses, and contradictions. Keep it short.` produced the following output (round 7, full text in [spec-review-round-7.md](spec-review-round-7.md)); strikethrough indicates LLM output that we deemed incorrect or irrelevant.
 
-1. **LOW**: "Floating-point noise never decides a comparison" overstated the rounding rule: values on either side of a rounding boundary still round differently. Fixed: rounding is described as removing almost all noise; a boundary case can only tip the choice between two nearly equal assignments, and the strict order and termination are unaffected.
+1. **LOW**: No test covers storage behavior. Fixed: test 7 checks that a second submission fully replaces the first and that a later submission leaves a formed result unchanged.
+2. ~~**LOW**: Add a `formed_at` column so the organizer knows how old a result is.~~ A new feature, not needed by anything in the spec.
 
-Only this trivial wording issue remained, so the review stopped here.
+Only trivial findings remain, so the review stopped here.
 
 ### Kurmanbek Beksultan
 
@@ -62,14 +66,17 @@ This draft contains only the specification of a new app (`group-creation-tool/`)
 | 3     | 2        | No changes: both findings trivial and rejected |
 | 4     | 4        | CodeRabbit findings on the PR, verified with Claude: comparisons round to 9 decimals so "better" is a strict order and the search terminates; bound accounts matched before userids; scoring described as a shared −1…1 scale; step 2's tie-break limitation stated |
 | 5     | 1        | Trivial wording fix: rounding is described as removing almost all floating-point noise, not all of it; strict order and termination unchanged |
+| 6     | 4        | Added a Storage section after the instructor's feedback (SQLite tables, keys, transactions); `assignment` stores satisfaction and not-preferred counts so a formed result stays consistent; `name` refreshed at each sign-in (2 findings rejected) |
+| 7     | 2        | Added a storage test (resubmission replaces data, formed result unchanged); 1 finding rejected |
 
 #### Last specification review
 
-Prompting Claude Opus 5.5, high effort, with `Check each of these review comments against group-creation-tool/spec.md; say whether it is correct and propose the smallest fix.` on the CodeRabbit review of round 4's changes on pull request #162 produced the following output (round 5, full text in [spec-review-round-5.md](spec-review-round-5.md)).
+Prompting Claude Opus 5.5, high effort, with `Review the new Storage section of group-creation-tool/spec.md against the rest of the spec. Report data the spec uses but does not store, stored data nothing uses, and contradictions. Keep it short.` produced the following output (round 7, full text in [spec-review-round-7.md](spec-review-round-7.md)); strikethrough indicates LLM output that we deemed incorrect or irrelevant.
 
-1. **LOW**: "Floating-point noise never decides a comparison" overstated the rounding rule: values on either side of a rounding boundary still round differently. Fixed: rounding is described as removing almost all noise; a boundary case can only tip the choice between two nearly equal assignments, and the strict order and termination are unaffected.
+1. **LOW**: No test covers storage behavior. Fixed: test 7 checks that a second submission fully replaces the first and that a later submission leaves a formed result unchanged.
+2. ~~**LOW**: Add a `formed_at` column so the organizer knows how old a result is.~~ A new feature, not needed by anything in the spec.
 
-Only this trivial wording issue remained, so the review stopped here.
+Only trivial findings remain, so the review stopped here.
 
 ### Sagynbayev Alisher
 
@@ -93,12 +100,15 @@ This draft contains only the specification of a new app (`group-creation-tool/`)
 | 3     | 2        | No changes: both findings trivial and rejected |
 | 4     | 4        | CodeRabbit findings on the PR, verified with Claude: comparisons round to 9 decimals so "better" is a strict order and the search terminates; bound accounts matched before userids; scoring described as a shared −1…1 scale; step 2's tie-break limitation stated |
 | 5     | 1        | Trivial wording fix: rounding is described as removing almost all floating-point noise, not all of it; strict order and termination unchanged |
+| 6     | 4        | Added a Storage section after the instructor's feedback (SQLite tables, keys, transactions); `assignment` stores satisfaction and not-preferred counts so a formed result stays consistent; `name` refreshed at each sign-in (2 findings rejected) |
+| 7     | 2        | Added a storage test (resubmission replaces data, formed result unchanged); 1 finding rejected |
 
 #### Last specification review
 
-Prompting Claude Opus 5.5, high effort, with `Check each of these review comments against group-creation-tool/spec.md; say whether it is correct and propose the smallest fix.` on the CodeRabbit review of round 4's changes on pull request #162 produced the following output (round 5, full text in [spec-review-round-5.md](spec-review-round-5.md)).
+Prompting Claude Opus 5.5, high effort, with `Review the new Storage section of group-creation-tool/spec.md against the rest of the spec. Report data the spec uses but does not store, stored data nothing uses, and contradictions. Keep it short.` produced the following output (round 7, full text in [spec-review-round-7.md](spec-review-round-7.md)); strikethrough indicates LLM output that we deemed incorrect or irrelevant.
 
-1. **LOW**: "Floating-point noise never decides a comparison" overstated the rounding rule: values on either side of a rounding boundary still round differently. Fixed: rounding is described as removing almost all noise; a boundary case can only tip the choice between two nearly equal assignments, and the strict order and termination are unaffected.
+1. **LOW**: No test covers storage behavior. Fixed: test 7 checks that a second submission fully replaces the first and that a later submission leaves a formed result unchanged.
+2. ~~**LOW**: Add a `formed_at` column so the organizer knows how old a result is.~~ A new feature, not needed by anything in the spec.
 
-Only this trivial wording issue remained, so the review stopped here.
+Only trivial findings remain, so the review stopped here.
 
