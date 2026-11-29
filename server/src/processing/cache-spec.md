@@ -128,6 +128,17 @@ Details:
     would create a circular dependency (see <xref ref="cc-P-g5o100jN"></xref>);
     with it, there is none, but a single rule is simpler.
 
+During hydration, each target displays one backlink for each authored `<xref>`
+that resolves to it. Following a backlink returns to that occurrence in its
+source file. For example, if a paragraph in `guide.md` contains two
+`<xref ref="setup"></xref>` elements, the `setup` target displays two
+backlinks, one to each position in the paragraph.
+
+As with fragment backlinks, reprocessing updates the affected targets. Removing
+one of the two references removes only its backlink. Generated backlinks and
+their return destinations exist only in the hydrated view and are excluded from
+cached target content and saved source.
+
 <h3
   data-gather="cc-49851a1jdJ cc-BHC6fJQ8bU cc-MwcxCRjY8b cc-FqIILGgnfo"
   id="cc-oRzUk5hMXK"
