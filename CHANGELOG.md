@@ -25,7 +25,7 @@ Changelog
 
 * No changes.
 
-Version 0.3.3 -- 2026-Nov-28
+Version 0.3.3 -- 2026-Nov-29
 ----------------------------
 
 * Add "Bullet list" and "Numbered list" items to the Format menu.
