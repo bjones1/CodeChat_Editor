@@ -314,6 +314,16 @@ pub async fn harness<
     // forward to Rust logging. Without this capability the `/log` endpoint
     // returns nothing regardless of what the page does.
     caps.set_browser_log_level(LoggingPrefsLogLevel::All)?;
+    // TinyMCE treats a browser without a fine pointer (`any-pointer: fine`) as
+    // a touch device and shows its touch UI, such as a horizontal context menu
+    // which lacks the `.tox-menu` these tests look for. Headless Chrome on Linux
+    // reports no pointer, so report a mouse instead, as Windows and macOS do.
+    // The values are `POINTER_TYPE_FINE` and `HOVER_TYPE_HOVER` from
+    // [pointer\_device.h](https://source.chromium.org/chromium/chromium/src/+/main:ui/base/pointer/pointer_device.h).
+    caps.add_arg(concat!(
+        "--blink-settings=primaryPointerType=4,availablePointerTypes=4,",
+        "primaryHoverType=2,availableHoverTypes=2"
+    ))?;
 
     // Debug support:
     //
