@@ -39,7 +39,6 @@ Implementation
   * <xref ref=cc-NA_6trJrnu></xref>
   * [processing.rs](server/src/processing.rs)
     * [Cache spec](server/src/processing/cache-spec.md)
-    * [`<filetoc>` spec](server/src/processing/filetoc-spec.md)
     * [cache.rs](server/src/processing/cache.rs)
   * Tests
     * [Test utilities](test_utils/readme.md)
