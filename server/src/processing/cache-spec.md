@@ -138,7 +138,8 @@ backlinks, one to each position in the paragraph.
 As with fragment backlinks, reprocessing updates the affected targets. Removing
 one of the two references removes only its backlink. Generated backlinks and
 their return destinations exist only in the hydrated view and are excluded from
-cached target content and saved source.
+cached target content and saved source. Backlinks render in a non-editable,
+marked container, which dehydration removes.
 
 Backlink details:
 
@@ -330,7 +331,10 @@ Only layers 1 and 3 are cached, along with the per-file record of resolved
 `<xref>` occurrences which renders backlinks (see
 <xref ref="cc-HZyE2Bv-eI"></xref>), and layer 3 depends only on layer 1 through
 layer 2. So a change travels at most two steps (C → B → A), which matches the
-indirection example, ensuring that propagation terminates.
+indirection example, ensuring that propagation terminates. A change to a
+file's record of resolved occurrences outdates the file defining each affected
+id, and that edge ends after one step, since rebuilding the target's file
+changes no layer-1 state.
 
 Supporting cross-references, fragments, and gather elements requires the cache
 to track dependents of an id, so that files containing these dependencies can be
