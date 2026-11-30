@@ -164,16 +164,13 @@ The core rules are:
   backlink's link. Like `Target::inner_html`, each of these is computed from
   the source of the `<xref>`'s file before hydration, so it depends on nothing
   else in the cache; in particular, the backlink text never includes the
-  target's inner HTML. TODO (Pavel): define how the backlink text is computed;
-  replace this note with a cross-reference to that definition once it exists.
+  target's inner HTML (see <xref ref="cc-Tq8zK7fV5m"></xref>).
 * **Rendering.** Hydration adds to each target one backlink per bidirectional
   cross-reference which names it, ordered by containing file and then by `id`,
   as fragment backlinks are. This markup is marked `contenteditable="false"`,
   exists only in the Client, and is removed by dehydration, like a gather list.
-  TODO (Pavel): specify where the markup goes for an inline target, a block
-  target, and a gather element, and which elements carry the `cc-backlinks`
-  class; replace this note with a cross-reference to that subsection once it
-  exists.
+  Its placement and markup are defined below (see
+  <xref ref="cc-Tq8zK7fV5m"></xref>).
 * **Coherence.** Backlinks are excluded from `Target::inner_html`,
   `Fragment::content`, and the optional content of any `<xref>`, just as
   fragment backlinks are excluded from `Fragment::content`. Were they included,
@@ -268,6 +265,42 @@ dehydration independent of where the markup is placed. The `<xref>` itself
 dehydrates exactly as a one-way cross-reference, except that its `id` is kept:
 `contenteditable` and `data-content` are removed and the optional content is
 restored from `data-content`.
+
+<h4 id="cc-Tq8zK7fV5m">Backlink text and markup</h4>
+
+The backlink text comes from the source `<xref>`, not from the target:
+
+* If the `<xref>` has optional content whose cleaned HTML contains a
+  non-whitespace character, use that content, cleaned and hydrated as for the
+  `<xref>`'s own link.
+* Otherwise, use the literal value of the `<xref>`'s `ref` attribute. In
+  particular, do not use the target's inner HTML as a fallback.
+
+Place the backlinks immediately after their target. For an inline target, use
+an inline `<span>`; for a block target, use a `<div>`. A gather element is a
+block target: place its backlinks after its `cc-gather-items` list, beside that
+list rather than inside the gather element or its list. Put the backlink links
+in the order of their containing file and then their `id`, matching fragment
+backlink order.
+
+Each backlink group contains the text `Referenced by` followed by its backlink
+links. The group is a `<span>` for an inline target and a `<div>` for a block
+target. Every element in the backlink markup, including the group and each
+`<a>`, carries both `class="cc-backlinks"` and
+`contenteditable="false"`; the markup uses no other elements. The Server
+sanitizer must therefore allow `cc-backlinks` on `<span>`, `<div>`, and `<a>`.
+For example:
+
+```html
+<span class="cc-backlinks" contenteditable="false">Referenced by
+  <a class="cc-backlinks" contenteditable="false" href="source#xref-id">Design</a>
+</span>
+```
+
+An `<xref>` inside a fragment may appear in a gather list as a copy. Cleaning
+removes the `<xref>`'s `id` from that copy, so a backlink to it uses the source
+file and `id` of the original `<xref>` and leads to the original anchor, not
+the gathered copy.
 
 <h3
   data-gather="cc-49851a1jdJ cc-BHC6fJQ8bU cc-MwcxCRjY8b cc-FqIILGgnfo"
