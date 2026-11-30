@@ -139,6 +139,35 @@ one of the two references removes only its backlink. Generated backlinks and
 their return destinations exist only in the hydrated view and are excluded from
 cached target content and saved source.
 
+Backlink details:
+
+* Only an authored `<xref>` which resolves to the target counts. A reference
+  with an error (missing `ref`, missing or duplicate id, fragment, invalid
+  identifier) produces no backlink, and an `<xref>` unwrapped during
+  <xref ref="cc-2dkkF9YJnL">cleaning</xref> is not an occurrence.
+* A backlink is labeled like a fragment backlink: it names the file containing
+  the reference. Several references from one file produce several backlinks.
+* When a gather element re-hydrates an `<xref>` from a fragment's content, that
+  copy is not an occurrence and carries no anchor, which is also excluded from
+  `Fragment::content`; the target keeps one backlink, to the authored reference
+  in its own file.
+* To give each backlink a return destination, hydration adds a generated anchor
+  to every authored `<xref>`. The anchor is derived from the source (for
+  example, from the file and the occurrence's order in it), since dehydration
+  removes it. It must not replace an authored attribute and must survive
+  TinyMCE's sanitizer.
+* `IdEntry::dependents` records only which files refer to an id, which can't
+  show what a changed file referred to before. The cache therefore also records,
+  per file, its resolved occurrences: each one's id and anchor. This record
+  renders the backlinks without re-reading every referring file. `commit_file`
+  diffs it, old against new, and outdates the file defining each id whose
+  occurrences changed; adding or removing a second reference to the same id
+  counts. A deleted or moved referring file is covered the same way, since its
+  new record is empty.
+* Backlinks are a layer above layer 1: they depend on layer 1 and on this
+  record. They are excluded from `Target::inner_html` and cached content, so
+  rebuilding a target's file outdates nothing further.
+
 <h3
   data-gather="cc-49851a1jdJ cc-BHC6fJQ8bU cc-MwcxCRjY8b cc-FqIILGgnfo"
   id="cc-oRzUk5hMXK"
