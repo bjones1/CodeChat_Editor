@@ -108,8 +108,7 @@ These form a set of high-level requirements to guide the project.
   * A report view: an extended gathering element that operates more like a
     query, producing nested, hierarchical results from the codebase.
 
-  * Headings can be collapsed, which code code and doc blocks until the next
-    same-level heading.
+  * Headings can be collapsed, hiding all content, including nested headings, code blocks, and doc blocks, until the next heading of the same or a higher level.
 
   * A graph view: shows the entire document as a directed graph of hyperlinks.
 
@@ -179,7 +178,7 @@ For example, collapsing a level 2 heading shall hide its paragraphs, code blocks
 If no subsequent heading of the same or a higher level exists, the section continues to the end of the document.
 Only headings recognized by the Markdown parser shall define collapsible sections. Heading-like text inside fenced code blocks shall not be treated as a heading.
 
-A heading with no content before the next heading of the same or a higher level shall still display a collapse/expand control.
+A heading with no content before the next heading of the same or a higher level shall still display a collapse/expand control. Collapsing an empty section shall update the control to its collapsed state without hiding any unrelated content. Expanding it shall restore the control to its expanded state.
 
 #### 3. Nested headings
 
@@ -204,7 +203,7 @@ A heading with no content before the next heading of the same or a higher level 
 #### 6. Document updates
 
 When the document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
-When a document is re-rendered after editing, the application shall preserve the collapsed or expanded state of headings that can still be identified unambiguously. New or unidentifiable headings shall default to the expanded state.
+When a document is re-rendered after editing, the application shall preserve the collapsed or expanded state of headings that can still be identified unambiguously. New or unidentifiable headings shall default to the expanded state. A heading's expanded or collapsed state shall be preserved when the editor can associate the heading before and after an edit using its existing document identity information. If the heading cannot be matched unambiguously, its state shall default to expanded. This requirement does not prescribe a new heading identification mechanism.
 
 #### 7. Verification scenarios
 
