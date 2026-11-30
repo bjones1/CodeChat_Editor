@@ -226,8 +226,8 @@ things</h3>`:
 <h2 id="cc-EjfXYS7lnm">Filetocs</h2>
 
 A `<filetoc ref="id"></filetoc>` is a table of contents for a heading: like
-`<xref ref="id">`, it links to the heading whose id is `ref`, and it also links
-to every heading nested under it in the file which defines it. For example,
+`<xref ref="id">`, it links to the heading whose id is `ref`, and it also lists
+every heading nested under it in the file which defines it. For example,
 a project's `toc.md` can hold one `<filetoc>` per page, each naming that page's
 `<h1>`; the headings of each page then appear beneath it without being copied
 by hand, and stay current as the page changes.
@@ -268,11 +268,10 @@ empty `<filetoc>` with its `ref`, if any.
 * A heading is an `<h1>`-`<h6>` element in the file's HTML before cache
   hydration, at any depth -- including inside a list, a `<blockquote>`, or a
   `<details>` -- in document order. In a source file, this order runs through
-  all doc blocks.
-  Markdown ATX and setext headings are headings. Content the cache generates
-  is not searched: the fact-collection walk skips gather lists and `<xref>`
-  content, and a `<filetoc>` is empty when the walk reaches it, since its
-  content is moved out first.
+  all doc blocks. Content the cache generates is not searched: the
+  fact-collection walk skips gather lists and `<xref>` content, and a
+  `<filetoc>` is empty when the walk reaches it, since its content is moved out
+  first.
 * The outline of a heading of level $n$ is the heading itself followed by each
   later heading, up to but not including the next heading whose level is $n$ or
   less, or the end of the file. Every heading counts toward this bound,
@@ -282,7 +281,8 @@ empty `<filetoc>` with its `ref`, if any.
   create empty list items: an `<h4>` directly after an `<h2>` is a child of the
   `<h2>`.
 * Every heading in the outline produces one list item. Its content is the
-  heading's inner HTML, taken before cache hydration, <xref
+  heading's inner HTML, captured when the fact-collection walk visits the
+  heading, before any hydration (as for `TargetFact::inner_html`), <xref
   ref="cc-2dkkF9YJnL">cleaned</xref> as a `Target`'s inner HTML, then hydrated
   for math. If the heading is a `Target`, this content is a link to it, whose
   `href` is the one an `<xref>` in the file holding the `<filetoc>` would use
@@ -336,11 +336,10 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   for example, several `<filetoc>` lines with no blank line between them --
   hydration changes it to a
   `<div class="cc-filetoc-paragraph" contenteditable="false">` with the same
-  children, and dehydration changes that `<div>` back to a `<p>`. This doesn't
-  apply within an `<xref>`'s optional content, which the fact-collection walk
-  skips. As with the
-  `cc-gather-items` `<div>`, the element itself records what to undo, so the
-  HTML round-trips exactly. Word wrapping on save may still join several
+  children, and dehydration changes that `<div>` back to a `<p>` without
+  attributes. This doesn't apply within an `<xref>`'s optional content, which
+  the fact-collection walk skips. As with the `cc-gather-items` `<div>`, the
+  element itself records what to undo, so the HTML round-trips exactly. Word wrapping on save may still join several
   `<filetoc>`s of one paragraph onto shared lines; to keep one per line, write
   each as its own paragraph, with a blank line between them.
 * After that, a `<filetoc>` renders a list only if none of its ancestors accepts
@@ -352,11 +351,11 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   is invalid HTML which TinyMCE may restructure. Otherwise, it contains an error
   message instead of a list; it is still a dependent of `ref`.
 * A `<filetoc>` in a tight list item, as in `* <filetoc ref="id"></filetoc>`,
-  has the `<li>` as its parent and renders a list. This nests the generated
-  list under the item's bullet, so a `toc.md` should place `<filetoc>`s in
-  paragraphs instead.
-* TinyMCE must keep a `<filetoc>` where the Server placed it. A Client test
-  must confirm this for a `<filetoc>` which renders a list (in a
+  has the `<li>` as its parent and renders a list. This nests the generated list
+  under the item's bullet, so a `toc.md` should place `<filetoc>`s in paragraphs
+  instead.
+* TinyMCE must keep a `<filetoc>` where the Server placed it. A Client test must
+  confirm this for a `<filetoc>` which renders a list (in a
   `cc-filetoc-paragraph` `<div>`, in a tight `<li>`) and for one in an error
   state inside a `<p>` and inside inline markup. If TinyMCE splits a parent or
   moves the list out, use its `valid_children` option to allow `filetoc` in
@@ -369,56 +368,57 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   heading; otherwise its level (1-6) and its outline, which lists, for each
   later heading in the outline, its level, its `id` attribute as written (none
   if it is missing or empty, or was auto-assigned in this pass, matching the
-  fact-collection walk), and its cleaned inner HTML. Like
-  `Target::inner_html`, this is a pure function of the source. Since
-  `commit_file` keeps only the first definition of an id duplicated within a
-  file, only that heading's outline is stored; a `<filetoc>` naming a
-  duplicate id is an error anyway.
-* `Target::heading` joins the state checked for differences (see
-  <xref ref="cc-P-g5o100jN"></xref>). So inserting, removing, retitling, or
+  fact-collection walk), and its cleaned inner HTML. Like `Target::inner_html`,
+  this is a pure function of the source. Since `commit_file` keeps only the
+  first definition of an id duplicated within a file, only that heading's
+  outline is stored; a `<filetoc>` naming a duplicate id is an error anyway.
+* `Target::heading` joins the state checked for differences (see <xref
+  ref="cc-P-g5o100jN"></xref>). So inserting, removing, retitling, or
   re-leveling any heading in the outline -- including one without an id, which
   the cache otherwise doesn't track -- or turning the heading into another
   element outdates every file which depends on the `ref` heading.
 * A file containing `<filetoc ref="id">` is a dependent of `id`, in
   `IdEntry::dependents`, exactly as for an `<xref ref="id">`; `FileFacts` and
   `FileEntry` keep a file's `<filetoc>` refs with its `<xref>` refs, so the
-  existing commit round trip links and unlinks them. Since one set serves
-  both, a heading edit also re-renders each file with an `<xref>` to any
-  enclosing heading, though its link didn't change; this is accepted for
-  simplicity, as a cross-reference with optional content already is. TODO:
-  give `<filetoc>`s a separate set of dependents if re-rendering outdated
-  files -- by the consumer, or by each connection for the TOC -- measurably
-  delays rendering while typing in a large project.
+  existing commit round trip links and unlinks them. Since one set serves both,
+  a heading edit also re-renders each file with an `<xref>` to any enclosing
+  heading, though its link didn't change; this is accepted for simplicity, as a
+  cross-reference with optional content already is. TODO: give `<filetoc>`s a
+  separate set of dependents if re-rendering outdated files -- by the consumer,
+  or by each connection for the TOC -- measurably delays rendering while typing
+  in a large project.
 * `<filetoc>` hydration reads layer 1 (the `ref` heading's level, inner HTML,
-  and outline) and, to decide whether each listed id is a link, a duplicate,
-  or invalid, that id's current `IdState`. Both are determined by commits
-  alone, never by hydration, so the layering argument still holds. TODO: a
-  listed id which becomes, or stops being, a duplicate isn't re-rendered until
-  the outline changes; if this proves confusing, make
-  each listed id a dependent as well.
+  and outline) and, to decide whether each listed id is a link, a duplicate, or
+  invalid, that id's current `IdState`. Both are determined by commits alone,
+  never by hydration, so the layering argument still holds. TODO: a listed id
+  which becomes, or stops being, a duplicate isn't re-rendered until the outline
+  changes; fixing this needs design, since the listed ids are known only after
+  this file's commit.
 * In a fragment's content, a `<filetoc>`, like an `<xref>`, is hydrated in the
   fragment's file; a gather element re-hydrates each one which hydrated to a
   list, so that its links lead from the gathering file, leaving error messages
-  as they are. This adds no dependency: the fragment's content holds the list
-  as rendered, so any change to the outline changes that content, which
-  outdates the gathering file.
+  as they are. This adds no dependency: the fragment's content holds the list as
+  rendered, so any change to the outline changes that content, which outdates
+  the gathering file.
 
 ### Where to make changes
 
 * `processing.rs`:
   * `hydrating_walk_node`: test for `<filetoc>` before the id check, as for
     `<xref>`, so that its `id` never makes it a target; record its `ref` with
-    the file's references and keep its node for patching. Collect every
-    heading, with or without an id, in a flat list, noting the `TargetFact`
-    each heading with an id produced. After the walk and before `commit_file`,
-    `hydrate_dom` builds each of those facts' outlines from that list, since
-    the walk reaches a heading before the headings which follow it.
+    the file's references and keep its node for patching. Collect every heading,
+    with or without an id, in a flat list of its level, its id, and its cleaned
+    inner HTML, recorded when the walk visits it (as `TargetFact::inner_html`
+    is, before its math is hydrated), noting the `TargetFact` each heading with
+    an id produced. After the walk and before `commit_file`, `hydrate_dom`
+    builds each of those facts' outlines from that list, since the walk reaches
+    a heading before the headings which follow it.
   * `hydrate_dom`: hoist a `<filetoc>`'s content (extending
     `hoist_fragment_content`), then convert `<p>`s holding only `<filetoc>`s,
     both before the walk; patch each `<filetoc>` after the commit, next to
     `hydrate_source_xref`.
-  * `assign_auto_ids`: skip a `<filetoc>`, as for an `<xref>`, since its `id`
-    is stripped.
+  * `assign_auto_ids`: skip a `<filetoc>`, as for an `<xref>`, since its `id` is
+    stripped.
   * `hydrate_xrefs_within`, called by `hydrate_gathers`: re-hydrate each
     `<filetoc>` in gathered content whose child is a `<ul>`, which marks a
     rendered list.
@@ -428,9 +428,9 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
     `contenteditable`. `compare_html` in `translation.rs` passes the Client's
     HTML through it; otherwise the two copies never match and every save is
     re-translated.
-  * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`, and
-    the `cc-filetoc-paragraph` class on `div`; without these, `minify`
-    removes the tag and the marker class before the Client sees them.
+  * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`, and the
+    `cc-filetoc-paragraph` class on `div`; without these, `minify` removes the
+    tag and the marker class before the Client sees them.
     `CLEAN_LINK_CONTENT_HTML` removes `<filetoc>` along with its contents, so
     that labels never hold a list; `CLEAN_FRAGMENT_HTML` keeps it, with `ref`
     and `contenteditable`, as it does an `<xref>`.
@@ -440,14 +440,14 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   round trip of each block placement case. `cache.rs` tests: outdating by each
   kind of outline change.
 * `client/src/tinymce-config.mts`: add `filetoc[contenteditable|ref]` to
-  `extended_valid_elements`, and `filetoc` -- without the `~` which marks
-  `xref` as inline -- to `custom_elements`.
+  `extended_valid_elements`, and `filetoc` -- without the `~` which marks `xref`
+  as inline -- to `custom_elements`.
 
 ### Open questions
 
-* Should headings without ids be plain text, as above, or should the cache
-  give them ids? Most Markdown headings have no id, so for typical pages most
-  entries are unlinked.
+* Should headings without ids be plain text, as above, or should the cache give
+  them ids? Most Markdown headings have no id, so for typical pages most entries
+  are unlinked.
 * Should the named heading itself be the first entry, as above, or should the
   list hold only the headings under it?
 * Is a depth limit (for example, `<filetoc ref="id" depth="2">`) wanted now, or
