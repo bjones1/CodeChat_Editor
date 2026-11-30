@@ -12,7 +12,8 @@ Responsibilities:
 
 * Altynay - responsible for draft and overall project management.
 * Aiym - responsible for final specification review rounds 1–5.
-* Ali - responsible for final specification review rounds 6–10, using Aiym’s revised specification.
+* Ali - responsible for final specification review rounds 6–10, using Aiym’s
+  revised specification.
 * Daulet - responsible for finalizing implementation part.
 
 Draft submission
@@ -31,10 +32,42 @@ current git repo."
   `server/hashLocations.json` is missing; the client build (`./bt build`)
   produces it, and that build needs pnpm, which is not installed on this
   machine. `cargo test --lib` in `server/`: 140 passed, 16 failed, 1 ignored;
-  all 16 failures are `ide::vscode` websocket tests that start the webserver
-  and stop on the same missing file.
+  all 16 failures are `ide::vscode` websocket tests that start the webserver and
+  stop on the same missing file.
+
+* **Altynay** (Copilot / GPT-Luna-6 balanced, Windows, Rust): 
+
+  <div>
+    <div>
+      <div>
+        <div id="list_id_2_1">
+          <div>
+            <div>
+              <div>
+                <div>
+                  <div>
+                    <p>
+                      Implemented YAML front-matter round-tripping in <code>processing.rs</code>, with focused tests in <code>tests.rs</code> and TinyMCE configuration updates in <code>tinymce-config.mts</code>. The behavior follows <code>yaml-spec.md</code> and its <code>acceptance tests</code>.
+                    </p>
+                    <p>
+                      Verification: all 161 Server unit tests passed (1 ignored); <code>cargo build --workspace</code>, formatting checks, and <code>git diff --check</code> passed. I also ran the standalone server and received an HTTP 307 response from <code>/</code>.
+                    </p>
+                    <p>
+                      The full <code>bt build</code> did not return: its NAPI build compiled the VS Code extension, then stalled during filesystem reconciliation. I stopped it and removed the generated temporary files. The local <code>htmd copy</code> was not a compatible drop-in, so the project’s existing <code>htmd</code> integration was retained.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
 ### Altynay
+
+GitHub userid: crimson-w
 
 #### Contributions
 
@@ -181,36 +214,39 @@ GitHub userid: aiymsaparkhan
 
 #### Contributions
 
-I completed the first five specification review rounds with Codex, clarified how YAML front matter is preserved during Markdown-to-HTML and HTML-to-Markdown conversion, corrected the example so it retains both metadata fields, and verified six line-ending examples.
+I completed the first five specification review rounds with Codex, clarified how
+YAML front matter is preserved during Markdown-to-HTML and HTML-to-Markdown
+conversion, corrected the example so it retains both metadata fields, and
+verified six line-ending examples.
 
 #### Spec review rounds
 
-| Round | Findings | Main changes made |
-| --- | ---: | --- |
-| 1 | 3 | Reconciled the two extraction rules, defined one reconstruction separator for each payload ending, and allowed a closing delimiter at end of file. |
-| 2 | 4 | Clarified the Markdown-to-HTML and HTML-to-Markdown paths in CodeChat Editor, restored direct script text for ordinary input, fixed the example that lost the author field, and corrected the remaining LF-only cross-reference. |
-| 3 | 5 | Defined traversal and leading whitespace, distinguished source and DOM duplicate handling, scoped metadata-loss detection to observable editor operations, and specified an error for decoded delimiter lines. |
-| 4 | 3 | Added exact newline examples, direct-text and encoded HTML fixtures, and concrete discovery and rejection cases. |
-| 5 | 2 | Fixed the broken representation link and removed draft-editing residue from the normative document. |
+| Round | Findings | Main changes made                                                                                                                                                                                                                |
+| ----- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 3        | Reconciled the two extraction rules, defined one reconstruction separator for each payload ending, and allowed a closing delimiter at end of file.                                                                               |
+| 2     | 4        | Clarified the Markdown-to-HTML and HTML-to-Markdown paths in CodeChat Editor, restored direct script text for ordinary input, fixed the example that lost the author field, and corrected the remaining LF-only cross-reference. |
+| 3     | 5        | Defined traversal and leading whitespace, distinguished source and DOM duplicate handling, scoped metadata-loss detection to observable editor operations, and specified an error for decoded delimiter lines.                   |
+| 4     | 3        | Added exact newline examples, direct-text and encoded HTML fixtures, and concrete discovery and rejection cases.                                                                                                                 |
+| 5     | 2        | Fixed the broken representation link and removed draft-editing residue from the normative document.                                                                                                                              |
 
 #### Last LLM spec review
 
-Model: OpenAI Codex (GPT-6). Review instruction for round 5:
-“Check the revised YAML specification for broken references and stale editorial
-material before handing it to the next reviewer.”
+Model: OpenAI Codex (GPT-6). Review instruction for round 5: “Check the revised
+YAML specification for broken references and stale editorial material before
+handing it to the next reviewer.”
 
-1. Markdown-to-HTML rule 8 uses escaped square brackets, so the reference to
-   the representation rules displays as text. Link it to the section heading.
-2. The opening separator and the closing change notes are editing residue.
-   The notes describe an earlier compression pass and say that no contradictions
-   were resolved, which no longer describes this revision. Remove them from
-   the normative document.
+1. Markdown-to-HTML rule 8 uses escaped square brackets, so the reference to the
+   representation rules displays as text. Link it to the section heading.
+2. The opening separator and the closing change notes are editing residue. The
+   notes describe an earlier compression pass and say that no contradictions
+   were resolved, which no longer describes this revision. Remove them from the
+   normative document.
 
-Both findings were addressed. The Base64 fallback for text that cannot safely
-be emitted verbatim is a team design choice inherited in part from the draft.
-The course example establishes the direct-text form; it does not prescribe
-this fallback. Editor and converter implementation tests belong to the
-implementation review.
+Both findings were addressed. The Base64 fallback for text that cannot safely be
+emitted verbatim is a team design choice inherited in part from the draft. The
+course example establishes the direct-text form; it does not prescribe this
+fallback. Editor and converter implementation tests belong to the implementation
+review.
 
 <p><br></p>
 
@@ -220,38 +256,37 @@ GitHub userid: AliZhumatayev
 
 #### Contributions
 
-I ran final specification review rounds 6–10 with Claude Opus 5.5, applying
-the instructor's feedback and checking the specification against the CodeChat
-Editor code and pulldown-cmark.
+I ran final specification review rounds 6–10 with Claude Opus 5.5, applying the
+instructor's feedback and checking the specification against the CodeChat Editor
+code and pulldown-cmark.
 
 #### Spec review rounds
 
-| Round | Findings | Main changes made |
-| --- | ---: | --- |
-| 6 | 18 | Checked the spec against the editor code and pulldown-cmark (`Options::all()` already enables YAML metadata blocks; Ammonia removes `<script>`); together with instructor feedback, delegated Markdown to HTML to pulldown-cmark, limited front matter to the start of a document, removed the CRLF, duplicate-attribute, strict Base64, and DOM-traversal rules, and moved test cases to a separate file. |
-| 7 | 8 | Aligned Scope and Terms with pulldown-cmark's delimiters, made YAML elements in source doc blocks an error, added the blank line only when content follows, and fixed a stale separator reference and test case 14. |
-| 8 | 3 | Applied payload checks to both direct text and Base64, merged the duplicate YAML element definition, and removed a duplicated reconstruction formula. |
-| 9 | 3 | Extended the sanitization rule to minify-html and made the "payload read from HTML" wording consistent. |
-| 10 | 3 | Removed one unclear sentence; rejected the other two findings as optional or contradicting round 6 decisions. A final check also restored the rule that a Base64 element must have no text content, which round 6 had dropped by mistake. |
+| Round | Findings | Main changes made                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6     | 18       | Checked the spec against the editor code and pulldown-cmark (`Options::all()` already enables YAML metadata blocks; Ammonia removes `<script>`); together with instructor feedback, delegated Markdown to HTML to pulldown-cmark, limited front matter to the start of a document, removed the CRLF, duplicate-attribute, strict Base64, and DOM-traversal rules, and moved test cases to a separate file. |
+| 7     | 8        | Aligned Scope and Terms with pulldown-cmark's delimiters, made YAML elements in source doc blocks an error, added the blank line only when content follows, and fixed a stale separator reference and test case 14.                                                                                                                                                                                        |
+| 8     | 3        | Applied payload checks to both direct text and Base64, merged the duplicate YAML element definition, and removed a duplicated reconstruction formula.                                                                                                                                                                                                                                                      |
+| 9     | 3        | Extended the sanitization rule to minify-html and made the "payload read from HTML" wording consistent.                                                                                                                                                                                                                                                                                                    |
+| 10    | 3        | Removed one unclear sentence; rejected the other two findings as optional or contradicting round 6 decisions. A final check also restored the rule that a Base64 element must have no text content, which round 6 had dropped by mistake.                                                                                                                                                                  |
 
 #### Last LLM spec review
 
 Model: Claude Opus 5.5, extra high effort (Claude Code). Review instruction for
-round 10:
-“Review `YAML team 2 specification/yaml-spec.md` against the CodeChat Editor
-code. List only contradictions, ambiguities that would let two implementations
-behave differently, and rules that cannot be implemented. Do not propose new
-features.” Strikethrough marks findings I rejected.
+round 10: “Review `YAML team 2 specification/yaml-spec.md` against the CodeChat
+Editor code. List only contradictions, ambiguities that would let two
+implementations behave differently, and rules that cannot be implemented. Do not
+propose new features.” Strikethrough marks findings I rejected.
 
 1. HTML to Markdown rule 4: “Container-only whitespace may retain the normal
    converter's behavior” is unclear, and the preceding sentence (“Do not remove
    adjacent text nodes or comments”) already covers it. Remove it.
-2. ~~Acceptance tests: the TinyMCE rule mentions undo/redo and copy/paste, but
-   the editor test covers only opening, editing, and saving. Add tests for
-   undo/redo and copy/paste.~~ Rejected: the list is a minimum; the
+2. <del>Acceptance tests: the TinyMCE rule mentions undo/redo and copy/paste,
+   but the editor test covers only opening, editing, and saving. Add tests for
+   undo/redo and copy/paste.</del> Rejected: the list is a minimum; the
    implementation may add editor tests.
-3. ~~Acceptance tests: no test checks that a CRLF file keeps its front matter.
-   Add one.~~ Rejected: line endings are delegated to the existing
+3. <del>Acceptance tests: no test checks that a CRLF file keeps its front
+   matter. Add one.</del> Rejected: line endings are delegated to the existing
    `eol_convert` (round 6); this would re-add removed scope.
 
 Finding 1 was applied.
@@ -284,13 +319,27 @@ Lorem ipsum<!-- ================================ -->
 
 ### Altynay
 
+#### Contributions
+
+Lorem ipsum
+
+#### Spec review rounds
+
+Lorem ipsum
+
+#### Implementation review rounds
+
+Lorem ipsum
+
 #### Last LLM spec review
 
 Lorem ipsum
 
 #### Last LLM implementation review
 
-Lorem ipsum
+Lorem ipsum<!-- ================================ -->
+
+<p><br></p>
 
 <p><br></p>
 
