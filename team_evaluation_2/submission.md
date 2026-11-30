@@ -165,11 +165,16 @@ Output:
 
 ### Kamila
 
-GitHub userid: (Kamila's GitHub userid)
+GitHub userid: bagdatkamilla
 
 #### Contributions
 
-(Kamila's contributions)
+Reviewed and refined sections 4 (Organizer workflow) and 5 (Roster CSV
+format) of [spec.md](spec.md). Clarified evaluation and question management,
+run creation and closing, roster replacement, CSV validation, and error
+handling. Checked consistency with the data model, student workflow, access
+control, and acceptance examples while keeping the specification
+technology-neutral.
 
 #### Build and run test
 
@@ -181,21 +186,83 @@ of the final submission.
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
-| 1     | (n)      | (one sentence)    |
+| 1     | 10 groups | Clarified evaluation title validation, duplication, modification timestamps, justification requirements, question type changes, Markdown safety, run snapshots, automatic closing, concurrent roster replacement, and run deletion. |
+| 2     | 5 groups | Clarified run creation validation, CSV error reporting, duplicate column headers, empty and malformed records, user ID format, and display name priority. |
+| 3     | 0 additional relevant findings | No changes. Verified consistency with the remaining sections of the specification. |
 
 #### Last specification review
 
-LLM: (model name and version)
+LLM: GPT-6.2, in ChatGPT
 
-Prompt:
+Prompt (reconstructed from the original review instructions):
 
 ```
-(exact prompt)
+Review sections 4 "Organizer workflow" and 5 "Roster CSV format"
+of spec.md.
+
+Review only these sections. Read the remaining sections solely
+to check consistency.
+
+Look for:
+- ambiguous or incomplete requirements;
+- contradictions with other sections and acceptance examples;
+- missing validation rules and edge cases;
+- problems with evaluation management, question editing,
+  run creation, closing, reopening, and deletion;
+- problems with CSV parsing and roster replacement.
+
+Keep the specification technology-neutral.
+Do not introduce new features or unnecessary requirements.
+Do not modify sections belonging to other team members.
+
+Report only relevant correctness findings.
+If no additional relevant findings remain, state this clearly.
 ```
 
-Output:
+Output (summary of the final verification, not a verbatim historical log):
 
-(LLM output, possibly with strikethrough)
+**Review of spec.md sections 4 "Organizer workflow" and 5 "Roster CSV format"**
+
+Scope: sections 4 and 5 only. The remaining sections were reviewed solely to
+check consistency.
+
+What was checked:
+
+* `ORG-1`–`ORG-4`: Evaluation creation, editing, duplication, deletion,
+  title validation, and modification timestamps are clearly defined.
+* `Q-1`–`Q-6`: Question types, required fields, justification prompts,
+  question ordering, and Markdown rendering are consistent with the student
+  workflow and validation requirements.
+* `RUN-1`–`RUN-3`: Run creation includes server-side validation, roster
+  confirmation, and an independent snapshot of the evaluation description
+  and questions.
+* `RUN-4`: Automatic closing takes effect at the specified deadline, even
+  if the stored status has not yet been updated. Manual closing and reopening
+  are consistent with the data model in section 7.
+* `RUN-6`: Roster replacement is atomic and cannot bypass the restriction
+  against modifying a roster after the first response.
+* `RUN-7`: Run deletion removes associated run data and invalidates the
+  student link, consistently with `DATA-3`.
+* `CSV-1`–`CSV-7`: CSV encoding, required columns, duplicate recognized
+  headers, malformed records, empty records, user ID validation, team
+  membership, and display name selection are defined.
+* The revised requirements were checked against the relevant acceptance
+  examples, including `TC-10`–`TC-15` and `TC-22`–`TC-24`.
+
+Section 9.2 does not provide individual example messages for every newly
+clarified CSV validation case. Section 5 identifies the table as a list of
+common errors, and additional messages are covered by `ERR-1`. Section 9
+was left unchanged because it is jointly owned.
+
+The specification remains technology-neutral. No new features or
+implementation-specific requirements were introduced.
+
+**Findings**
+
+No additional relevant correctness findings requiring changes to sections 4
+or 5 were identified in the final review.
+
+Total: 0 additional relevant findings.
 
 Final submission
 ----------------

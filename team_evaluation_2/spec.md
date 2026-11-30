@@ -169,35 +169,48 @@ the app; multiple languages in the user interface.
 
 * `ORG-1` **Create** an evaluation with a title (required, 1–200 characters)
   and an optional Markdown description shown at the top of the student form.
-  A new evaluation has no questions.
+  The organizer can edit both fields. A title containing only whitespace is
+  invalid; leading and trailing whitespace is removed. A new evaluation has
+  no questions.
 * `ORG-2` **Duplicate** an evaluation (copies title with suffix " (copy)",
-  description, and questions). This supports reusing last semester's form.
+  description, and questions in their original order, but no runs or
+  responses). If the suffix would exceed the title limit, shorten the copied
+  title to fit. This supports reusing last semester's form.
 * `ORG-3` **Delete** an evaluation. Allowed only if it has no runs; otherwise
   the organizer is told to delete its runs first. Deletion requires a
   confirmation.
 * `ORG-4` The dashboard lists evaluations sorted by last modification, newest
-  first, with the number of questions and runs of each.
+  first, with the number of questions and runs of each. Adding, editing,
+  deleting or reordering questions updates the evaluation's modification
+  time.
 
 ### 4.3 Questions
 
 * `Q-1` A question has:
-  * **prompt** — Markdown text (required, up to 10 000 characters);
+  * **prompt** — Markdown text (required, at least one non-whitespace
+    character, up to 10 000 characters);
   * **type** — `text` or `rating` (required);
   * **required** — yes/no (default yes);
   * for `rating` questions only: an optional **justification prompt**
-    (Markdown). When it is set, the student form shows a text box below the
-    ratings, and that text box is required whenever the student's ratings are
-    unequal (`VAL-6`).
+    (Markdown; whitespace-only text is treated as absent). When it is set,
+    the student form shows a text box below the ratings. For an answered
+    rating question, the justification is required if the ratings are unequal
+    (`VAL-6`). An optional rating question left unanswered does not require a
+    justification (`VAL-3`).
 * `Q-2` The organizer can **add** a question (at the end, or after a chosen
   question), **edit** any field, **delete** a question (with confirmation),
   and **reorder** questions (move up / move down; drag-and-drop may also be
-  offered). The order is saved immediately.
+  offered). The order is saved immediately. Changing a question to `text`
+  removes its justification prompt.
 * `Q-3` The editor shows a live **preview** of the rendered Markdown, and a
   "Preview form" action that shows the form as a student of an example
   4-person team would see it.
 * `Q-4` Markdown is rendered with GitHub-Flavored Markdown features (headings,
-  lists, emphasis, links, tables, code). Raw HTML and scripts are **not**
-  executed; they are removed or shown as text. Links open in a new tab.
+  lists, emphasis, links, tables, code). This applies to descriptions,
+  question prompts and justification prompts in all views. Raw HTML is
+  removed or shown as text; unsafe link and image URLs (such as `javascript:`)
+  are blocked. Scripts must not execute. Links open in a new tab without
+  access to the originating window.
 * `Q-5` An evaluation with zero questions cannot be started (`RUN-1`).
 * `Q-6` Several rating questions may appear in one evaluation (for example one
   for the design document and one for the whole project). Each is reported
@@ -206,28 +219,45 @@ the app; multiple languages in the user interface.
 ### 4.4 Runs
 
 * `RUN-1` **Start a run**: the organizer selects an evaluation, enters a run
-  name (default: evaluation title plus the date), optionally a closing date
-  and time, and uploads a roster CSV (section 5).
-* `RUN-2` The system validates the CSV. If there are errors, it shows all of
-  them with line numbers and creates nothing. If it is valid, it shows a
-  summary — number of students, number of teams, and each team with its
+  name (required, non-blank; default: evaluation title plus the date),
+  optionally a closing date and time, and uploads a roster CSV (section 5).
+  The evaluation must contain at least one valid question (`Q-5`), and a
+  closing time, if supplied, must be in the future when the run is created.
+  The server checks these requirements and the evaluation and question input
+  rules in sections 4.2–4.3.
+* `RUN-2` The system validates the CSV. If there are errors, it shows all
+  detectable errors, with line numbers where applicable, and creates nothing.
+  If it is valid, it shows a summary — number of students, number of teams, and each team with its
   members — and any warnings, and asks the organizer to confirm.
-* `RUN-3` On confirmation the system creates the run, **copies the
-  evaluation's questions into the run** (a snapshot), and shows the student
-  link with a "Copy link" button. Later edits to the evaluation do not change
-  existing runs; this keeps answers and questions consistent.
+* `RUN-3` On confirmation the system creates the run atomically with the
+  validated roster, **copies the evaluation's description and all question
+  fields and their order into the run** (a snapshot), and shows the student
+  link with a "Copy link" button (`AUTH-5`). The server rechecks the start
+  conditions before creating the run; if the evaluation or roster has changed
+  since review, the organizer must review and confirm again. Later edits to
+  the evaluation do not change existing runs.
 * `RUN-4` A run's status is **open** or **closed**. A new run is open.
   Students can submit or change responses only while it is open. The organizer
-  can close and reopen a run at any time. If a closing date is set, the run
-  closes automatically at that moment (shown in the organizer's time zone and
-  stored as an absolute time). Reopening a run clears its closing date.
+  can close an open run or reopen a closed run at any time. If a closing date
+  is set, the run counts as closed from that moment, even if a scheduled
+  status update has not yet run (`VAL-8`, section 7). A manual close keeps
+  its own closing time. The deadline is checked when saving a response.
+  The closing time is stored as an absolute time and displayed in the viewer's
+  time zone (`NFR-4`). Reopening a run clears its closing date.
 * `RUN-5` The run page shows, per team, which members have submitted
   (with the time of the last change) and which have not, plus totals.
 * `RUN-6` The roster of a run can be **replaced** with a new CSV only while
-  the run has no responses. After the first response, the roster is locked;
-  to change teams, the organizer deletes the run and starts a new one.
-* `RUN-7` **Delete a run**: removes the run, its roster and all its responses,
-  after a confirmation that states how many responses will be lost.
+  the run has no responses. The replacement follows the same validation,
+  preview and confirmation rules as the initial upload (`RUN-2`); a failed
+  replacement leaves the old roster unchanged. The server checks that no
+  response exists as part of the atomic replacement, so a concurrent first
+  submission cannot bypass the roster lock. A successful replacement updates
+  the roster upload metadata but keeps the run's link, questions and status.
+  After the first response, the roster is locked; to change teams, the
+  organizer deletes the run and starts a new one.
+* `RUN-7` **Delete a run**: removes the run, its question snapshot, roster,
+  responses and answers atomically (`DATA-3`), after a confirmation that
+  states how many responses will be lost. Its student link becomes invalid.
 
 5. Roster CSV format
 --------------------
@@ -238,13 +268,21 @@ the app; multiple languages in the user interface.
   doubled). Line endings: LF or CRLF. Maximum file size: 1 MB.
 * `CSV-2` The first row is a header. Column names are matched
   case-insensitively after trimming spaces. Required columns: `userid` and
-  `team`. Optional column: `name` (display name). Other columns are ignored,
-  so a file exported by the team-forming project can be used unchanged as long
-  as it contains these columns.
-* `CSV-3` Each following row describes one student. Leading and trailing
-  spaces in values are removed. Completely empty rows are ignored.
+  `team`. Optional column: `name` (display name). Each recognized column may
+  occur only once after normalization; duplicates are errors. Other columns
+  are ignored with a warning, so a file exported by the team-forming project
+  can be used unchanged if it satisfies these CSV rules.
+* `CSV-3` Each following CSV record describes one student. Leading and
+  trailing spaces in values are removed. Blank lines are ignored; all other
+  records must have the same number of fields as the header, including ignored
+  columns. Records of the correct width with all fields empty after trimming
+  are ignored. A file must contain at least one student. For a record spanning
+  several physical lines, errors refer to its starting line; file-level errors
+  need no line number.
 * `CSV-4` `userid` must be non-empty and look like a sign-in name
-  (`something@domain`). `team` must be non-empty, up to 100 characters.
+  (`something@domain`): exactly one `@`, non-empty parts on both sides and no
+  whitespace. This is a syntax check, not a check that the Microsoft account
+  exists. `team` must be non-empty, up to 100 characters.
   Team names are compared exactly after trimming (so `Team 1` and `team 1`
   are different teams — the system shows a warning if two team names differ
   only in letter case).
@@ -252,9 +290,9 @@ the app; multiple languages in the user interface.
   A student belongs to exactly one team per run.
 * `CSV-6` Every team must have at least **2** members (a single member has
   nobody to rate). Teams larger than 10 produce a warning, not an error.
-* `CSV-7` If `name` is missing or empty, the display name is the Microsoft
-  display name recorded at the student's first sign-in, or the user ID until
-  then.
+* `CSV-7` A non-empty `name` takes precedence as the display name for this
+  run. If `name` is missing or empty, use the Microsoft display name recorded
+  at the student's first sign-in, or the user ID if no such name is available.
 
 Example:
 
@@ -267,7 +305,9 @@ a.student@kbtu.kz,YAML support,A. Student
 b.student@kbtu.kz,YAML support,B. Student
 ```
 
-Errors and warnings produced during validation are listed in section 9.2.
+Section 9.2 lists common validation errors and warnings. Invalid file formats,
+headers, records and team sizes are errors unless explicitly described as
+warnings above. Additional messages must identify the problem (`ERR-1`).
 
 6. Student workflow and answer validation
 -----------------------------------------
