@@ -157,6 +157,61 @@ These form a set of high-level requirements to guide the project.
 --------------------------------------
 
 The requirements expand on the vision by providing additional details.
+### Collapsible headings
+
+The CodeChat Editor shall allow users to collapse and expand sections of a document by interacting with a control displayed next to each heading.
+
+#### 1. Collapse and expand controls
+
+- Each rendered Markdown heading, from level 1 to level 6, shall display a collapse/expand control.
+- The control shall indicate whether the corresponding section is currently expanded or collapsed.
+- Clicking an expanded heading's control shall collapse its section.
+- Clicking a collapsed heading's control shall expand its section.
+- The heading itself shall remain visible in both states.
+
+#### 2. Section boundaries
+
+A heading's section consists of all content following that heading, up to but not including the next heading of the same or a higher level.
+
+For example, collapsing a level 2 heading shall hide its paragraphs, code blocks, and nested level 3 through level 6 headings. It shall not hide the next level 2 or level 1 heading.
+
+If no subsequent heading of the same or a higher level exists, the section continues to the end of the document.
+
+#### 3. Nested headings
+
+- Collapsing a parent heading shall hide all content belonging to its section, including nested headings and their content.
+- Expanding the parent shall restore its section.
+- Nested headings shall retain their previous expanded or collapsed states while the parent section is collapsed.
+- Collapsing one heading shall not affect independent sections outside its boundaries.
+
+#### 4. Code blocks and document blocks
+
+- All code blocks and documentation blocks within a collapsed section shall be hidden.
+- Expanding the section shall restore those blocks without modifying their contents.
+- The collapse operation shall affect visibility only and shall not delete or rewrite source content.
+
+#### 5. User interaction
+
+- Collapse and expand controls shall be operable with a mouse and keyboard.
+- The current expanded or collapsed state shall be available to assistive technologies.
+- A user shall be able to repeatedly collapse and expand a section without losing content.
+
+#### 6. Document updates
+
+When the document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
+
+#### 7. Verification scenarios
+
+The implementation shall be verified using the following scenarios:
+
+1. Collapse a heading containing a paragraph and verify that the paragraph becomes hidden.
+2. Expand the same heading and verify that its content becomes visible again.
+3. Collapse a parent heading containing nested headings and verify that all nested content becomes hidden.
+4. Collapse a heading containing code blocks and verify that the code blocks become hidden without modification.
+5. Verify that a heading of the same or a higher level remains visible when the preceding section is collapsed.
+6. Collapse a nested heading, collapse its parent, then expand the parent and verify that the nested heading retains its collapsed state.
+7. Verify that the controls can be activated using a keyboard.
+8. Edit a document's heading structure and verify that subsequent collapse operations use the updated section boundaries.
 
 ### <a id="specification-code-blocks-and-doc-blocks"></a>Code blocks and doc blocks
 
