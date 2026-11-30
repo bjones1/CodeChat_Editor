@@ -251,8 +251,8 @@ Given this Markdown source, in any file of the project:
         <li><a href="path/to/page#install">Installing</a>
           <ul><li>On Windows</li></ul>
         </li>
-        <li><a href="path/to/page#use">Using <span class="math">...</span></a>
-        </li>
+        <li><a href="path/to/page#use">Using <span class="math math-inline
+          mceNonEditable" contenteditable="false">\(x^2\)</span></a></li>
       </ul>
     </li>
   </ul>
@@ -321,44 +321,53 @@ This hydrated form is only present in the Client; dehydration restores
 ### Block placement
 
 A `<filetoc>` hydrates to a list, which HTML doesn't allow inside a paragraph:
-when the Client parses `<p><filetoc><ul>`, the `<ul>` closes the `<p>` and
-lands outside the `<filetoc>`, and the next save would write the generated
-list back to the source. However, CommonMark treats a line holding only
-`<filetoc ref="id"></filetoc>` as inline HTML (an HTML block of
-[type 7](https://spec.commonmark.org/0.31.2/#html-blocks) must start with a tag
-alone on its line), so a `<filetoc>` written on its own line in Markdown arrives
-inside a `<p>`. Therefore:
+when the Client parses `<p><filetoc><ul>`, the `<ul>` closes the `<p>` and lands
+outside the `<filetoc>`, and the next save would write the generated list back
+to the source. However, CommonMark treats a line holding only `<filetoc
+ref="id"></filetoc>` as inline HTML (an HTML block of [type
+7](https://spec.commonmark.org/0.31.2/#html-blocks) must start with a complete
+open or closing tag followed only by whitespace on its line), so a `<filetoc>`
+written on its own line in Markdown arrives inside a `<p>`. Therefore:
 
 * If a `<p>` without attributes holds only `<filetoc>`s and whitespace -- for
   example, several `<filetoc>` lines with no blank line between them --
   hydration changes it to a `<div class="cc-filetoc-paragraph">` with the same
   children, and dehydration changes that `<div>` back to a `<p>`. As with the
   `cc-gather-items` `<div>`, the element itself records what to undo, so the
-  source round-trips exactly.
-* After that, a `<filetoc>` renders a list only if none of its ancestors
-  accepts only
-  [phrasing content](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Content_categories#phrasing_content):
-  a `<p>`, a heading, or any phrasing element such as `<a>`, `<em>`, or
-  `<strong>`. Otherwise, it contains an error message instead of a list; it is
-  still a dependent of `ref`.
+  HTML round-trips exactly. Word wrapping on save may still join several
+  `<filetoc>`s of one paragraph onto shared lines; to keep one per line, write
+  each as its own paragraph, with a blank line between them.
+* After that, a `<filetoc>` renders a list only if none of its ancestors accepts
+  only [phrasing
+  content](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Content_categories#phrasing_content):
+  a `<p>`, a heading, a `<pre>`, or any element in that list, including those
+  with a transparent content model such as `<a>`. Only a `<p>` or a nested `<a>`
+  actually breaks when the Client re-parses the HTML, but a list in any of these
+  is invalid HTML which TinyMCE may restructure. Otherwise, it contains an error
+  message instead of a list; it is still a dependent of `ref`.
 * A `<filetoc>` in a tight list item, as in `* <filetoc ref="id"></filetoc>`,
   has the `<li>` as its parent and renders a list. This nests the generated
   list under the item's bullet, so a `toc.md` should place `<filetoc>`s in
   paragraphs instead.
 * TinyMCE must keep a `<filetoc>` where the Server placed it. A Client test
-  must confirm that, declared as a block custom element, an error-state
-  `<filetoc>` inside a `<p>` doesn't make TinyMCE split the paragraph; if it
-  does, declare it inline (`~filetoc`), as `xref` is.
+  must confirm this for a `<filetoc>` which renders a list (in a
+  `cc-filetoc-paragraph` `<div>`, in a tight `<li>`) and for one in an error
+  state inside a `<p>` and inside inline markup. If TinyMCE splits a parent or
+  moves the list out, use its `valid_children` option to allow `filetoc` in
+  those parents and `ul` in `filetoc`, rather than declaring `filetoc` inline,
+  which would make the list itself invalid.
 
 ### Cache
 
 * Each `Target` stores, as layer-1 data, `Target::heading`: none if it isn't a
   heading; otherwise its level (1-6) and its outline, which lists, for each
   later heading in the outline, its level, its `id` attribute as written (none
-  if it has none, or if it was auto-assigned in this pass), and its cleaned
-  inner HTML. Like `Target::inner_html`, this is a pure function of the
-  source. A heading's outline is built from its own position in the file, so
-  two headings sharing an id each store their own.
+  if it is missing or empty, or was auto-assigned in this pass, matching the
+  fact-collection walk), and its cleaned inner HTML. Like
+  `Target::inner_html`, this is a pure function of the source. Since
+  `commit_file` keeps only the first definition of an id duplicated within a
+  file, only that heading's outline is stored; a `<filetoc>` naming a
+  duplicate id is an error anyway.
 * `Target::heading` joins the state checked for differences (see
   <xref ref="cc-P-g5o100jN"></xref>). So inserting, removing, retitling, or
   re-leveling any heading in the outline -- including one without an id, which
@@ -397,8 +406,8 @@ inside a `<p>`. Therefore:
     `hydrate_dom` builds each of those facts' outlines from that list, since
     the walk reaches a heading before the headings which follow it.
   * `hydrate_dom`: hoist a `<filetoc>`'s content (extending
-    `hoist_fragment_content`) and convert `<p>`s holding only `<filetoc>`s
-    before the walk; patch each `<filetoc>` after the commit, next to
+    `hoist_fragment_content`), then convert `<p>`s holding only `<filetoc>`s,
+    both before the walk; patch each `<filetoc>` after the commit, next to
     `hydrate_source_xref`.
   * `assign_auto_ids`: skip a `<filetoc>`, as for an `<xref>`, since its `id`
     is stripped.
@@ -406,15 +415,17 @@ inside a `<p>`. Therefore:
     `<filetoc>`s in gathered content.
   * `dehydrating_walk_node`: remove `contenteditable`, empty the element, and
     change each `cc-filetoc-paragraph` `<div>` back to a `<p>`.
-  * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`;
-    without this, the sanitizer removes the tag.
+  * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`, and
+    the `cc-filetoc-paragraph` class on `div`; without these, `minify`
+    removes the tag and the marker class before the Client sees them.
     `CLEAN_LINK_CONTENT_HTML` removes `<filetoc>` along with its contents, so
     that labels never hold a list; `CLEAN_FRAGMENT_HTML` keeps it, with `ref`
     and `contenteditable`, as it does an `<xref>`.
 * `cache.rs`: add `heading` to `Target` and `TargetFact`, and to the comparison
   in `commit_file` which decides whether a target changed.
-* `processing/tests.rs`: test hydration, dehydration, and the Markdown round
-  trip of each block placement case.
+* `processing/tests.rs`: test hydration, dehydration, and the Markdown text
+  round trip of each block placement case. `cache.rs` tests: outdating by each
+  kind of outline change.
 * `client/src/tinymce-config.mts`: add `filetoc[contenteditable|ref]` to
   `extended_valid_elements`, and `filetoc` -- without the `~` which marks
   `xref` as inline -- to `custom_elements`.
@@ -478,7 +489,9 @@ lower-numbered layers:
    and `Target::heading` are pure functions of the source (pre-hydration) --
    they depend on nothing.
 2. `<xref>` hydration depends on layer 1 and its optional content only;
-   `<filetoc>` hydration depends on layer 1 only.
+   `<filetoc>` hydration depends on layer 1 and on the `IdState` of each id it
+   lists, which commits alone determine (see
+   <xref ref="cc-EjfXYS7lnm"></xref>).
 3. `Fragment::content` depends on the source plus layer 2.
 4. `<fragment>` backlink hydration depends on layer 1 only: it renders, for each
    gather element which lists this fragment, that element's containing file,
