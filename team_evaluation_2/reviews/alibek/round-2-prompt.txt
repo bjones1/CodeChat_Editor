@@ -1,0 +1,7 @@
+Review sections 1–3 and 6 of team_evaluation_2/spec.md in /Users/alibekbaisholanov/code/Software Par/CodeChat_Editor-team-evaluation-2.
+
+These are Alibek's owned sections. Read the remaining sections only to check consistency. Do not edit the specification. Look for substantive ambiguities, contradictions with requirements or acceptance examples, missing validation cases, and defects in authorization or identity binding. Check the fixes for normalized-rating equality (including raw 0,0,1), per-question rating validation with optional unanswered questions, combined organizer/student permissions, immutable Microsoft identity checks, and the live sum warning tolerance.
+
+Keep the specification technology-neutral. Do not introduce new features, infrastructure choices, speculative threats or stylistic findings. If there are no relevant correctness findings, say so; do not invent findings. Number each real finding, state its severity, requirement and impact, suggest a concise fix, and give the total count.
+
+Write the exact English review output to /tmp/team-evaluation-alibek-review-round-2.md. This message is the exact review prompt for the submission record.

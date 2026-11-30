@@ -105,6 +105,10 @@ the app; multiple languages in the user interface.
 * `ROLE-4` A person is a student *of a run* if their user ID appears in that
   run's roster. Being a student gives no access to any other run.
 
+Permissions combine when both roles apply. Student membership alone never
+grants access to another student's answers; an account that also owns the run
+can view those answers through its organizer permissions.
+
 | Action                                   | Organizer (owner) | Student of the run    | Anyone else |
 | ---------------------------------------- | ----------------- | --------------------- | ----------- |
 | Create / edit / delete evaluations       | yes               | no                    | no          |
@@ -112,7 +116,7 @@ the app; multiple languages in the user interface.
 | View the run's link and status           | yes               | no                    | no          |
 | Open the run's form                      | no (preview only) | yes, own team only    | no          |
 | Submit / change own response             | no                | yes, while run open   | no          |
-| View other students' answers             | no                | **never**             | no          |
+| View other students' answers             | yes, own runs only | **never**            | no          |
 | View the report                          | yes               | **never**             | no          |
 
 3. Authentication and access control
@@ -129,7 +133,14 @@ the app; multiple languages in the user interface.
   name (user principal name, usually `name@university.edu`). User IDs are
   compared **case-insensitively** after trimming spaces. On first sign-in the
   system also records the account's immutable Microsoft object ID and display
-  name.
+  name. On later sign-ins, the normalized user ID and object ID must match
+  the same stored Person in the allowed tenant. If an existing user ID has a
+  different object ID, or a known object ID has a different user ID, the app
+  refuses access before exposing data or creating another Person. It shows
+  "Your Microsoft account could not be matched. Contact your instructor."
+  Missing identity claims also prevent sign-in. Account-name changes require
+  operator reconciliation of the stored identity, organizer list and rosters;
+  automatic identity migration is outside this version's scope.
 * `AUTH-4` If a student opens a run link while not signed in, the app sends
   them to Microsoft sign-in and then back to the same link.
 * `AUTH-5` The run link contains a random, unguessable token (at least 128
@@ -330,8 +341,10 @@ warnings above. Additional messages must identify the problem (`ERR-1`).
 * `STU-3` A `rating` question shows its rendered prompt and one numeric box
   for **each teammate except the student**, labelled with the teammate's
   display name, sorted by display name. Below the boxes the form shows the
-  **running sum** of the entered values and, when the sum is not 100, the
-  warning "The total should be 100 (currently (sum))."
+  **running sum** of the entered values. It shows the warning "The total
+  should be 100 (currently (sum))." only when the sum is outside the
+  `VAL-5` tolerance. An entirely unanswered optional rating question shows no
+  sum warning.
 * `STU-4` If the rating question has a justification prompt, the form shows
   it and a text box after the ratings, with the note "Required if your points
   are not distributed equally."
@@ -349,7 +362,9 @@ warnings above. Additional messages must identify the problem (`ERR-1`).
   student's saved answers (if any) and the message "This evaluation is
   closed."
 * `STU-9` A student's response is visible only to that student and to the
-  run's organizer. Students are never told what others answered.
+  run's organizer. Student permissions never reveal what others answered;
+  an account that also owns the run can view its report as organizer
+  (`ROLE-1`).
 
 ### 6.3 Validation rules
 
@@ -372,15 +387,22 @@ check the same rules while typing, but that check is only a convenience.
   100. They will be scaled to 100. Submit anyway?" with *Submit anyway* and
   *Go back* choices. The original values are stored; scaling happens in the
   report (`REP-3`).
-* `VAL-6` **Unequal ratings.** Ratings are *equal* if the largest and the
-  smallest value differ by at most 1 point. If a rating question has a
-  justification prompt and the ratings are not equal, the justification text
-  must be non-empty.
-* `VAL-7` A submission must contain exactly one rating for each current
-  teammate of the student, identified by teammate, and nothing else. A rating
-  for oneself, for a person not on the team, or for an unknown person causes
-  the whole submission to be rejected (this protects against altered
-  requests; `AUTH-6`).
+* `VAL-6` **Unequal ratings.** For an answered rating question, compare the
+  full-precision normalized percentages defined by `REP-3`. Ratings are
+  *equal* if the largest and smallest differ by at most 1 percentage point.
+  If the question has a justification prompt and the ratings are unequal,
+  the justification must contain at least one non-whitespace character.
+  For example, raw values `0, 0, 1` normalize to `0 %, 0 %, 100 %` and need
+  an explanation; `33, 33, 34` do not. An unanswered optional rating question
+  requires no justification (`VAL-3`).
+* `VAL-7` Apply the following rule separately to each answered rating
+  question: its answer must contain exactly one rating for each current
+  teammate of the student, identified by teammate, and no other ratings.
+  Duplicate ratings for one teammate, self-ratings, and ratings for unknown
+  or out-of-team people cause the whole submission to be rejected. An
+  optional rating question may be unanswered as allowed by `VAL-3`. Text
+  answers and other questions' answers are checked independently against
+  their own rules (this protects against altered requests; `AUTH-6`).
 * `VAL-8` A submission to a closed run, or to a run the student is not in, is
   rejected and nothing is saved.
 * `VAL-9` If the student's session has expired when they click Submit, the

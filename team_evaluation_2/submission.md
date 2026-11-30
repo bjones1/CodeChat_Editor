@@ -131,37 +131,58 @@ Total: 5 findings (0 major, 5 minor).
 
 ### Alibek
 
-GitHub userid: (Alibek's GitHub userid)
+GitHub userid: alibekbtu
 
 #### Contributions
 
-(Alibek's contributions)
+Reviewed and refined sections 1–3 and 6 of [spec.md](spec.md), clarifying
+combined organizer/student permissions, Microsoft identity binding,
+per-question rating validation, normalized-rating equality and consistent
+sum warnings, and recorded two review rounds and an attempted build/run
+verification.
 
 #### Build and run test
 
-Not run: our topic is a new application with no existing repository or code
-base, so there is no project to build and run yet. The implementation is part
-of the final submission.
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session).
+
+Prompt: "Verify that you can build and run the project in the current git
+repo."
+
+Result: the repository contains the CodeChat application, but the separate
+team-evaluation app currently has no implementation. Both the standalone
+build and startup were attempted and exited with code 127 because `cargo`
+is unavailable. Node.js v22.22.2 is available; the Rust toolchain is not.
+The application did not start, so no runtime or browser checks were run.
+See the [build/run verification record](reviews/alibek/build-and-run.md) for
+the exact commands, output and limitations.
 
 #### Specification review rounds
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
-| 1     | (n)      | (one sentence)    |
+| 1 | 5 (5 P2) | Fixed organizer access and combined roles, bound sign-in names to immutable Microsoft identities, applied rating validation per answered question, compared normalized percentages for justification, and aligned live sum warnings with the accepted tolerance. |
+| 2 | 0 | Rechecked the five fixes against the other sections and acceptance examples; no additional relevant correctness findings remained. |
+
+The exact [round-1 prompt](reviews/alibek/round-1-prompt.txt) and
+[output](reviews/alibek/round-1-output.txt), and the
+[round-2 prompt](reviews/alibek/round-2-prompt.txt) and
+[output](reviews/alibek/round-2-output.txt), are preserved with this submission.
 
 #### Last specification review
 
-LLM: (model name and version)
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session); both rounds used the same session's model.
 
-Prompt:
+Prompt (exact text): [round-2-prompt.txt](reviews/alibek/round-2-prompt.txt).
 
-```
-(exact prompt)
-```
+Output (verbatim): [round-2-output.txt](reviews/alibek/round-2-output.txt).
 
-Output:
-
-(LLM output, possibly with strikethrough)
+The final review reported **0 relevant correctness findings** in sections
+1–3 and 6. It checked normalized ratings (including `0, 0, 1`), optional and
+multiple rating questions, combined roles, identity mismatches and the
+99.9-point tolerance example. This was a specification review, not an
+execution test of a team-evaluation implementation.
 
 ### Kamila
 

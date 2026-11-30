@@ -1,0 +1,30 @@
+# Alibek specification review — round 1
+
+Scope: sections 1–3 and 6 of `team_evaluation_2/spec.md`. Other sections were read only to check consistency. This review proposes no new features, implementation stack, or changes to teammates' owned sections.
+
+1. **P2 — Unequal contributions can bypass the required justification.**
+   **Requirement / lines:** `VAL-6`, lines 375–378; interaction with `VAL-5`, lines 369–374, and `REP-3`.
+   **Impact:** Equality is tested on raw points using a one-point tolerance, but any positive total is accepted after confirmation. For a four-person team, ratings `0, 0, 1` count as equal, so no justification is required; the report then normalizes them to `0%, 0%, 100%`. This defeats the stated purpose of requiring an explanation for unequal distributions.
+   **Concise fix:** Apply the equality tolerance to the full-precision normalized percentages, or define an equivalent tolerance relative to the total. State that the equality check applies only to an answered rating question.
+
+2. **P2 — The submission-wide rating rule contradicts multiple and optional questions.**
+   **Requirement / lines:** `VAL-7`, lines 379–383; compare `VAL-3`, lines 364–366, and `Q-6`.
+   **Impact:** “A submission must contain exactly one rating for each current teammate ... and nothing else” can reject an unanswered optional rating question, a valid submission containing multiple rating questions, or the text answers accompanying ratings. The validator's intended unit of validation is unclear.
+   **Concise fix:** Apply the rule separately to each answered rating question. Explicitly allow an optional rating question to be unanswered and preserve the existing rejection of duplicate, self, unknown, or out-of-team evaluatees within an answered question.
+
+3. **P2 — The permission table denies the organizer access required by the report.**
+   **Requirement / lines:** Section 2 permission table, line 115; compare `STU-9`, lines 351–352, and the organizer report requirements.
+   **Impact:** The organizer column says “no” for viewing other students' answers, although the run owner must read those answers in the report. Following the table literally prevents the core reporting workflow.
+   **Concise fix:** Permit the owning organizer to read responses of their own run. Make clear that a student's permissions alone never permit reading another student's answers.
+
+4. **P2 — A reused sign-in name has no defined identity-binding check.**
+   **Requirement / lines:** `AUTH-3`, lines 128–132; compare `ROLE-2`, `ROLE-4`, and the stored `microsoft_object_id` in Person.
+   **Impact:** Authorization uses the normalized sign-in name, while the immutable Microsoft object ID is only recorded on first sign-in. If that name is later assigned to a different Microsoft account, the specification does not require detecting the object-ID mismatch before exposing an existing person's evaluations or saved responses. Recording the immutable ID without a subsequent check does not settle this case.
+   **Concise fix:** Require subsequent sign-ins resolving to an existing stored identity to match its recorded immutable Microsoft identity. Reject a mismatch without exposing existing data; define a fail-closed outcome when an identity cannot be matched, rather than silently transferring ownership or responses.
+
+5. **P2 — The live sum warning contradicts the acceptance example for 99.9 points.**
+   **Requirement / lines:** `STU-3`, lines 330–334; compare `VAL-5`, lines 369–374, and `TC-2`.
+   **Impact:** `STU-3` requires a warning whenever the running sum is not exactly 100, so entering `33.3, 33.3, 33.3` produces a warning. `VAL-5` treats 99.9 as 100 and `TC-2` explicitly expects no warning. An implementation cannot satisfy both behaviors.
+   **Concise fix:** Use the `VAL-5` tolerance consistently for the live warning and submission confirmation, and do not show sum warnings for an entirely unanswered optional rating question.
+
+Findings count: **5** (5 P2).
