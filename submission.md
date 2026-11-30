@@ -13,7 +13,7 @@ Draft submission
 Baisangur Yunussov
 ------------------
 
-GitHub userid: Megabyte135
+GitHub userid: baisangur1
 
 ### Contributions
 
@@ -176,7 +176,7 @@ Final submission
 Baisangur Yunussov
 ------------------
 
-GitHub userid: Megabyte135
+GitHub userid: baisangur1
 
 ### Contributions
 
