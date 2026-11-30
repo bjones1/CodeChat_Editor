@@ -43,6 +43,13 @@ the two.
 The cache hydrates data to the Client; the dehydration routes are responsible
 for removing all cache hydration artifacts.
 
+<h2>Filetoc</h2>
+
+A `<filetoc ref="id"></filetoc>` is a table of contents for the heading whose id
+is `ref`, plus the nested headings under it. The goal is a list of links to
+those headings in the Client after hydration. This is not an `<xref>` (one link
+to a single target) and not a `<fragment>` (gathered code or doc blocks).
+
 <h2 id="cc-HZyE2Bv-eI">Cross-references</h2>
 
 An `<xref ref="id">optional<br>content</xref>` is a cross-reference to a
