@@ -265,8 +265,10 @@ This hydrated form is only present in the Client; dehydration restores
 ### The outline
 
 * A heading is an `<h1>`-`<h6>` element in the file's HTML before cache
-  hydration, at any depth (for example, inside a `<blockquote>` or a list), in
-  document order. In a source file, this order runs through all doc blocks.
+  hydration, at any depth (for example, inside a list), in document order,
+  except one inside a `<blockquote>`, `<details>`, `<fieldset>`, `<figure>`, or
+  `<td>`: HTML treats these as sectioning roots, whose headings (such as a
+  quoted example) don't belong to the page's outline. In a source file, this order runs through all doc blocks.
   Markdown ATX and setext headings are headings. Content the cache generates
   is not searched: the fact-collection walk skips gather lists and `<xref>`
   content, and a `<filetoc>` is empty when the walk reaches it, since its
@@ -329,7 +331,8 @@ ref="id"></filetoc>` as inline HTML (an HTML block of [type
 open or closing tag followed only by whitespace on its line), so a `<filetoc>`
 written on its own line in Markdown arrives inside a `<p>`. Therefore:
 
-* If a `<p>` without attributes holds only `<filetoc>`s and whitespace -- for
+* If a `<p>` without attributes holds one or more `<filetoc>`s and only
+  whitespace besides, outside content the fact-collection walk skips -- for
   example, several `<filetoc>` lines with no blank line between them --
   hydration changes it to a `<div class="cc-filetoc-paragraph">` with the same
   children, and dehydration changes that `<div>` back to a `<p>`. As with the
@@ -379,8 +382,10 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   existing commit round trip links and unlinks them. Since one set serves
   both, a heading edit also re-renders each file with an `<xref>` to any
   enclosing heading, though its link didn't change; this is accepted for
-  simplicity, as a cross-reference with optional content already is. TODO: if
-  this proves costly, give `<filetoc>`s a separate set of dependents.
+  simplicity, as a cross-reference with optional content already is. TODO:
+  give `<filetoc>`s a separate set of dependents if the consumer's queue of
+  outdated files measurably delays rendering while typing in a large
+  project.
 * `<filetoc>` hydration reads layer 1 (the `ref` heading's level, inner HTML,
   and outline) and, to decide whether each listed id is a link, a duplicate,
   or invalid, that id's current `IdState`. Both are determined by commits
@@ -415,6 +420,10 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
     `<filetoc>`s in gathered content.
   * `dehydrating_walk_node`: remove `contenteditable`, empty the element, and
     change each `cc-filetoc-paragraph` `<div>` back to a `<p>`.
+  * `remove_tinymce_data`: add `filetoc` to the elements which keep
+    `contenteditable`. `compare_html` in `translation.rs` passes the Client's
+    HTML through it; otherwise the two copies never match and every save is
+    re-translated.
   * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`, and
     the `cc-filetoc-paragraph` class on `div`; without these, `minify`
     removes the tag and the marker class before the Client sees them.
