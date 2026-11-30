@@ -202,8 +202,9 @@ A heading with no content before the next heading of the same or a higher level 
 
 #### 6. Document updates
 
-When the document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
-When a document is re-rendered after editing, the application shall preserve the collapsed or expanded state of headings that can still be identified unambiguously. New or unidentifiable headings shall default to the expanded state. A heading's expanded or collapsed state shall be preserved when the editor can associate the heading before and after an edit using its existing document identity information. If the heading cannot be matched unambiguously, its state shall default to expanded. This requirement does not prescribe a new heading identification mechanism.
+When a document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
+
+A heading's expanded or collapsed state shall be preserved when the editor can associate the heading before and after an edit using its existing document identity information. If the heading cannot be matched unambiguously, its state shall default to expanded. This requirement does not prescribe a new heading identification mechanism.
 
 #### 7. Verification scenarios
 
