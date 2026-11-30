@@ -342,7 +342,12 @@ async fn dir_listing(web_path: &str, dir_path: &Path) -> HttpResponse {
 #[cfg_attr(coverage, coverage(off))]
 #[cfg(target_os = "windows")]
 pub fn get_logical_drive() -> Result<Vec<char>, std::io::Error> {
+    // The `windows` crate marks every Win32 call `unsafe`; `GetLogicalDrives`
+    // takes no arguments and has no preconditions, so this call is sound.
+    // <fragment id="cc-UwoLW_VkCv"></fragment>
+    #[allow(unsafe_code)]
     let bitmask = unsafe { GetLogicalDrives() };
+    // End of fragment.
     if bitmask == 0 {
         Err(std::io::Error::last_os_error())
     } else {
@@ -820,9 +825,8 @@ mod tests {
         WebsocketQueues,
         impl Service<Request, Response = ServiceResponse<BoxBody>, Error = actix_web::Error> + use<>,
     ) {
-        // Use this crate's own `root_path`, which locates the repo root from
-        // the workspace's shared `target/` directory, accounting for the extra
-        // `deps` level a test binary such as this one lives under.
+        // Use this crate's own `root_path`, which locates the repository root
+        // for a dev build.
         set_root_path(&crate::root_path()).unwrap();
         let app_data = make_app_data(None);
         let app =

@@ -124,13 +124,12 @@ Implementation
     * [extensions/VSCode/.gitignore](extensions/VSCode/.gitignore)
     * [builder/.gitignore](builder/.gitignore)
   * NPM/esbuild
-    * [HashReader.mts](client/src/HashReader.mts)
     * [client/package.json5](client/package.json5)
     * [client/tsconfig.json](client/tsconfig.json)
     * [client/eslint.config.js](client/eslint.config.js)
     * [client/.prettierrc.json5](client/.prettierrc.json5)
     * [client/.prettierignore](client/.prettierignore)
-    * [extensions/VSCode/eslint.config.js](extensions/VSCode/eslint.config.js)
+    * [extensions/VSCode/eslint.config.mjs](extensions/VSCode/eslint.config.mjs)
     * [extensions/VSCode/tsconfig.json](extensions/VSCode/tsconfig.json)
     * [extensions/VSCode/jsconfig.json](extensions/VSCode/jsconfig.json)
     * [extensions/VSCode/.vscodeignore](extensions/VSCode/.vscodeignore)
@@ -141,6 +140,7 @@ Implementation
     * [nextest.toml](.config/nextest.toml)
     * [dist-workspace.toml](dist-workspace.toml) - cargo-dist configuration
     * [.ignore](.ignore) - show hidden directories to the CodeChat Editor
+    * <xref ref="cc-CDwIsmLkYR"></xref>
 
 Misc
 ====

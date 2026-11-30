@@ -462,8 +462,8 @@ digraph {
     CCE_source -> esbuild
     esbuild -> "Bundled JavaScript"
     esbuild -> "Bundle metadata"
-    "Bundle metadata" -> "HashReader.mts"
-    "HashReader.mts" -> server_HTML
+    "Bundle metadata" -> "hashLocations.json" [label = "builder"]
+    "hashLocations.json" -> server_HTML
     CCE_webpage [label = "CodeChat Editor\nClient webpage"]
     "Bundled JavaScript" -> CCE_webpage
     server_HTML [label = "CodeChat Editor\nServer-generated\nHTML"]
@@ -505,8 +505,7 @@ The CodeChat Editor client supports four modes:
     mode, this displays the TOC on the left and the file contents in the main
     area; otherwise, it's only the main area. See: \<gather here>.
 
-Link navigation
----------------
+<h2 id="cc-5HePIJjsN2">Link navigation</h2>
 
 Note: this section is specification; all other sections are documentation.
 

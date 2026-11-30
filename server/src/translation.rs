@@ -500,9 +500,15 @@ pub async fn translation_task(
 
                         EditorMessageContents::Result(ref result) => {
                             debug!("Forwarding it to the IDE.");
-                            // If the Client can't read our diff, send the full
-                            // text next time.
-                            if matches!(result, Err(ResultErrTypes::OutOfSync(..))) {
+                            // If the Client can't read our diff, couldn't
+                            // update, or never received the update, send the
+                            // full text next time.
+                            if matches!(
+                                result,
+                                Err(ResultErrTypes::OutOfSync(..)
+                                    | ResultErrTypes::ClientUpdateError(..)
+                                    | ResultErrTypes::WebsocketSendFailed)
+                            ) {
                                 tt.sent_full = false;
                             }
                             queue_send!(tt.to_ide_tx.send(client_message));
@@ -764,8 +770,13 @@ impl TranslationTask {
         // only type of result which the Server should handle).
         if !is_loadfile {
             debug!("Forwarding it to the Client.");
-            // If the Server can't read our diff, send the full text next time.
-            if matches!(result, Err(ResultErrTypes::OutOfSync(..))) {
+            // If the IDE can't read our diff or never received it, send the
+            // full text next time. `ResultErrTypes::ClientUpdateError(..)` is
+            // omitted from this list, since the IDE doesn't generate it.
+            if matches!(
+                result,
+                Err(ResultErrTypes::OutOfSync(..) | ResultErrTypes::WebsocketSendFailed)
+            ) {
                 self.sent_full = false;
             }
             queue_send_func!(self.to_client_tx.send(ide_message));

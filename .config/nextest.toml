@@ -27,14 +27,23 @@
 # --------------------
 #
 # The `overall` test binary (`server/tests/overall.rs`, which gathers the
-# `overall_*.rs` modules) drives a browser through WebDriver. Overlapping
-# WebDriver sessions are unreliable on macOS CI, so run these tests one at a
-# time. nextest runs each test in its own process; a
-# [test group](https://nexte.st/docs/configuration/test-groups/) limits how many
-# of those processes run at once, while other tests still run in parallel.
-[test-groups]
-web-driver = { max-threads = 1 }
-
+# `overall_*.rs` modules) drives a browser through WebDriver. Each test starts
+# its own browser, Server, and temporary directory, so these tests run in
+# parallel. A browser runs several busy processes, though, so a single thread
+# understates its load. Based on the table below, 3-4 threads is a good estimate
+# for the requirements of these tests.
+#
+# Timings of `cargo nextest run --test overall` on a 22-thread Windows machine
+# for each value of `threads-required` (one run each; all 47 tests passed):
+#
+# | `threads-required` | Total run | Median test | Slowest test |
+# | ------------------ | --------- | ----------- | ------------ |
+# | 1                  | 88.1 s    | 38.1 s      | 48.7 s       |
+# | 2                  | 68.6 s    | 14.6 s      | 25.9 s       |
+# | 3                  | 66.0 s    | 8.8 s       | 21.5 s       |
+# | 4                  | 87.2 s    | 8.0 s       | 22.4 s       |
 [[profile.default.overrides]]
 filter = "binary_id(codechat-editor-server::overall)"
-test-group = "web-driver"
+# See
+# [`threads-required`](https://nexte.st/docs/configuration/threads-required/).
+threads-required = 3

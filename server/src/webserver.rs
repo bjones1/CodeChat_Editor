@@ -33,7 +33,6 @@ use std::{
     io,
     net::SocketAddr,
     path::{self, Component, MAIN_SEPARATOR_STR, Path, PathBuf, Prefix},
-    str::FromStr,
     string::FromUtf8Error,
     sync::{Arc, LazyLock, Mutex},
     time::Duration,
@@ -345,6 +344,12 @@ pub enum ResultErrTypes {
     NoOpenDocument(String),
     #[error("unable to open file {0}: {1}")]
     OpenFileFailed(String, String),
+    #[error("unable to update Client contents: {0}")]
+    ClientUpdateError(String),
+    #[error("JSON encoding failed: {0}")]
+    JsonEncodingError(String),
+    #[error("Send failed; websocket is closed")]
+    WebsocketSendFailed,
 }
 
 /// Specify the type of IDE that this client represents.
@@ -357,6 +362,7 @@ pub enum IdeType {
     Other,
 }
 
+/// <h3 id="cc-ptvg8NGyDX"><code>UpdateMessageContents</code></h3>
 /// Contents of the `Update` message.
 #[derive(Debug, Serialize, Deserialize, PartialEq, TS)]
 #[ts(export, optional_fields)]
@@ -497,10 +503,10 @@ pub const REPLY_TIMEOUT_MS: Duration = if cfg!(test) {
 
 /// How often this server pings each websocket, which is also how long it waits
 /// for the answering pong before closing the websocket. The unit tests in
-/// `ide/vscode/tests.rs` read one websocket of a pair while leaving the other
-/// unread, and tungstenite answers a ping only while its websocket is read.
-/// Waiting on the cache's watcher can leave a websocket unread for longer than
-/// twice the normal delay, so the unit tests use a delay which no wait
+/// `ide/vscode/tests.rs` leave the Client's websocket unread while they wait
+/// for the IDE, and tungstenite answers a ping only while its websocket is
+/// read. Waiting on the cache's watcher can leave a websocket unread for longer
+/// than twice the normal delay, so the unit tests use a delay which no wait
 /// approaches.
 const WEBSOCKET_PING_DELAY: Duration = if cfg!(test) {
     Duration::from_secs(10)
@@ -585,28 +591,20 @@ pub fn set_root_path(
     Ok(())
 }
 
-// A `base_path` for this package's own test suites to pass to
-// `set_root_path`/`main` when they start a real webserver in-process
-// (`ide::vscode::tests` and the `tests/overall` integration tests). Not
-// `#[cfg(test)]`-gated: integration tests under `tests/` link this crate as a
-// normal (non-`--test`) dependency, so a `#[cfg(test)]` item wouldn't be
-// visible to them. All these test binaries are built under the workspace's
-// shared `target/debug/deps/...`, which sits directly in the repository root,
-// or one directory deeper still under `cargo llvm-cov`.
+/// A `base_path` for this package's own test suites to pass to
+/// `set_root_path`/`main` when they start a real webserver in-process
+/// (`ide::vscode::tests` and the `tests/overall` integration tests). Not
+/// `#[cfg(test)]`-gated: integration tests under `tests/` link this crate as a
+/// normal (non-`--test`) dependency, so a `#[cfg(test)]` item wouldn't be
+/// visible to them. This is derived from this crate's manifest directory at
+/// compile time, not from the test executable's location: where Cargo places
+/// test binaries varies (`target/debug/deps/` before Cargo 1.100;
+/// `target/debug/build/<package>/<hash>/out/` since; deeper still under `cargo
+/// llvm-cov`).
+// Returns the repository root, the parent of this crate's `server/` directory.
 #[must_use]
 pub fn test_root_path() -> PathBuf {
-    let exe_dir = env::current_exe()
-        .expect("Unable to determine path to current executable.")
-        .parent()
-        .expect("Unable to find directory name containing the current executable.")
-        .to_path_buf();
-    let exe_dir = if cfg!(coverage) {
-        exe_dir.join("..")
-    } else {
-        exe_dir
-    };
-    // `deps` -> `debug` -> `target` -> the repository root.
-    exe_dir.join("../../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 // Webserver functionality
@@ -1343,9 +1341,9 @@ pub fn client_websocket<S: BuildHasher + 'static>(
         // 2).
         //
         // 1. The IDE plugin needs to close.
-        //    1. The IDE plugin sends a `Closed` message.
+        //    1. The IDE plugin sends a `RequestClose` message.
         //    2. The Client replies with a `Result` message, acknowledging the
-        //       close. It sends an `Update` message if necessary to save the
+        //       close. It first sends an `Update` message if necessary to save the
         //       current file.
         //    3. After receiving the acknowledge from the Update message (if
         //       sent), the Client closes the websocket. The rest of this
@@ -1366,12 +1364,11 @@ pub fn client_websocket<S: BuildHasher + 'static>(
         let mut close_reason: Option<CloseReason> = None;
         // True if a ping was sent, but a matching pong wasn't yet received.
         let mut sent_ping = false;
-        // Ping on a fixed schedule, rather than after a quiet period, so that
-        // a steady stream of outgoing messages can't put off the ping, and
-        // with it the detection of a broken websocket, indefinitely. A send
-        // which stalls the loop past a tick mustn't produce a burst of
-        // catch-up ticks, which would close the websocket before its pong
-        // could arrive.
+        // Ping on a fixed schedule, rather than after a quiet period, so that a
+        // steady stream of outgoing messages can't put off the ping, and with
+        // it the detection of a broken websocket, indefinitely. A send which
+        // stalls the loop past a tick mustn't produce a burst of catch-up
+        // ticks, which would close the websocket before its pong could arrive.
         let mut ping_interval =
             interval_at(Instant::now() + WEBSOCKET_PING_DELAY, WEBSOCKET_PING_DELAY);
         ping_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -1478,8 +1475,8 @@ pub fn client_websocket<S: BuildHasher + 'static>(
                         // sending a Close frame with an
                         // [appropriate status code](https://www.rfc-editor.org/rfc/rfc6455#section-7.4.1).
                         // The stream may also report the same error on every
-                        // poll, which, since this branch is polled first,
-                        // would starve the others.
+                        // poll, which, since this branch is polled first, would
+                        // starve the others.
                         Err(err) => {
                             error!("websocket receive error {err:?}");
                             close_reason = Some(CloseCode::Protocol.into());
@@ -1508,20 +1505,26 @@ pub fn client_websocket<S: BuildHasher + 'static>(
 
                 // Forward a message from the processing task to the websocket.
                 Some(m) = to_websocket_rx.recv() => {
-                    // Pre-process this message.
-                    match m.message {
-                        // If it's a `Result`, no additional processing is
-                        // needed.
-                        EditorMessageContents::Result(_) => {},
-                        // A `Closed` message causes the websocket to close.
-                        EditorMessageContents::Closed => {
-                            info!("Closing per request.");
-                            is_closing = true;
-                            break;
-                        },
-                        // All other messages are added to the pending queue and
-                        // assigned a unique id.
-                        _ => {
+                    // A `Closed` message causes the websocket to close.
+                    if m.message == EditorMessageContents::Closed {
+                        info!("Closing per request.");
+                        is_closing = true;
+                        break;
+                    }
+
+                    // Otherwise, encode then send the message to the websocket.
+                    let is_result = matches!(m.message, EditorMessageContents::Result(_));
+                    let send_result = match serde_json::to_string(&m) {
+                        Ok(s) => session
+                            .text(s)
+                            .await
+                            .map_err(|_| ResultErrTypes::WebsocketSendFailed),
+                        Err(err) => Err(ResultErrTypes::JsonEncodingError(err.to_string())),
+                    };
+                    match send_result {
+                        // Await the reply to each sent message other than a
+                        // `Result`.
+                        Ok(()) if !is_result => {
                             let timeout_tx = from_websocket_tx.clone();
                             let waiting_task = actix_rt::spawn(async move {
                                 sleep(REPLY_TIMEOUT_MS).await;
@@ -1530,7 +1533,7 @@ pub fn client_websocket<S: BuildHasher + 'static>(
                                 // Since the websocket failed to send a
                                 // `Result`, produce a timeout `Result` for it.
                                 'timeout: {
-                                        queue_send!(timeout_tx.send(EditorMessage {
+                                    queue_send!(timeout_tx.send(EditorMessage {
                                         id: m.id,
                                         message: EditorMessageContents::Result(Err(err))
                                     }), 'timeout);
@@ -1538,18 +1541,24 @@ pub fn client_websocket<S: BuildHasher + 'static>(
                             });
                             pending_messages.insert(m.id.to_bits(), waiting_task);
                         }
-                    }
-
-                    // Send the message to the websocket.
-                    match serde_json::to_string(&m) {
-                        Ok(s) => {
-                            if let Err(err) = session.text(&*s).await {
-                                error!("Unable to send: {err}");
+                        Ok(()) => {}
+                        Err(err) => {
+                            let is_closed = matches!(err, ResultErrTypes::WebsocketSendFailed);
+                            // Nothing awaits a reply to a `Result`, so only
+                            // log its failure. Reply to any other message now,
+                            // rather than at its timeout.
+                            if is_result {
+                                error!("{err}");
+                            } else {
+                                queue_send!(from_websocket_tx.send(EditorMessage {
+                                    id: m.id,
+                                    message: EditorMessageContents::Result(Err(err))
+                                }));
+                            }
+                            // A failed send means the websocket closed.
+                            if is_closed {
                                 break;
                             }
-                        }
-                        Err(err) => {
-                            error!("Encoding failure {err}");
                         }
                     }
                 }
@@ -1756,8 +1765,8 @@ fn make_app_data_with_capture_spool(
         connection_id: Mutex::new(HashSet::new()),
         credentials,
         capture,
-        // There are no connections yet; `translation_task` resizes this as
-        // they come and go.
+        // There are no connections yet; `translation_task` resizes this as they
+        // come and go.
         cache: Arc::new(Mutex::new(LruCache::new(cache_map_capacity(0)))),
     })
 }
@@ -2004,8 +2013,6 @@ pub fn canonicalize(
 
 #[derive(Debug, thiserror::Error)]
 pub enum TryCanonicalizeError {
-    #[error("unable to parse {file_path} into file path: {error}")]
-    ParseFailure { file_path: String, error: String },
     #[error("unable to make file path absolute")]
     CannotAbsolute(#[from] io::Error),
 }
@@ -2017,34 +2024,29 @@ pub enum TryCanonicalizeError {
 //    actual file's naming (even though the filesystem is case-insensitive; this
 //    makes comparisons in the TypeScript simpler).
 pub fn try_canonicalize(file_path: &str) -> Result<PathBuf, TryCanonicalizeError> {
-    match PathBuf::from_str(file_path) {
-        Err(err) => Err(TryCanonicalizeError::ParseFailure {
-            file_path: file_path.to_string(),
-            error: err.to_string(),
-        }),
-        Ok(path_buf) => match canonicalize(&path_buf) {
-            Ok(p) => Ok(p),
-            // [Canonicalize](https://doc.rust-lang.org/stable/std/fs/fn.canonicalize.html#errors)
-            // fails if the path doesn't exist. For unsaved files, this is
-            // expected; in this case, we can't correct case based on the actual
-            // file's naming. If the path isn't already absolute, don't make it
-            // absolute, since a newly-created, unsaved file (in at least
-            // VSCode) doesn't have specific path/location in the filesystem;
-            // assuming a path by making it absolute causes the IDE to not
-            // recognize the file name with this assume absolute location. On
-            // the other hand, if the path is already absolute, then call
-            // `absolute` to clean up forward vs. backward slashes.
-            Err(_) => {
-                if path_buf.is_absolute() {
-                    match path::absolute(&path_buf) {
-                        Err(err) => Err(TryCanonicalizeError::CannotAbsolute(err)),
-                        Ok(p) => Ok(p),
-                    }
-                } else {
-                    Ok(path_buf)
+    let path_buf = PathBuf::from(file_path);
+    match canonicalize(&path_buf) {
+        Ok(p) => Ok(p),
+        // [Canonicalize](https://doc.rust-lang.org/stable/std/fs/fn.canonicalize.html#errors)
+        // fails if the path doesn't exist. For unsaved files, this is expected;
+        // in this case, we can't correct case based on the actual file's
+        // naming. If the path isn't already absolute, don't make it absolute,
+        // since a newly-created, unsaved file (in at least VSCode) doesn't have
+        // specific path/location in the filesystem; assuming a path by making
+        // it absolute causes the IDE to not recognize the file name with this
+        // assume absolute location. On the other hand, if the path is already
+        // absolute, then call `absolute` to clean up forward vs. backward
+        // slashes.
+        Err(_) => {
+            if path_buf.is_absolute() {
+                match path::absolute(&path_buf) {
+                    Err(err) => Err(TryCanonicalizeError::CannotAbsolute(err)),
+                    Ok(p) => Ok(p),
                 }
+            } else {
+                Ok(path_buf)
             }
-        },
+        }
     }
 }
 

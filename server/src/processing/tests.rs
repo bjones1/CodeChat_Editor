@@ -2102,6 +2102,34 @@ fn test_clean_keeps_phrasing_attributes() {
     }
 }
 
+// Verify that the cleaners which can hold a list keep its `list-style-type`,
+// which TinyMCE's list properties dialog sets, but no other style.
+#[test]
+fn test_clean_keeps_list_style_type() {
+    for cleaner in [&*AMMONIA_OPTIONS, &*CLEAN_FRAGMENT_HTML] {
+        assert_eq!(
+            cleaner
+                .clean(concat!(
+                    r#"<ol style="list-style-type: lower-alpha; color: red;" start="2">"#,
+                    r#"<li style="list-style-type: upper-roman;">Foo</li></ol>"#
+                ))
+                .to_string(),
+            r#"<ol style="list-style-type:lower-alpha" start="2"><li>Foo</li></ol>"#
+        );
+    }
+}
+
+// Verify that a lettered list survives translation to the Client's format and
+// back.
+#[test]
+fn test_list_style_type_round_trip() {
+    let source =
+        "// <ol start=\"2\" style=\"list-style-type:lower-alpha\">\n//   <li>Foo</li>\n// </ol>\n";
+    let translation =
+        source_to_codechat_for_web(source, Path::new("foo.js"), 0.0, false, None).unwrap();
+    assert_eq!(codechat_for_web_to_source(&translation).unwrap(), source);
+}
+
 // Verify that math in a target's inner HTML renders where that inner HTML is
 // used: in a cross-reference without optional content, and in a fragment's
 // backlink to the gather element listing it.

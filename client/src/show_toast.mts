@@ -20,10 +20,19 @@
 import Toastify from "toastify-js";
 import "toastify-js/src/toastify.css";
 
-export const showToast = (text: string) =>
+// A `duration` which shows a toast until the user dismisses it; see the
+// [Toastify API](https://github.com/apvarun/toastify-js#api).
+export const TOAST_NO_TIMEOUT = -1;
+
+export const showToast = (
+    // The message to show.
+    text: string,
+    // How long to show the toast, in ms, or `TOAST_NO_TIMEOUT`.
+    duration = 20000,
+) =>
     Toastify({
         text,
-        duration: 20000,
+        duration,
         newWindow: true,
         close: true,
         escapeMarkup: true,

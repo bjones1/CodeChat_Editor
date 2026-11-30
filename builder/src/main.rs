@@ -35,6 +35,7 @@
 //
 // ### Standard library
 use std::{
+    collections::{BTreeMap, HashMap},
     env,
     ffi::OsStr,
     fs, io,
@@ -50,6 +51,7 @@ use current_platform::CURRENT_PLATFORM;
 use dunce::canonicalize;
 use path_slash::PathBufExt;
 use regex::Regex;
+use serde::Deserialize;
 
 // ### Local
 //
@@ -129,22 +131,93 @@ struct TypeScriptBuildOptions {
     skip_check_errors: bool,
 }
 
+// The following structures describe the Client's bundles, whose file names
+// contain content hashes.
+/// One of the Client's esbuild entry points, along with the names under which
+/// the Server looks up the bundles esbuild produces from it.
+struct ClientEntryPoint {
+    // The entry point, relative to `CLIENT_PATH`.
+    path: &'static str,
+    // The name for this entry point's bundle.
+    bundle_name: &'static str,
+    // The name for the bundle of CSS this entry point imports; `None` if the
+    // Server doesn't serve this entry point's CSS.
+    css_bundle_name: Option<&'static str>,
+}
+
+/// The parts of an esbuild
+/// [metafile](https://esbuild.github.io/api/#metafile) which the builder reads;
+/// deserialization ignores everything else.
+#[derive(Deserialize)]
+struct Metafile {
+    // Every file the build wrote, keyed by its path relative to the directory
+    // esbuild ran in.
+    outputs: HashMap<String, MetafileOutput>,
+}
+
+/// One file in a metafile's `outputs`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MetafileOutput {
+    // The entry point this file bundles; absent for the chunks which
+    // `--splitting` shares among entry points.
+    entry_point: Option<String>,
+    // The path to the bundle of CSS this entry point imports.
+    css_bundle: Option<String>,
+}
+
 // Constants
 // ---------
 //
-// These paths are relative to `server/`, which `main` makes the current
-// directory.
-static VSCODE_PATH: &str = "../extensions/VSCode";
-static CLIENT_PATH: &str = "../client";
+// Except where noted, these paths are relative to the root of the project,
+// which `main` makes the current directory.
+static VSCODE_PATH: &str = "extensions/VSCode";
+static CLIENT_PATH: &str = "client";
+static SERVER_PATH: &str = "server";
+// The Server's package name. Cargo commands which apply only to the Server
+// select it with `--package`, since from the workspace root they would
+// otherwise apply to every member.
+static SERVER_PACKAGE: &str = "codechat-editor-server";
 // The workspace manifest, which records the version the released packages
 // inherit.
-static WORKSPACE_MANIFEST_PATH: &str = "../Cargo.toml";
+static WORKSPACE_MANIFEST_PATH: &str = "Cargo.toml";
 // This program's own package. It sits outside the workspace (see its
 // `Cargo.toml`), so `--workspace` never reaches it and every tool below needs a
 // second, explicit pass over it.
-static BUILDER_PATH: &str = "../builder";
+static BUILDER_PATH: &str = "builder";
 static NAPI_TARGET: &str = "NAPI_TARGET";
 static DIST_VERSION: &str = "0.34.0";
+// The entry points for the Client's main esbuild run. The Server finds each
+// bundle by looking up its bundle name in `HASH_LOCATIONS_FILE_NAME`.
+//
+// <fragment id="cc-Gsfujf1log"></fragment>
+static CLIENT_ENTRY_POINTS: [ClientEntryPoint; 4] = [
+    ClientEntryPoint {
+        path: "src/CodeChatEditorFramework.mts",
+        bundle_name: "CodeChatEditorFramework.js",
+        css_bundle_name: None,
+    },
+    ClientEntryPoint {
+        path: "src/CodeChatEditor.mts",
+        bundle_name: "CodeChatEditor.js",
+        css_bundle_name: Some("CodeChatEditor.css"),
+    },
+    ClientEntryPoint {
+        path: "src/CodeChatEditor-test.mts",
+        bundle_name: "CodeChatEditor-test.js",
+        css_bundle_name: Some("CodeChatEditor-test.css"),
+    },
+    ClientEntryPoint {
+        path: "src/css/CodeChatEditorProject.css",
+        bundle_name: "CodeChatEditorProject.css",
+        css_bundle_name: None,
+    },
+];
+// The metafile from the Client's main esbuild run, relative to `CLIENT_PATH`.
+static CLIENT_METAFILE: &str = "meta.json";
+// The file, in `SERVER_PATH`, holding a JSON object which maps each bundle name
+// to that bundle's path relative to `CLIENT_PATH`.
+static HASH_LOCATIONS_FILE_NAME: &str = "hashLocations.json";
 
 // Code
 // ----
@@ -437,19 +510,15 @@ fn run_update() -> io::Result<()> {
     // Simply display outdated dependencies, but don't consider them an error.
     run_script("pnpm", &["outdated"], CLIENT_PATH, false)?;
     run_script("pnpm", &["outdated"], VSCODE_PATH, false)?;
+    // `cargo outdated` 0.19.0 joins a relative `--manifest-path` onto the
+    // current directory but never normalizes the result, then compares that
+    // path against the canonicalized workspace root. A `..` in this path
+    // therefore makes it reject the manifest as "a member of the wrong
+    // workspace".
     run_cmd!(
         cargo outdated --workspace;
+        cargo outdated --manifest-path=$BUILDER_PATH/Cargo.toml;
     )?;
-    // `cargo outdated` 0.19.0 joins a relative `--manifest-path` onto the
-    // current directory but never normalizes the result, so the `..` in
-    // `../builder/Cargo.toml` survives. Cargo then compares that path literally
-    // against the canonicalized workspace root it discovers and rejects the
-    // manifest as "a member of the wrong workspace". Running in `builder/`
-    // avoids the flag, and therefore the bug.
-    //
-    // TODO: fold this back into the `run_cmd!` above once cargo-outdated
-    // normalizes the path it builds.
-    run_script("cargo", &["outdated"], BUILDER_PATH, true)?;
     Ok(())
 }
 
@@ -461,28 +530,21 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
     } else {
         ("", "", "--fix")
     };
-    // RUSTSEC-2026-0258 is h2 0.3.x via actix-http; remove this ignore once
-    // actix-http publishes a compatible release on h2 0.4.16 or newer.
-    let h2_advisory_ignore = "RUSTSEC-2026-0258";
-    // `--workspace` reaches every workspace member from any member directory,
-    // so each tool runs once for the workspace plus once for `builder`. The
-    // lockfile paths are relative to `server/`, where this runs.
-    //
-    // `cargo sort` is the exception: its `--workspace` expands the manifest at
-    // the path it's given -- the current directory by default -- rather than
-    // the workspace root cargo would discover, so from `server/` it checks only
-    // `server/Cargo.toml`. Passing `..` aims it at the workspace root instead.
+    // Each tool runs once for the workspace plus once for `builder`.
     run_cmd!(
         cargo clippy --workspace --all-targets --all-features -- $clippy_check_only;
         cargo fmt --all $check;
         cargo clippy --all-targets --all-features --manifest-path=$BUILDER_PATH/Cargo.toml -- $clippy_check_only;
         cargo fmt --all $check --manifest-path=$BUILDER_PATH/Cargo.toml;
 
-        cargo audit --file=../Cargo.lock --ignore $h2_advisory_ignore;
-        cargo audit --file=$BUILDER_PATH/Cargo.lock --no-fetch --ignore $h2_advisory_ignore;
-
-        cargo sort --workspace $check ..;
+        cargo sort --workspace $check;
         cargo sort $check $BUILDER_PATH;
+
+        // The advisories to ignore live in `.cargo/audit.toml`, which `cargo
+        // audit` reads from the current directory or `$CARGO_HOME` but, unlike
+        // cargo, never from a parent directory.
+        cargo audit;
+        cargo audit --file=$BUILDER_PATH/Cargo.lock --no-fetch;
     )?;
     // `cargo machete` recurses into subdirectories on its own, so a single
     // invocation from the repo root covers every crate. It's run outside the
@@ -495,19 +557,23 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
     // its own arguments.
     if check_only {
         run_cmd!(
-            cargo-machete --with-metadata --skip-target-dir ..;
+            cargo-machete --with-metadata --skip-target-dir;
         )?;
     } else {
         run_cmd!(
-            cargo-machete --with-metadata --skip-target-dir --fix ..;
+            cargo-machete --with-metadata --skip-target-dir --fix;
         )?;
     }
-    let mut eslint_args = vec!["eslint", "src"];
-    if !eslint_check.is_empty() {
-        eslint_args.push(eslint_check);
+    for (path, eslint_config) in [
+        (CLIENT_PATH, "eslint.config.js"),
+        (VSCODE_PATH, "eslint.config.mjs"),
+    ] {
+        let mut eslint_args = vec!["eslint", "src", eslint_config];
+        if !eslint_check.is_empty() {
+            eslint_args.push(eslint_check);
+        }
+        run_script("npx", &eslint_args, path, true)?;
     }
-    run_script("npx", &eslint_args, CLIENT_PATH, true)?;
-    run_script("npx", &eslint_args, VSCODE_PATH, true)?;
     run_script("pnpm", &["audit", "--prod"], CLIENT_PATH, false)?;
     run_script("pnpm", &["audit", "--prod"], VSCODE_PATH, false)
 }
@@ -517,7 +583,6 @@ fn run_full() -> io::Result<()> {
     run_build()?;
     // Verify that compiling for release produces no errors.
     run_cmd!(
-        cd ..;
         dist build;
     )?;
     run_test()
@@ -551,7 +616,7 @@ fn run_until_fail() -> io::Result<()> {
         println!("--- Iteration {iteration} ---");
         // `run_cmd!` returns an error if `cargo nextest` exits non-zero, which
         // breaks out of the loop -- the same behavior as the script.
-        run_cmd!(cargo nextest run --test overall).map_err(|err| {
+        run_cmd!(cargo nextest run --package $SERVER_PACKAGE --test overall).map_err(|err| {
             io::Error::other(format!("Test failed on iteration {iteration}: {err}"))
         })?;
     }
@@ -581,7 +646,7 @@ fn run_client_build(
 ) -> io::Result<()> {
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(
-        cargo nextest run export_bindings;
+        cargo nextest run --package $SERVER_PACKAGE export_bindings;
     )?;
 
     let esbuild = PathBuf::from_slash("node_modules/.bin/esbuild");
@@ -589,27 +654,31 @@ fn run_client_build(
 
     // The main build for the Client.
     //
-    // <h4 data-gather="PEsfbFhMYN oy0vDtlUs6 POHIjx6j3N" id="Icn3ToCCYu">
+    // <h4 id="Icn3ToCCYu"
+    //     data-gather="cc-Gsfujf1log PEsfbFhMYN oy0vDtlUs6 POHIjx6j3N">
     //   Overall client build pipeline
     // </h4>
-    run_script(
-        &esbuild,
-        &[
-            "src/CodeChatEditorFramework.mts",
-            "src/CodeChatEditor.mts",
-            "src/CodeChatEditor-test.mts",
-            "src/css/CodeChatEditorProject.css",
-            "--bundle",
-            "--outdir=./static/bundled",
-            distflag,
-            "--format=esm",
-            "--splitting",
-            "--metafile=meta.json",
-            "--entry-names=[dir]/[name]-[hash]",
-        ],
-        CLIENT_PATH,
-        true,
-    )?;
+    //
+    // <a id="cc-ZenK8Yexj7">Client `DEBUG_ENABLED`</a>: Enable debugging
+    // outside a dist build.
+    let define_debug_enabled = format!("--define:DEBUG_ENABLED={}", !dist);
+    let metafile_flag = format!("--metafile={CLIENT_METAFILE}");
+    let mut esbuild_args: Vec<&str> = CLIENT_ENTRY_POINTS
+        .iter()
+        .map(|entry_point| entry_point.path)
+        .collect();
+    esbuild_args.extend([
+        "--bundle",
+        "--outdir=./static/bundled",
+        distflag,
+        &define_debug_enabled,
+        "--format=esm",
+        "--splitting",
+        &metafile_flag,
+        "--entry-names=[dir]/[name]-[hash]",
+    ]);
+    run_script(&esbuild, &esbuild_args, CLIENT_PATH, true)?;
+    write_hash_locations()?;
 
     // <a id="#pdf.js"></a>The PDF viewer for use with VSCode. Build it
     // separately, since it's loaded apart from the rest of the Client.
@@ -650,21 +719,6 @@ fn run_client_build(
         true,
     )?;
 
-    // The HashReader isn't bundled; instead, it's used to translate the JSON
-    // metafile produced by the main esbuild run to the simpler format used by
-    // the CodeChat Editor. TODO: rewrite this in Rust.
-    run_script(
-        &esbuild,
-        &[
-            "src/HashReader.mts",
-            "--outdir=.",
-            "--platform=node",
-            "--format=esm",
-        ],
-        CLIENT_PATH,
-        true,
-    )?;
-    run_script("node", &["HashReader.js"], CLIENT_PATH, true)?;
     // Finally, check the TypeScript with the (slow) TypeScript compiler.
     if !skip_check_errors {
         run_script(
@@ -676,6 +730,58 @@ fn run_client_build(
     }
 
     Ok(())
+}
+
+/// Translate the metafile from the Client's main esbuild run into
+/// `HASH_LOCATIONS_FILE_NAME`, which the Server reads to find the bundles.
+fn write_hash_locations() -> io::Result<()> {
+    let metafile_path = format!("{CLIENT_PATH}/{CLIENT_METAFILE}");
+    let metafile_json = fs::read_to_string(&metafile_path).map_err(|err| {
+        io::Error::new(err.kind(), format!("Unable to read {metafile_path}: {err}"))
+    })?;
+    let metafile: Metafile = serde_json::from_str(&metafile_json)
+        .map_err(|err| io::Error::other(format!("Unable to parse {metafile_path}: {err}")))?;
+    let hash_locations_path = format!("{SERVER_PATH}/{HASH_LOCATIONS_FILE_NAME}");
+    fs::write(
+        &hash_locations_path,
+        serde_json::to_string(&hash_locations(&metafile)?)?,
+    )?;
+    println!("Wrote {hash_locations_path}.");
+    Ok(())
+}
+
+/// Find the bundles esbuild produced from each of the `CLIENT_ENTRY_POINTS`.
+fn hash_locations(
+    // The metafile from the Client's main esbuild run.
+    metafile: &Metafile,
+    // A map from each bundle name to that bundle's path, or an error if the
+    // metafile lacks a bundle.
+) -> io::Result<BTreeMap<&'static str, &str>> {
+    let mut hash_locations = BTreeMap::new();
+    // <fragment id="PEsfbFhMYN"></fragment>
+    for entry_point in &CLIENT_ENTRY_POINTS {
+        let (bundle_path, output) = metafile
+            .outputs
+            .iter()
+            .find(|(_, output)| output.entry_point.as_deref() == Some(entry_point.path))
+            .ok_or_else(|| {
+                io::Error::other(format!(
+                    "{CLIENT_METAFILE} has no bundle for entry point {}.",
+                    entry_point.path
+                ))
+            })?;
+        hash_locations.insert(entry_point.bundle_name, bundle_path.as_str());
+        if let Some(css_bundle_name) = entry_point.css_bundle_name {
+            let css_bundle_path = output.css_bundle.as_deref().ok_or_else(|| {
+                io::Error::other(format!(
+                    "{CLIENT_METAFILE} has no CSS bundle for entry point {}.",
+                    entry_point.path
+                ))
+            })?;
+            hash_locations.insert(css_bundle_name, css_bundle_path);
+        }
+    }
+    Ok(hash_locations)
 }
 
 // Build the CodeChat Editor extensions.
@@ -705,7 +811,7 @@ fn run_extensions_build(
 
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(
-        cargo nextest run export_bindings;
+        cargo nextest run --package $SERVER_PACKAGE export_bindings;
     )?;
 
     // The main build for the extension.
@@ -720,6 +826,9 @@ fn run_extensions_build(
             "--external:vscode",
             "--outdir=./out",
             distflag,
+            // <a id="cc-ZenK8Yexj8">Extension `DEBUG_ENABLED`</a>: Enable
+            // debugging outside a dist build.
+            &format!("--define:DEBUG_ENABLED={}", !dist),
             // The binaries produced by NAPI-RS should be copied over.
             "--loader:.node=copy",
             // Avoid the default of adding hash names to the `.node` file
@@ -775,10 +884,13 @@ fn run_postrelease(target: &str, tag: &str) -> io::Result<()> {
     let client_static_dir = format!("{VSCODE_PATH}/static");
     remove_dir_all_if_exists(&client_static_dir)?;
     quick_copy_dir(&format!("{CLIENT_PATH}/static/"), &client_static_dir, None)?;
-    copy_file("log4rs.yml", &format!("{VSCODE_PATH}/log4rs.yml"))?;
     copy_file(
-        "hashLocations.json",
-        &format!("{VSCODE_PATH}/hashLocations.json"),
+        &format!("{SERVER_PATH}/log4rs.yml"),
+        &format!("{VSCODE_PATH}/log4rs.yml"),
+    )?;
+    copy_file(
+        &format!("{SERVER_PATH}/{HASH_LOCATIONS_FILE_NAME}"),
+        &format!("{VSCODE_PATH}/{HASH_LOCATIONS_FILE_NAME}"),
     )?;
 
     // Translate from the target triple to VSCE's target parameter.
@@ -825,7 +937,7 @@ fn run_postrelease(target: &str, tag: &str) -> io::Result<()> {
 
 fn run_coverage() -> io::Result<()> {
     run_cmd!(
-        cargo llvm-cov nextest --open;
+        cargo llvm-cov nextest --package $SERVER_PACKAGE --open;
     )
 }
 
@@ -859,11 +971,16 @@ impl Cli {
 }
 
 fn main() -> io::Result<()> {
-    // Change to the `server/` directory, so it can be run from anywhere. Locate
-    // it relative to this package's manifest. `bt` always runs this through
-    // `cargo run`, so the source tree is present.
+    // Change to the root of the project, so it can be run from anywhere. This
+    // must be the workspace root, not a member directory: `cargo audit` looks
+    // for its configuration only in the current directory, and `cargo sort
+    // --workspace` reads only the manifest there, so from a member directory
+    // it quietly checks just that member.
+    //
+    // Locate the root as the parent of this package's manifest directory. `bt`
+    // always runs this through `cargo run`, so the source tree is present.
     let mut root_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    root_path.push("../server");
+    root_path.pop();
     // Use `dunce.canonicalize`, since UNC paths booger up some of the build
     // tools (cargo can't delete the builder's binary, NPM doesn't accept UNC
     // paths.)
@@ -890,13 +1007,117 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod test {
-    use super::Cli;
+    use std::collections::BTreeMap;
+
     use clap::CommandFactory;
+    use serde_json::{Value, json};
+
+    use super::{Cli, Metafile, hash_locations};
 
     // This is recommended in the
     // [docs](https://docs.rs/clap/latest/clap/_derive/_tutorial/chapter_4/index.html).
     #[test]
     fn verify_cli() {
         Cli::command().debug_assert();
+    }
+
+    /// A metafile with a bundle for every Client entry point, plus a chunk
+    /// they share and the fields which the builder ignores.
+    fn client_metafile() -> Value {
+        let unread_fields = json!({ "bytes": 1, "inputs": {}, "imports": [], "exports": [] });
+        let mut outputs = json!({});
+        for (path, entry_point, css_bundle) in [
+            ("static/bundled/chunk-SHARED.js", None, None),
+            (
+                "static/bundled/CodeChatEditorFramework-A.js",
+                Some("src/CodeChatEditorFramework.mts"),
+                None,
+            ),
+            (
+                "static/bundled/CodeChatEditor-B.js",
+                Some("src/CodeChatEditor.mts"),
+                Some("static/bundled/CodeChatEditor-C.css"),
+            ),
+            (
+                "static/bundled/CodeChatEditor-test-D.js",
+                Some("src/CodeChatEditor-test.mts"),
+                Some("static/bundled/CodeChatEditor-test-E.css"),
+            ),
+            (
+                "static/bundled/css/CodeChatEditorProject-F.css",
+                Some("src/css/CodeChatEditorProject.css"),
+                None,
+            ),
+        ] {
+            let mut output = unread_fields.clone();
+            if let Some(entry_point) = entry_point {
+                output["entryPoint"] = json!(entry_point);
+            }
+            if let Some(css_bundle) = css_bundle {
+                output["cssBundle"] = json!(css_bundle);
+            }
+            outputs[path] = output;
+        }
+        json!({ "inputs": {}, "outputs": outputs })
+    }
+
+    #[test]
+    fn test_hash_locations() {
+        let metafile: Metafile = serde_json::from_value(client_metafile()).unwrap();
+        assert_eq!(
+            hash_locations(&metafile).unwrap(),
+            BTreeMap::from([
+                (
+                    "CodeChatEditorFramework.js",
+                    "static/bundled/CodeChatEditorFramework-A.js"
+                ),
+                ("CodeChatEditor.js", "static/bundled/CodeChatEditor-B.js"),
+                ("CodeChatEditor.css", "static/bundled/CodeChatEditor-C.css"),
+                (
+                    "CodeChatEditor-test.js",
+                    "static/bundled/CodeChatEditor-test-D.js"
+                ),
+                (
+                    "CodeChatEditor-test.css",
+                    "static/bundled/CodeChatEditor-test-E.css"
+                ),
+                (
+                    "CodeChatEditorProject.css",
+                    "static/bundled/css/CodeChatEditorProject-F.css"
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_hash_locations_missing_bundle() {
+        let mut metafile_json = client_metafile();
+        metafile_json["outputs"]
+            .as_object_mut()
+            .unwrap()
+            .remove("static/bundled/CodeChatEditorFramework-A.js");
+        let metafile: Metafile = serde_json::from_value(metafile_json).unwrap();
+        let err = hash_locations(&metafile).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("no bundle for entry point src/CodeChatEditorFramework.mts"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_hash_locations_missing_css_bundle() {
+        let mut metafile_json = client_metafile();
+        metafile_json["outputs"]["static/bundled/CodeChatEditor-B.js"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cssBundle");
+        let metafile: Metafile = serde_json::from_value(metafile_json).unwrap();
+        let err = hash_locations(&metafile).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("no CSS bundle for entry point src/CodeChatEditor.mts"),
+            "{err}"
+        );
     }
 }

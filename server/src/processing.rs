@@ -121,10 +121,11 @@ pub enum CodeMirrorDiffable {
     Diff(CodeMirrorDiff),
 }
 
-/// <a id="SourceFileMetadata"></a>Metadata about a source file sent along with
-/// it both to and from the client. TODO: currently, this is too simple to
-/// justify a struct. This allows for future growth -- perhaps the valid types
-/// of comment delimiters?
+/// <h3 id="SourceFileMetadata"><code>SourceFileMetadata</code></h3>
+///
+/// Metadata about a source file sent along with it both to and from the client.
+/// TODO: currently, this is too simple to justify a struct. This allows for
+/// future growth -- perhaps the valid types of comment delimiters?
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, TS)]
 pub struct SourceFileMetadata {
     /// The lexer used to transforms source code into code and doc blocks and
@@ -1190,7 +1191,7 @@ static MINIFY_OPTIONS: LazyLock<minify_html::Cfg> = LazyLock::new(|| {
     cfg
 });
 
-// A static config for Ammonia.
+// <a id="cc-sXGfLxGZDL"></a>A static config for Ammonia.
 static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
     let mut b = Builder::default();
     // Add custom tags produced during hydration, plus `input` (task list
@@ -1271,6 +1272,7 @@ static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
     // adding custom attributes?).
     .link_rel(None);
     allow_phrasing_attributes(&mut b);
+    allow_list_style_type(&mut b);
     b
 });
 
@@ -1350,6 +1352,7 @@ static CLEAN_FRAGMENT_HTML: LazyLock<Builder> = LazyLock::new(|| {
         .strip_comments(false)
         .link_rel(None);
     allow_phrasing_attributes(&mut b);
+    allow_list_style_type(&mut b);
     b
 });
 
@@ -1366,6 +1369,25 @@ fn allow_phrasing_attributes(
         .add_tag_attributes("bdi", &["dir"])
         .add_tag_attributes("data", &["value"])
         .add_tag_attributes("time", &["datetime"]);
+}
+
+/// Keep the numbering style of an ordered list. TinyMCE's list properties
+/// dialog (from the Format menu or the `lists` context menu) stores a lettered
+/// start (`b`, `C`, ...) as a `list-style-type` declaration in the list's
+/// `style` attribute; Markdown can't express this, so htmd keeps the list as
+/// HTML. `filter_style_properties` applies to every element allowing `style`,
+/// so allowing `style` on another element permits only this property there,
+/// too. It also replaces, rather than extends, the set of allowed properties,
+/// so every allowed property must be listed in this one call. For the same
+/// reason as `allow_phrasing_attributes`, every cleaner which can hold a list
+/// needs this.
+fn allow_list_style_type(
+    // The cleaner to update.
+    builder: &mut Builder<'static>,
+) {
+    builder
+        .add_tag_attributes("ol", &["style"])
+        .filter_style_properties(HashSet::from(["list-style-type"]));
 }
 
 /// A spec-compliant minifier.
@@ -1866,8 +1888,7 @@ fn assign_auto_ids(
 /// [DOMPurify](https://github.com/cure53/DOMPurify), which TinyMCE uses to
 /// sanitize attributes, removes an attribute whose value contains `-->` or a
 /// closing tag such as `</title`, either of which optional content may hold.
-/// `optional_content` decodes it.
-/// <fragment id="cc-BHC6fJQ8bU"></fragment>
+/// `optional_content` decodes it. <fragment id="cc-BHC6fJQ8bU"></fragment>
 fn hydrate_source_xref(
     // The cache, already locked by the caller.
     cache: &Cache,
@@ -1891,8 +1912,8 @@ fn hydrate_source_xref(
     hydrate_xref(cache, node, path)
 }
 
-/// The optional content of a hydrated `<xref>`, decoded from its
-/// `data-content` attribute; see `hydrate_source_xref`.
+/// The optional content of a hydrated `<xref>`, decoded from its `data-content`
+/// attribute; see `hydrate_source_xref`.
 fn optional_content(
     // The hydrated `<xref>` element.
     node: &Rc<Node>,
@@ -2269,9 +2290,10 @@ fn hydrate_gathers(
     for node in &walk_context.gathers {
         add_class(node, "cc-gather");
         // Build the list of gathered items, in `data-gather` order.
-        let gather_ids: Vec<String> = get_attr_value(node, "data-gather")
-            .map(|gather_ids| gather_ids.split_whitespace().map(str::to_string).collect())
-            .unwrap_or_default();
+        let gather_ids: Vec<String> =
+            get_attr_value(node, "data-gather").map_or_default(|gather_ids| {
+                gather_ids.split_whitespace().map(str::to_string).collect()
+            });
         let mut items: Vec<Rc<Node>> = Vec::new();
         for id in &gather_ids {
             if !is_css_identifier(id) {
@@ -2759,9 +2781,10 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                 // attribute makes that target a gather element; the two are one
                 // kind of cached item, since a gather element is also a valid
                 // cross-reference destination.
-                let gather_ids: Vec<String> = get_attr_value(child, "data-gather")
-                    .map(|gather_ids| gather_ids.split_whitespace().map(str::to_string).collect())
-                    .unwrap_or_default();
+                let gather_ids: Vec<String> =
+                    get_attr_value(child, "data-gather").map_or_default(|gather_ids| {
+                        gather_ids.split_whitespace().map(str::to_string).collect()
+                    });
                 if is_css_identifier(&id) {
                     if !gather_ids.is_empty() {
                         walk_context.gathers.push(child.clone());
@@ -2817,9 +2840,9 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
     Ok(walk_context)
 }
 
-/// Hydrate each descendant of a node which hydration transforms: math,
-/// Mermaid, and GraphViz. Unlike `hydrating_walk_node`, this collects no facts,
-/// so it suits HTML which defines none.
+/// Hydrate each descendant of a node which hydration transforms: math, Mermaid,
+/// and GraphViz. Unlike `hydrating_walk_node`, this collects no facts, so it
+/// suits HTML which defines none.
 fn hydrate_descendants(
     // The node whose descendants are hydrated.
     node: &Rc<Node>,
@@ -2868,8 +2891,7 @@ fn hydrate_child(
         && let Some(text_child) = text_children.iter().next()
         && let NodeData::Text { .. } = &text_child.data
     {
-        // Make the parent node a `element_name` node, with the child's
-        // text.
+        // Make the parent node a `element_name` node, with the child's text.
         let wc_mermaid = Node::new(NodeData::Element {
             name: QualName::new(None, ns!(html), LocalName::from(*element_name)),
             attrs: RefCell::new(vec![]),
@@ -2879,8 +2901,7 @@ fn hydrate_child(
         wc_mermaid.children.borrow_mut().push(text_child.clone());
         Some(wc_mermaid)
     } else {
-        // See if this is a math node to replace; if not, this returns
-        // `None`.
+        // See if this is a math node to replace; if not, this returns `None`.
         replace_math_node(child, true)
     };
 

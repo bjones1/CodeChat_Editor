@@ -37,19 +37,25 @@ use tokio::time::sleep;
 
 // ### Local
 use crate::common::{
-    CodeChatEditorServerLog, DOC_BLOCK_CSS, TIMEOUT, assert_no_more_messages, beginning_of_line,
-    click_element_top_left, end_of_line, optional_message, perform_loadfile,
-    select_codechat_iframe,
+    CodeChatEditorServerLog, DOC_BLOCK_CSS, TIMEOUT, assert_no_more_messages,
+    assert_only_cursor_updates, beginning_of_line, click_element_top_left, end_of_line,
+    get_version, optional_message, perform_loadfile, select_codechat_iframe, skip_cursor_updates,
 };
 use crate::make_test;
 use code_chat_editor::{
-    processing::{CodeChatForWeb, CodeMirrorDiffable},
+    processing::{
+        CodeChatForWeb, CodeMirrorDiff, CodeMirrorDiffable, SourceFileMetadata, StringDiff,
+    },
     webserver::{
         CursorPosition, EditorMessage, EditorMessageContents, INITIAL_CLIENT_MESSAGE_ID,
         MESSAGE_ID_INCREMENT, ResultOkTypes, UpdateMessageContents,
     },
 };
 use test_utils::prep_test_dir;
+
+// How long to wait for an update which the Client sends only sometimes. This
+// covers the Client's 300 ms autosave delay, with room for a loaded CI runner.
+const OPTIONAL_UPDATE_TIMEOUT: Duration = Duration::from_secs(2);
 
 // Wait for the autosave timer to report the current cursor position, and check
 // it against the expected code line.
@@ -190,20 +196,9 @@ async fn test_xss_core(
     let body_content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await.unwrap();
     body_content.send_keys("z").await.unwrap();
 
-    // A cursor-only update may precede the text update; accept it, then inspect
+    // Cursor-only updates may precede the text update; skip them, then inspect
     // the text update.
-    let msg = optional_message(
-        &codechat_server,
-        &mut client_id,
-        EditorMessageContents::Update(UpdateMessageContents {
-            file_path: path_str.clone(),
-            cursor_position: Some(CursorPosition::Line(1)),
-            scroll_position: None,
-            is_re_translation: false,
-            contents: None,
-        }),
-    )
-    .await;
+    let msg = skip_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
     // The update must carry contents; pull the source out of the diff and
     // verify the malicious handler is gone.
@@ -453,7 +448,8 @@ async fn test_arrow_key_navigation_core(
     // direction has always worked. Click directly on code line "c" to give
     // CodeMirror real focus there (the doc block gap above left focus stuck in
     // doc block 2's TinyMCE instance), then press `Home` so the cursor sits at
-    // the exact line start `docBlockNavKeymap`'s `ArrowUp` handler looks for.
+    // the exact line start `docBlockNavKeymap`'s `ArrowUp` handler looks for,
+    // then `ArrowUp`.
     let c_line = driver
         .query(By::XPath("//*[contains(@class, 'cm-line')][text()='c']"))
         .first()
@@ -461,29 +457,42 @@ async fn test_arrow_key_navigation_core(
         .unwrap();
     click_element_top_left(&driver, &c_line).await.unwrap();
     assert_cursor_line(&codechat_server, &mut client_id, &path_str, 5).await;
-    beginning_of_line(&c_line, "").await.unwrap();
-    sleep(Duration::from_millis(400)).await;
-    while let Some(msg) = codechat_server
-        .get_message_timeout(Duration::from_millis(100))
-        .await
-    {
-        assert_eq!(msg.id, client_id);
-        codechat_server.send_result(client_id, None).await.unwrap();
-        client_id += MESSAGE_ID_INCREMENT;
-    }
-
-    driver
-        .action_chain()
-        .send_keys(Key::Up)
-        .perform()
-        .await
-        .unwrap();
+    // Press `Up` in the same call, so that both keys usually produce a single
+    // update; see `Cursor-navigation helpers` in `common/mod.rs`. On a loaded
+    // machine, `Home` may produce its own update first.
+    beginning_of_line(&c_line, Key::Up).await.unwrap();
+    let msg = optional_message(
+        &codechat_server,
+        &mut client_id,
+        EditorMessageContents::Update(UpdateMessageContents {
+            file_path: path_str.clone(),
+            cursor_position: Some(CursorPosition::Line(5)),
+            scroll_position: Some(1.0),
+            is_re_translation: false,
+            contents: None,
+        }),
+    )
+    .await;
     // The Client reports the doc block's cursor as a `DomLocation` (a DOM
     // coordinate), but the Server translates that into a plain `Line` before
     // forwarding to the IDE -- `DomLocation` is a Client/Server-only detail
     // (see the comment on `CursorPosition::DomLocation` in `webserver.rs`). Doc
     // block 2 (" # 4") translates to line 4.
-    assert_cursor_line(&codechat_server, &mut client_id, &path_str, 4).await;
+    assert_eq!(
+        msg,
+        EditorMessage {
+            id: client_id,
+            message: EditorMessageContents::Update(UpdateMessageContents {
+                file_path: path_str.clone(),
+                cursor_position: Some(CursorPosition::Line(4)),
+                scroll_position: Some(1.0),
+                is_re_translation: false,
+                contents: None,
+            })
+        }
+    );
+    codechat_server.send_result(client_id, None).await.unwrap();
+    client_id += MESSAGE_ID_INCREMENT;
 
     // ### Chaining `ArrowUp` between two consecutive doc blocks overshoots
     //
@@ -621,8 +630,13 @@ async fn test_arrow_key_navigation_multiline_doc_block_core(
     );
     codechat_server.send_result(client_id, None).await.unwrap();
     client_id += MESSAGE_ID_INCREMENT;
-    // Sometimes, there's another message as well.
-    if let Some(msg) = codechat_server.get_message_timeout(TIMEOUT).await {
+    // Sometimes, there's another message as well. Usually there isn't, so wait
+    // only long enough for the Client's autosave timer (`autoUpdateTimeoutMs`
+    // in `shared.mts`) to send it.
+    if let Some(msg) = codechat_server
+        .get_message_timeout(OPTIONAL_UPDATE_TIMEOUT)
+        .await
+    {
         assert_eq!(
             msg,
             EditorMessage {
@@ -679,6 +693,111 @@ async fn test_arrow_key_navigation_multiline_doc_block_core(
         "ArrowUp from code line \"c\" should land the caret at the end of the \
          multi-line doc block's last (word-wrapped) paragraph, not at its start."
     );
+
+    assert_no_more_messages(&codechat_server).await;
+
+    Ok(())
+}
+
+// A keyboard user who tabs into the code editor of a file which begins with a
+// doc block finds the cursor at the start of the document, which is also the
+// start of that doc block. Pressing Tab again indents the line holding it; see
+// `indentWithTab` in
+// [CodeMirror-integration.mts](../../../client/src/CodeMirror-integration.mts).
+// The indent must reach the IDE as an indented comment. See the bug recorded at
+// the end of [accessibility\_review.md](../../../docs/accessibility_review.md).
+make_test!(
+    test_indent_doc_block_at_file_start,
+    test_indent_doc_block_at_file_start_core,
+    ignore = "the Client places an indent inserted at a doc block's start inside that doc block, so translating it panics the Server"
+);
+
+async fn test_indent_doc_block_at_file_start_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    let path = canonicalize(test_dir.join("test.py")).unwrap();
+    let path_str = path.to_str().unwrap().to_string();
+    let ide_version = 0.0;
+    let server_id = perform_loadfile(
+        &codechat_server,
+        &test_dir,
+        "test.py",
+        Some(("# Doc block.\ncode()\n".to_string(), ide_version)),
+        false,
+        6.0,
+    )
+    .await;
+
+    // Target the iframe containing the Client.
+    select_codechat_iframe(&driver).await;
+
+    // Focus the code editor without moving its cursor from the start of the
+    // document, as tabbing into it does, then indent.
+    driver
+        .execute(
+            "document.querySelector('.CodeChat-CodeMirror .cm-content').focus();",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    driver
+        .action_chain()
+        .send_keys(Key::Tab)
+        .perform()
+        .await
+        .unwrap();
+
+    let mut client_id = INITIAL_CLIENT_MESSAGE_ID;
+    let msg = skip_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
+    let client_version = get_version(&msg);
+    assert_eq!(
+        msg,
+        EditorMessage {
+            id: client_id,
+            message: EditorMessageContents::Update(UpdateMessageContents {
+                file_path: path_str.clone(),
+                cursor_position: Some(CursorPosition::Line(1)),
+                scroll_position: Some(1.0),
+                is_re_translation: false,
+                contents: Some(CodeChatForWeb {
+                    metadata: SourceFileMetadata {
+                        mode: "python".to_string(),
+                    },
+                    source: CodeMirrorDiffable::Diff(CodeMirrorDiff {
+                        doc: vec![StringDiff {
+                            from: 0,
+                            to: Some(13),
+                            insert: "  # Doc block.\n".to_string(),
+                        }],
+                        doc_blocks: vec![],
+                        version: ide_version,
+                    }),
+                    version: client_version,
+                }),
+            })
+        }
+    );
+    codechat_server.send_result(client_id, None).await.unwrap();
+    client_id += MESSAGE_ID_INCREMENT;
+
+    // The indented comment is a doc block with that indent, so the Server sends
+    // the Client a re-translation, whose response comes back to the IDE.
+    assert_eq!(
+        codechat_server.get_message_timeout(TIMEOUT).await.unwrap(),
+        EditorMessage {
+            id: server_id,
+            message: EditorMessageContents::Result(Ok(ResultOkTypes::Void))
+        }
+    );
+    let doc_block_indent = driver
+        .query(By::Css(".CodeChat-doc-indent"))
+        .first()
+        .await
+        .unwrap();
+    assert_eq!(doc_block_indent.inner_html().await.unwrap(), "  ");
+    assert_only_cursor_updates(&codechat_server, &mut client_id, &path_str).await;
 
     assert_no_more_messages(&codechat_server).await;
 

@@ -39,5 +39,5 @@
         // [TypeScript 5.x to 6.0 Migration Guide](https://gist.github.com/privatenumber/3d2e80da28f84ee30b77d53e1693378f#16-types-defaults-to-).
         "types": ["node", "mocha"]
     },
-    "exclude": ["node_modules", "static", "HashReader.js", "eslint.config.js"]
+    "exclude": ["node_modules", "static", "eslint.config.js"]
 }

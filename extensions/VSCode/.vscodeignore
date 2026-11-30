@@ -41,7 +41,7 @@ target/**
 #server/**
 
 # Misc files not needed in a package.
-.eslintrc.yml
+eslint.config.mjs
 .gitignore
 out/*.test.cjs
 build.rs

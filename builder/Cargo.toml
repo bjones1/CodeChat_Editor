@@ -45,6 +45,8 @@ dunce = "1.0.5"
 env_logger = "0.11.11"
 path-slash = "0.2.1"
 regex = "1.11.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # Lints
 # -----

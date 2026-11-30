@@ -21,4 +21,4 @@
 # `postStartCommand.sh` -- run after the container is started.
 # ============================================================
 #
-# Currently, nothing needs to be done after the build completes.
+# Currently, nothing needs to be done.

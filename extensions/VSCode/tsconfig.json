@@ -32,5 +32,5 @@
         "types": ["node"],
         "allowJs": true
     },
-    "exclude": ["node_modules", ".vscode-test", "out", "server", "eslint.config.js"]
+    "exclude": ["node_modules", ".vscode-test", "out", "server", "eslint.config.mjs"]
 }

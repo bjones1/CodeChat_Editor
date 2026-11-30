@@ -59,7 +59,7 @@ dunce = "1.0.5"
 indoc = "2.0.5"
 log.workspace = true
 minreq = "3"
-notify-debouncer-full = "0.7"
+notify-debouncer-full = "0.8"
 rand = "0.10"
 regex = "1"
 tokio = { version = "1", features = ["full"] }

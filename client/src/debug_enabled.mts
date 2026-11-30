@@ -15,11 +15,14 @@
 // the CodeChat Editor. If not, see
 // [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
 //
-// `debug_enable.mts` -- Configure debug features
-// =============================================================================
+// `debug_enabled.mts` -- Configure debug features
+// ===============================================
 //
-// True to enable additional debug logging.
-export const DEBUG_ENABLED = false;
+// True enables additional debug logging. See <xref ref="cc-ZenK8Yexj7"></xref>,
+// <xref ref="cc-ZenK8Yexj8"></xref>.
+declare global {
+    const DEBUG_ENABLED: boolean;
+}
 
 // The max length of a message to show in the console when debug logging is
 // enabled.

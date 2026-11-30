@@ -23,6 +23,16 @@ Changelog
 [Github master](https://github.com/bjones1/CodeChat_Editor)
 -----------------------------------------------------------
 
+* No changes.
+
+Version 0.3.3 -- 2026-Nov-29
+----------------------------
+
+* Add "Bullet list" and "Numbered list" items to the Format menu.
+* Disable the menu bar instead of hiding it when the editor loses focus.
+* Improve error handling and overall robustness of the Client.
+* Add support for accordion (disclosure) elements.
+
 Version 0.3.2 -- 2026-Nov-09
 ----------------------------
 

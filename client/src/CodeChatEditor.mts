@@ -18,7 +18,7 @@
 // `CodeChatEditor.mts` -- the CodeChat Editor Client
 // ==================================================
 //
-// The overall process of load a file is:
+// The overall process of loading a file is:
 //
 // 1. The user browses to a file on the local machine, using the very simple
 //    file browser webpage provided by the CodeChat Server. Clicking on this
@@ -49,11 +49,12 @@ import "./third-party/wc-mermaid/wc-mermaid.js";
 
 // #### Local
 import { assert } from "./assert.mjs";
-import { consoleLog, DEBUG_ENABLED } from "./debug_enabled.mjs";
+import { consoleLog } from "./debug_enabled.mjs";
 import {
     applyDiffStr,
     codeMirrorLoad,
     codeMirrorSave,
+    isDocBlockPending,
     mathJaxTypeset,
     mathJaxUnTypeset,
     scrollToLine as codemirrorScrollToLine,
@@ -76,14 +77,16 @@ import {
     CodeMirrorDiffable,
     UpdateMessageContents,
     CodeMirror,
+    MessageResult,
     autoUpdateTimeoutMs,
+    getErrorMessage,
     rand,
 } from "./shared.mjs";
 import { showToast } from "./show_toast.mjs";
+import type { CursorPosition } from "./rust-types/CursorPosition.js";
 
 // ### CSS
 import "./css/CodeChatEditor.css";
-import { CursorPosition } from "./rust-types/CursorPosition.js";
 
 // Data structures
 // ---------------
@@ -92,21 +95,16 @@ import { CursorPosition } from "./rust-types/CursorPosition.js";
 // a [query string](https://en.wikipedia.org/wiki/Query_string)
 // (`http://path/to/foo.py?mode=toc`, for example) to the page's URL.
 //
-// The member names below are looked up by the string value of the `mode`
-// query parameter (see the numeric-enum reverse-mapping trick used where this
-// is read), so they must stay exactly these lowercase strings rather than
+// The member names below are looked up by the string value of the `mode` query
+// parameter (see the numeric-enum reverse-mapping trick used where this is
+// read), so they must stay exactly these lowercase strings rather than
 // following the usual PascalCase member naming convention.
 /* eslint-disable @typescript-eslint/naming-convention */
 enum EditorMode {
     // Display the source code using CodeChat, but disallow editing.
     view,
-    // For this source, the same a view; the server uses this to avoid recursive
-    // iframes of the table of contents.
-    toc,
     // The full CodeChat editor.
     edit,
-    // Show only raw source code; ignore doc blocks, treating them also as code.
-    raw,
 }
 /* eslint-enable @typescript-eslint/naming-convention */
 
@@ -122,13 +120,18 @@ declare global {
                 scrollLine?: number,
             ) => Promise<void>;
             doDebug: () => void;
-            sendUpdate: (_only_if_dirty: boolean) => Promise<void>;
+            sendUpdate: (
+                onlyIfDirty: boolean,
+            ) => Promise<MessageResult | undefined>;
             scrollToLine: (
                 cursorPosition?: CursorPosition,
                 scrollLine?: number,
             ) => void;
-            showToast: (text: string) => void;
+            showToast: (text: string, duration?: number) => void;
             setReadOnly: (readOnly: boolean) => void;
+            // True once the Framework begins replacing this page; see
+            // `setRootIframeSrc` in
+            // [CodeChatEditorFramework.mts](CodeChatEditorFramework.mts).
             allow_navigation: boolean;
         };
         CodeChatEditor_test: unknown;
@@ -145,7 +148,7 @@ let autoUpdateTimeoutId: null | number = null;
 // Store the lexer info for the currently-loaded language.
 //
 // <a id="currentMetadata"></a>This mirrors the data provided by the server --
-// see [SourceFileMetadata](../../server/src/webserver.rs#SourceFileMetadata).
+// <xref ref="SourceFileMetadata"></xref>.
 let currentMetadata: {
     mode: string;
 };
@@ -164,6 +167,19 @@ export const setIsDirty = (value: boolean = true) => {
 };
 
 export const getIsDirty = () => isDirty;
+
+// An `Update` which the Client has sent. A promise which resolves to another
+// promise instead resolves to that promise's value, so this wraps the `Result`
+// to let a caller wait for the send alone.
+type SentUpdate = {
+    // The Server's `Result` for this `Update`.
+    result: Promise<MessageResult>;
+};
+
+// The most recent save -- an `Update` carrying the document's contents -- from
+// when the save clears `isDirty` until the Server answers. A clean document may
+// therefore still be saving.
+let pendingSave: Promise<SentUpdate> | undefined;
 
 // True while the IDE holds text which the Server can't translate. The Client
 // still shows the last text which translated, and the Server rejects edits to
@@ -238,15 +254,19 @@ const openLp = async (
     scrollLine?: number,
 ) =>
     // Wait for the DOM to load before opening the file.
-    await new Promise<void>((resolve) =>
+    await new Promise<void>((resolve, reject) =>
         onDomContentLoaded(async () => {
-            await _openLp(
-                codechatForWeb,
-                isReTranslation,
-                cursorPosition,
-                scrollLine,
-            );
-            resolve();
+            try {
+                await _openLp(
+                    codechatForWeb,
+                    isReTranslation,
+                    cursorPosition,
+                    scrollLine,
+                );
+                resolve();
+            } catch (err) {
+                reject(err);
+            }
         }),
     );
 
@@ -271,17 +291,18 @@ const doDebug = () => {
 // function transforms the code and doc blocks into HTML and updates the current
 // web page with the results.
 const _openLp = async (
-    // A data structure provided by the server, containing the source and
-    // associated metadata. See [`AllSource`](#AllSource).
+    // Most of the <xref ref="cc-ptvg8NGyDX"></xref> data structure provided by
+    // the server, containing the source and associated metadata.
     codechatForWeb: CodeChatForWeb,
     isReTranslation: boolean,
     cursorPosition?: CursorPosition,
     scrollLine?: number,
 ) => {
     // Note that globals, such as `isDirty` and document contents, may change
-    // between `await` calls. The only call to `await` is based on TinyMCE init,
-    // which should only cause an async delay on its first execution. So, we
-    // should be OK for the rest of this function.
+    // between `await` calls: the user can edit while TinyMCE loads or MathJax
+    // loads and typesets. So, mark the document clean as soon as the IDE's text
+    // replaces the Client's, before any later `await`, so that edits made
+    // afterwards stay dirty.
     //
     // Now, make all decisions about `isDirty`: if the text is dirty, do some
     // special processing; simply applying the update could cause either data
@@ -307,6 +328,15 @@ const _openLp = async (
         setReadOnly(false);
     }
 
+    // Per the discussion above, the IDE's text overwrites the Client's edits, so
+    // mark the document clean and stop the auto update timer.
+    let isMarkedClean = false;
+    const markClean = () => {
+        clearAutoUpdateTimer();
+        setIsDirty(false);
+        isMarkedClean = true;
+    };
+
     try {
         // Use
         // [URLSearchParams](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams)
@@ -315,6 +345,8 @@ const _openLp = async (
         // Get the mode from the page's query parameters. Default to edit using
         // the
         // [nullish coalescing operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Nullish_coalescing_operator).
+        //
+        // TODO: this is unused until view-only mode is implemented.
         const mode = urlParams.get("mode") ?? EditorMode[EditorMode.edit];
         // `EditorMode` is a numeric enum, so indexing it by the mode name
         // yields the matching enum value, or `undefined` for an unknown name.
@@ -395,23 +427,26 @@ const _openLp = async (
                         );
                     },
                 });
+                // TinyMCE now holds the IDE's text, which the user can edit
+                // while MathJax typesets.
+                markClean();
+                await mathJaxTypeset(codechatBody);
+                // Focus only now, since focusing starts the auto update timer.
+                // Loading MathJax can take longer than the timer's delay, so
+                // focusing before the typeset could send an `Update` before the
+                // Framework replies to this load.
                 tinymceInstance()!.focus();
             } else {
-                // Save the cursor location before the update, then restore it
-                // afterwards, if TinyMCE has focus.
-                const sel = tinymceInstance()!.hasFocus()
-                    ? saveSelection()
-                    : undefined;
                 docContent =
                     "Plain" in source
                         ? source.Plain.doc
                         : applyDiffStr(docContent, source.Diff.doc);
-                tinymceInstance()!.setContent(docContent);
-                if (sel !== undefined) {
-                    restoreSelection(sel);
-                }
+                // `setTinymceContent` replaces the contents before its first
+                // `await`, so mark them clean before waiting for its typeset.
+                const typeset = setTinymceContent(docContent);
+                markClean();
+                await typeset;
             }
-            await mathJaxTypeset(codechatBody);
             scrollToLine(cursorPosition, scrollLine);
         } else {
             await codeMirrorLoad(
@@ -425,11 +460,13 @@ const _openLp = async (
     } finally {
         // Use a `finally` block to ensure the cleanup code always runs.
         //
-        // Per the discussion at the beginning of this function, the dirty
-        // contents have been overwritten by contents from the IDE. By the same
-        // reasoning, restart the auto update timer.
-        clearAutoUpdateTimer();
-        setIsDirty(false);
+        // The CodeMirror and `OutOfSync` paths, and a doc-only path which fails
+        // before marking the document clean, do so here. This is safe for
+        // CodeMirror, since `codeMirrorLoad` awaits only before it replaces the
+        // text.
+        if (!isMarkedClean) {
+            markClean();
+        }
 
         // <a id="CodeChatEditor_test"></a>If tests should be run, then the
         // [following global variable](CodeChatEditor-test.mts#CodeChatEditor_test)
@@ -438,80 +475,6 @@ const _openLp = async (
             window.CodeChatEditor_test();
         }
     }
-};
-
-const saveLp = async (
-    // Avoid relying on the global `isDirty`, which may change during an
-    // `await`.
-    isDirtyNow: boolean,
-) => {
-    const update: UpdateMessageContents = {
-        // The Framework will fill in this value.
-        file_path: "",
-        is_re_translation: false,
-    };
-    if (isDocOnly()) {
-        const location = saveSelection();
-        // If there's a selection (cursor location), send it to the server,
-        // which will locate the corresponding line.
-        if (location.selectionOffset !== undefined) {
-            update.cursor_position = {
-                DomLocation: {
-                    dom_path: location.selectionPath,
-                    dom_offset: location.selectionOffset,
-                    // Use this since it's a Markdown-only file; the server will
-                    // ignore this value.
-                    from: 0,
-                },
-            };
-        }
-    } else {
-        setCodeMirrorPositions(update);
-    }
-
-    // Add the contents only if the document is dirty.
-    if (isDirtyNow) {
-        /// @ts-expect-error("Declare here; it will be completed later.")
-        let codeMirrorDiffable: CodeMirrorDiffable = {};
-        if (isDocOnly()) {
-            // Untypeset all math before saving the document.
-            const codechatBody = document.getElementById("CodeChat-body");
-            assert(codechatBody instanceof HTMLDivElement);
-            mathJaxUnTypeset(codechatBody);
-            // Use a try/finally to ensure that the document is retypeset even
-            // if errors occur.
-            try {
-                // To save a document only, simply get the HTML from the only
-                // Tiny MCE div. Update the `doc_contents` to stay in sync with
-                // the Server.
-                docContent = tinymceInstance()!.save({ format: "raw" });
-                // The `save()` flushes any duplicate `Dirty` events. After
-                // this, following `Dirty` events are genuine.
-                ignoreTinyMceDirty = false;
-                (
-                    codeMirrorDiffable as {
-                        Plain: CodeMirror;
-                    }
-                ).Plain = {
-                    doc: docContent,
-                    doc_blocks: [],
-                };
-            } finally {
-                // Retypeset all math after saving the document.
-                await mathJaxTypeset(codechatBody);
-            }
-        } else {
-            codeMirrorDiffable = codeMirrorSave();
-            assert("Plain" in codeMirrorDiffable);
-        }
-        update.contents = {
-            metadata: currentMetadata,
-            version: rand(),
-            source: codeMirrorDiffable,
-        };
-    }
-
-    return update;
 };
 
 export const saveSelection = () => {
@@ -523,9 +486,16 @@ export const saveSelection = () => {
     // the li's children (a text node where the actual click landed; the offset
     // in this node is placed in `selectionOffset`.)
     const sel = window.getSelection();
+    // If there's no selection, return the values to indicate this.
+    if (sel === null || sel.anchorNode === null) {
+        return {
+            selectionPath: [],
+            selectionOffset: undefined,
+        };
+    }
     const selectionPath = [];
-    const selectionOffset = sel?.anchorOffset;
-    if (sel?.anchorNode) {
+    const selectionOffset = sel.anchorOffset;
+    if (sel.anchorNode) {
         // Find a path from the selection back to the containing div.
         for (
             let currentNode = sel.anchorNode;
@@ -598,22 +568,167 @@ export const restoreSelection = ({
     }
 };
 
+// Replace TinyMCE's contents with text from the IDE, keeping the cursor in
+// place if TinyMCE has focus, then typeset its math. The doc-only mode and the
+// doc block TinyMCE is editing both use this, so that neither sends this text
+// back to the IDE as an edit.
+export const setTinymceContent = async (
+    // The sanitized HTML to show.
+    contents: string,
+    // Resolves once the math is typeset.
+): Promise<void> => {
+    const editor = tinymceInstance()!;
+    const sel = editor.hasFocus() ? saveSelection() : undefined;
+    editor.setContent(contents);
+    // TinyMCE records content which differs from its last undo level on the
+    // next navigation key, blur, or save, marking itself dirty; the resulting
+    // `Dirty` event would send this unchanged content back as an edit. So,
+    // record it now. `setDirty(true)`, which `undoManager.add()` calls, fires
+    // `Dirty` only when TinyMCE was clean; mark it dirty without firing the
+    // event beforehand, then mark it clean, so that the next genuine change
+    // still produces a `Dirty` event. Typesetting the math below leaves this
+    // level current, since undo levels hold math untypeset; see
+    // <xref ref="cc-wA3vFt7ahr">`keepMathUntypesetInUndo`</xref>.
+    editor.isNotDirty = false;
+    editor.undoManager.add();
+    editor.setDirty(false);
+    if (sel !== undefined) {
+        restoreSelection(sel);
+    }
+    await mathJaxTypeset(editor.getBody());
+};
+
 // Save CodeChat Editor contents if dirty; send the current selection and scroll
 // position.
-const sendUpdate = async (onlyIfDirty: boolean = false) => {
+const startUpdate = async (
+    // True to send nothing when the document is clean.
+    onlyIfDirty: boolean,
+    // The `Update`, once sent. When `onlyIfDirty` skips a clean document, this
+    // is instead any save still in progress, or `undefined`. Once the Framework
+    // begins replacing this page, nothing is sent, and this is `undefined`.
+): Promise<SentUpdate | undefined> => {
+    // A selection change can still start the autosave timer on a page being
+    // replaced.
+    if (window.CodeChatEditor.allow_navigation) {
+        return undefined;
+    }
     if (onlyIfDirty && !getIsDirty()) {
-        return;
+        return pendingSave;
     }
     clearAutoUpdateTimer();
-
-    // <a id="save"></a>Save the provided contents back to the filesystem, by
-    // sending an update message over the websocket.
     consoleLog(
         "CodeChat Editor Client: sent Update - saving document/updating cursor location.",
     );
-    // Don't wait for a response to change `isDirty`; this boogers up logic.
-    webSocketComm().sendMessage({ Update: await saveLp(getIsDirty()) });
-    setIsDirty(false);
+    // Avoid relying on the global `isDirty`, which may change during an
+    // `await`.
+    const isDirtyNow = getIsDirty();
+    const update: UpdateMessageContents = {
+        // The Framework will fill in this value.
+        file_path: "",
+        is_re_translation: false,
+    };
+    if (isDocOnly()) {
+        const location = saveSelection();
+        // If there's a selection (cursor location), send it to the server,
+        // which will locate the corresponding line.
+        if (location.selectionOffset !== undefined) {
+            update.cursor_position = {
+                DomLocation: {
+                    dom_path: location.selectionPath,
+                    dom_offset: location.selectionOffset,
+                    // Use this since it's a Markdown-only file; the server will
+                    // ignore this value.
+                    from: 0,
+                },
+            };
+        }
+    } else {
+        setCodeMirrorPositions(update);
+    }
+
+    if (!isDirtyNow) {
+        return { result: webSocketComm().sendMessage({ Update: update }) };
+    }
+    // `saveContents` clears `isDirty` before its first `await`, so record this
+    // save before anything else runs.
+    const save = saveContents(update);
+    pendingSave = save;
+    const clearPendingSave = () => {
+        if (pendingSave === save) {
+            pendingSave = undefined;
+        }
+    };
+    save.then(({ result }) => result).then(clearPendingSave, clearPendingSave);
+    return save;
+};
+
+// Like `startUpdate`, but wait for the Server's answer. The Framework calls this
+// to save before it replaces or closes this page.
+const sendUpdate = async (
+    // True to send nothing when the document is clean.
+    onlyIfDirty: boolean,
+    // The `Result` of the `Update` which `startUpdate` provides, or `undefined`
+    // if it provides none.
+): Promise<MessageResult | undefined> =>
+    (await startUpdate(onlyIfDirty))?.result;
+
+// <a id="save"></a>Save the document's contents back to the filesystem by
+// sending them in an `Update` over the websocket.
+const saveContents = async (
+    // The `Update` to send, which already holds the selection and scroll
+    // position.
+    update: UpdateMessageContents,
+    // The `Update`, once sent.
+): Promise<SentUpdate> => {
+    try {
+        // Everything dirty so far is about to be copied into this update. Clear
+        // the flag now, before any await, so that an edit made while MathJax
+        // retypesets below marks the document dirty again.
+        setIsDirty(false);
+        /// @ts-expect-error("Declare here; it will be completed later.")
+        let codeMirrorDiffable: CodeMirrorDiffable = {};
+        if (isDocOnly()) {
+            // Untypeset all math before saving the document.
+            const codechatBody = document.getElementById("CodeChat-body");
+            assert(codechatBody instanceof HTMLDivElement);
+            mathJaxUnTypeset(codechatBody);
+            // Use a try/finally to ensure that the document is retypeset even
+            // if errors occur.
+            try {
+                // To save a document only, simply get the HTML from the only
+                // Tiny MCE div. Update the `doc_contents` to stay in sync with
+                // the Server.
+                docContent = tinymceInstance()!.save({ format: "raw" });
+                // The `save()` flushes any duplicate `Dirty` events. After
+                // this, following `Dirty` events are genuine.
+                ignoreTinyMceDirty = false;
+                (
+                    codeMirrorDiffable as {
+                        Plain: CodeMirror;
+                    }
+                ).Plain = {
+                    doc: docContent,
+                    doc_blocks: [],
+                };
+            } finally {
+                // Retypeset all math after saving the document.
+                await mathJaxTypeset(codechatBody);
+            }
+        } else {
+            codeMirrorDiffable = codeMirrorSave();
+            assert("Plain" in codeMirrorDiffable);
+        }
+        update.contents = {
+            metadata: currentMetadata,
+            version: rand(),
+            source: codeMirrorDiffable,
+        };
+    } catch (err) {
+        // If the save fails, mark the now unused data as dirty.
+        setIsDirty(true);
+        throw err;
+    }
+    return { result: webSocketComm().sendMessage({ Update: update }) };
 };
 
 // ### Auto update feature
@@ -627,12 +742,19 @@ export const startAutoUpdateTimer = () => {
     clearAutoUpdateTimer();
     // ...then start another timeout which updates the document when it expires.
     autoUpdateTimeoutId = window.setTimeout(() => {
+        // Hold this update while TinyMCE moves into a doc block, or while an
+        // edit to a doc block is on its way to CodeMirror; either one restarts
+        // this timer when it ends.
+        if (isDocBlockPending()) {
+            autoUpdateTimeoutId = null;
+            return;
+        }
         consoleLog("CodeChat Editor Client: auto updating.");
-        sendUpdate();
+        startUpdate(false);
     }, autoUpdateTimeoutMs);
 };
 
-const clearAutoUpdateTimer = () => {
+export const clearAutoUpdateTimer = () => {
     if (autoUpdateTimeoutId !== null) {
         clearTimeout(autoUpdateTimeoutId);
         autoUpdateTimeoutId = null;
@@ -665,8 +787,8 @@ const onNavigate = (navigateEvent: NavigateEvent) => {
         return;
     }
 
-    // If the IDE initiated this navigation via a `CurrentFile` message, then
-    // allow it.
+    // If the Framework initiated this navigation, it already saved this page,
+    // so allow it.
     if (window.CodeChatEditor.allow_navigation) {
         // We don't need to reset this flag, since this window will be reloaded.
         return;
@@ -685,9 +807,9 @@ const onClick = (event: MouseEvent) => {
     // TinyMCE's link plugin follows a link by clicking a temporary link to the
     // same URL, appended to the page outside any doc block, which opens in a
     // new tab. Look for and fix these. Leave alone a link in a doc block, where
-    // a plain click places the cursor whatever the link's target; `Link
-    // navigation` in [implementation.md](../../docs/implementation.md) lists
-    // the gestures which follow such a link.
+    // a plain click places the cursor whatever the link's target;
+    // <xref ref="cc-5HePIJjsN2"></xref> lists the gestures which follow such a
+    // link.
     if (
         !event.defaultPrevented &&
         event.target instanceof HTMLAnchorElement &&
@@ -716,8 +838,7 @@ export const isLeftToBrowser = (
 
 // Follow a link. Every way of following a link in the Client ends here, except
 // a click which `isLeftToBrowser` leaves to the browser, so that links act
-// alike wherever they are; see `Link navigation` in
-// [implementation.md](../../docs/implementation.md).
+// alike wherever they are; see <xref ref="cc-5HePIJjsN2"></xref>.
 export const followLink = (
     // The link to follow.
     link: HTMLAnchorElement,
@@ -735,16 +856,16 @@ export const followLink = (
     } else if (link.origin === window.location.origin) {
         // This is a link to a CodeChat Editor file, so load it as such. Ignore
         // the "new tab" target, which doesn't make sense when there is a 1:1
-        // relationship between the active IDE file and the file being edited
-        // in the CodeChat Editor. If two tabs are open, which is the current
-        // file for the IDE?
+        // relationship between the active IDE file and the file being edited in
+        // the CodeChat Editor. If two tabs are open, which is the current file
+        // for the IDE?
         saveThenNavigate(new URL(link.href));
     } else if (isVsCode()) {
         // This is an external link, which VSCode will block, since it's
         // cross-origin (the root iframe has no URL, in contrast with the
         // localhost URL of the CodeChat Editor Server). Ask the Server to open
         // it instead.
-        parent.window.CodeChatEditorFramework.webSocketComm.sendMessage({
+        webSocketComm().sendMessage({
             OpenUrl: link.href,
         });
     } else {
@@ -763,21 +884,18 @@ const saveThenNavigate = (codeChatEditorUrl: URL) => {
     const navigate = () => {
         // Avoid recursion!
         window.navigation.removeEventListener("navigate", onNavigate);
-        parent.window.CodeChatEditorFramework.webSocketComm.currentFile(
-            codeChatEditorUrl,
-        );
+        webSocketComm().currentFile(codeChatEditorUrl);
     };
-    if (getIsDirty()) {
-        // Navigate after the save completes. If the save fails, still navigate --
-        // otherwise the user is stranded on the current page with only a generic
-        // error toast -- but report the failure so the lost save isn't silent.
-        sendUpdate(true).then(navigate, (reason) => {
-            showToast(`Error saving before navigation: ${reason}`);
-            navigate();
-        });
-    } else {
+    // Navigate once any save, including one already in progress, is sent; the
+    // `CurrentFile` which `navigate` sends then follows it to the Server. The
+    // Framework reports an error which the Server returns for the save. If the
+    // save fails before it's sent, still navigate -- otherwise the user is
+    // stranded on the current page with only a generic error toast -- but
+    // report the failure so the lost save isn't silent.
+    startUpdate(true).then(navigate, (reason) => {
+        showToast(`Error saving before navigation: ${reason}`);
         navigate();
-    }
+    });
 };
 
 // This can be called by the framework. Therefore, make no assumptions about
@@ -793,6 +911,7 @@ const scrollToLine = (cursorPosition?: CursorPosition, scrollLine?: number) => {
 // A global error handler: this is called on any uncaught exception.
 export const onError = (event: Event) => {
     let errStr: string;
+    const consoleErrorParams = [event];
     if (event instanceof ErrorEvent) {
         errStr = `${event.filename}:${event.lineno}: ${event.message}`;
         if (event.error?.stack) {
@@ -800,27 +919,16 @@ export const onError = (event: Event) => {
         }
     } else if (event instanceof PromiseRejectionEvent) {
         const reason = event.reason;
-        let userMessage = "An unexpected error occurred. Please try again.";
-        console.log(reason, reason instanceof Error, typeof reason);
-        // A simple `reason instanceof Error` fails here. Better would be
-        // [Error.isError()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/isError),
-        // but this requires es2027.
-        if (typeof reason?.message === "string") {
-            // Extracts the text from `reject(new Error('Your text'))`.
-            userMessage = reason.message;
-        } else if (typeof reason === "string") {
-            // Extracts the text from `reject('Your text')`.
-            userMessage = reason;
-        }
-        errStr = `Promise rejected: ${userMessage}`;
-        if (reason instanceof Error && reason.stack) {
+        consoleErrorParams.push(reason);
+        errStr = `Promise rejected: ${getErrorMessage(reason)}`;
+        if (typeof reason?.stack === "string") {
             errStr += `\n${reason.stack}`;
         }
     } else {
-        errStr = `Unexpected error ${typeof event}: ${event}`;
+        errStr = `Unexpected error ${event.type}: ${event}`;
     }
     showToast(errStr);
-    console.error(event);
+    console.error(consoleErrorParams);
 };
 
 // Load the dynamic content into the static page. Place this last, since we need

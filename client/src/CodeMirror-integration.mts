@@ -85,11 +85,13 @@ import {
     startAutoUpdateTimer,
     saveSelection,
     restoreSelection,
+    setTinymceContent,
     tinymceInstance,
     tinymce,
     init,
     followLink,
     isLeftToBrowser,
+    clearAutoUpdateTimer,
 } from "./CodeChatEditor.mjs";
 import {
     CodeChatForWeb,
@@ -105,12 +107,27 @@ import { CursorPosition } from "./rust-types/CursorPosition";
 
 // Globals
 // -------
-let currentView: EditorView;
+let currentView: EditorView | undefined;
 // This indicates that a call to `onDirty` is scheduled, but hasn't run yet.
 let onDirtyScheduled = false;
 // This set when an `input` event occurs, which usually produces a duplicate
 // `Dirty` event which should be ignored.
 let ignoreTinyMceDirty = false;
+// The number of moves of TinyMCE into a doc block which the `focusin` handler
+// in `DocBlockPlugin` has scheduled but not finished.
+let pendingTinymceMoves = 0;
+// The number of edits to a doc block which `onDirty` has marked dirty but not
+// yet copied into CodeMirror, from which `codeMirrorSave` reads the document.
+let pendingDocBlockSaves = 0;
+
+// True while TinyMCE moves into a doc block, or while `onDirty` copies an edit
+// to a doc block into CodeMirror. Either way, the auto update holds off until
+// this ends, then restarts; otherwise, on a loaded machine, where either one
+// may outlast the auto update's delay, an update sent during a move sends the
+// same cursor position twice, since the move replaces the selection, while an
+// update sent before a copy sends the doc block's old contents.
+export const isDocBlockPending = () =>
+    pendingTinymceMoves > 0 || pendingDocBlockSaves > 0;
 
 // Options used when creating a `Decoration`.
 const decorationOptions = {
@@ -321,7 +338,7 @@ export const docBlockField = StateField.define<DecorationSet>({
     },
 
     // Register this `DecorationSet` as a source of decorations for the editor
-    // view — without it, the `StateField` holds the data but nothing tells
+    // view -- without it, the `StateField` holds the data but nothing tells
     // CodeMirror to render the doc block widgets. See
     // [Provide](https://codemirror.net/docs/ref/#state.StateField^define^config.provide),
     // [EditorView.decorations](https://codemirror.net/docs/ref/#view.EditorView^decorations)
@@ -523,6 +540,7 @@ class DocBlockWidget extends WidgetType {
         // the indent, and only whitespace is allowed there as well.
         const domIndent = dom.childNodes[0];
         assert(domIndent instanceof HTMLDivElement);
+        // TODO: save and restore the cursor location when updating the indent.
         domIndent.innerHTML = this.indent;
         domIndent.dataset.delimiter = this.delimiter;
 
@@ -534,19 +552,12 @@ class DocBlockWidget extends WidgetType {
         // for all user input).
         window.MathJax?.typesetClear?.([contentsDiv]);
         if (isTinymce) {
-            // Save the cursor location before the update, then restore it
-            // afterwards, if TinyMCE has focus.
-            const sel = tinymceInstance()!.hasFocus()
-                ? saveSelection()
-                : undefined;
-            tinymceInstance()!.setContent(this.contents);
-            if (sel !== undefined) {
-                restoreSelection(sel);
-            }
+            // This typesets the contents, too.
+            setTinymceContent(this.contents);
         } else {
             contentsDiv.innerHTML = this.contents;
+            mathJaxTypeset(contentsDiv);
         }
-        mathJaxTypeset(contentsDiv);
 
         // Indicate the update was successful. TODO: but, contents are still
         // pending if it contains math...
@@ -582,6 +593,10 @@ class DocBlockWidget extends WidgetType {
         }
     }
 }
+
+// The attribute of each `mjx-container` holding the source of the math it
+// renders.
+const MATH_SOURCE_ATTRIBUTE = "data-codechat-math";
 
 // Typeset the provided node; taken from the
 // [MathJax docs](https://docs.mathjax.org/en/latest/web/typeset.html#handling-asynchronous-typesetting).
@@ -634,9 +649,18 @@ export const mathJaxTypeset = async (
                 output: {
                     postFilters: [
                         /*eslint-disable-next-line @typescript-eslint/no-explicit-any */
-                        (obj: { data: any }) => {
+                        (obj: { math: any; data: any }) => {
                             obj.data.classList.add("mceNonEditable");
                             obj.data.contentEditable = false;
+                            // Record the math's source exactly as
+                            // `mathJaxUnTypeset` restores it, for
+                            // `keepMathUntypesetInUndo`.
+                            obj.data.setAttribute(
+                                MATH_SOURCE_ATTRIBUTE,
+                                obj.math.start.delim +
+                                    obj.math.math +
+                                    obj.math.end.delim,
+                            );
                         },
                     ],
                 },
@@ -699,6 +723,75 @@ export const mathJaxUnTypeset = (node: HTMLElement) => {
         });
 };
 
+// <a id="cc-wA3vFt7ahr"></a>Keep math untypeset in TinyMCE's undo levels.
+// TinyMCE records each level from its DOM, where math is typeset, which causes
+// two problems:
+//
+// 1. Typesetting changes the DOM, so the next level TinyMCE records -- on a
+//    blur, a navigation key, or a `save()` -- differs from the last, marking
+//    TinyMCE dirty. Its `Dirty` event would send this unedited content back to
+//    the IDE as an edit.
+// 2. Undoing to a level which holds typeset math restores MathJax's output as
+//    plain HTML. MathJax tracks only the elements it rendered, so
+//    `mathJaxUnTypeset` can't untypeset these, and the next save sends them to
+//    the IDE in place of the math's source.
+//
+// So, replace the typeset math in each level with its source before TinyMCE
+// compares the level to the last one, then typeset the math which an undo or
+// redo restores.
+//
+// A trade-off: TinyMCE records each level's bookmark from the typeset DOM, so
+// an undo or redo misplaces the cursor when math precedes it in the same
+// element.
+export const keepMathUntypesetInUndo = (
+    // The editor whose undo levels to change.
+    editor: Editor,
+) => {
+    editor.on("BeforeAddUndo", ({ level }) => {
+        if (level.type === "fragmented") {
+            level.fragments = level.fragments.map(untypesetHtml);
+        } else {
+            level.content = untypesetHtml(level.content);
+        }
+    });
+    // Replacing all of TinyMCE's contents, as restoring a level does, removes
+    // its typeset math, which MathJax must then forget; see the
+    // [MathJax docs](https://docs.mathjax.org/en/latest/web/typeset.html#updating-previously-typeset-content).
+    // Replacing only the selection, as a paste does, leaves the rest of the
+    // math in place, so skip that. TinyMCE restores a fragmented level, which
+    // it uses only when its contents hold an `iframe`, without this event, so
+    // MathJax keeps the math such an undo removes; this wastes memory but is
+    // otherwise harmless.
+    editor.on("BeforeSetContent", ({ selection }) => {
+        if (!selection) {
+            window.MathJax?.typesetClear?.([editor.getBody()]);
+        }
+    });
+    editor.on("Undo Redo", () => mathJaxTypeset(editor.getBody()));
+};
+
+// Replace each `mjx-container` in HTML from TinyMCE with the source of its
+// math.
+const untypesetHtml = (
+    // The HTML of TinyMCE's contents, or of one of their nodes.
+    html: string,
+    // `html` with its math untypeset.
+): string => {
+    if (!html.includes("<mjx-container")) {
+        return html;
+    }
+    // Parsing a template's contents loads no images and runs no custom
+    // elements' code.
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    for (const container of template.content.querySelectorAll(
+        `mjx-container[${MATH_SOURCE_ATTRIBUTE}]`,
+    )) {
+        container.replaceWith(container.getAttribute(MATH_SOURCE_ATTRIBUTE)!);
+    }
+    return template.innerHTML;
+};
+
 // Given a doc block div element, return the contents div and if TinyMCE is
 // attached to that div.
 const getContents = (element: Element): [HTMLDivElement, boolean] => {
@@ -714,8 +807,8 @@ const getContents = (element: Element): [HTMLDivElement, boolean] => {
 // block, and nothing in a read-only Client, since neither CodeMirror nor
 // TinyMCE manages the indent. This is registered (see `DocBlockPlugin`'s
 // `focusin` handler below) as a `beforeinput` listener on a doc block's indent
-// div. It's defined here, as a single stable function reference, rather than
-// as an inline arrow function created inside the `focusin` handler:
+// div. It's defined here, as a single stable function reference, rather than as
+// an inline arrow function created inside the `focusin` handler:
 // `addEventListener` only skips re-adding a listener that's reference-equal to
 // one already registered on the same target, and `focusin` can fire repeatedly
 // on the same (unchanged, and therefore DOM-preserving -- see
@@ -772,10 +865,11 @@ const elementIsInDocBlock = (target: EventTarget | null): boolean | Element => {
 //    the resulting dirty flag should be ignored.
 // 2. When the existing TinyMCE instance is focused, existing math should be
 //    untypeset, then the dirty ignored.
-// 3. When MathJax typesets math on a TinyMCE focus out event, the dirty flag
-//    gets set. This should be ignored. However, typesetting is an async
-//    operation, so we assume it's OK to await the typeset completion. This will
-//    lead to nasty bugs at some point.
+// 3. Typesetting math changes TinyMCE's content, which would set the dirty flag
+//    the next time TinyMCE records an undo level, such as on a blur. To prevent
+//    this, TinyMCE's undo levels hold math untypeset; see
+//    `keepMathUntypesetInUndo`. Typesetting is asynchronous, so `onDirty` waits
+//    for any typeset in progress to finish before copying the contents.
 // 4. When an HTML doc block is assigned to the TinyMCE instance for editing,
 //    the dirty flag is set. This must be ignored.
 //
@@ -792,61 +886,96 @@ const onDirty = (
     }
     setIsDirty();
     onDirtyScheduled = true;
+    // Hold the auto update until this edit reaches CodeMirror; see
+    // `isDocBlockPending`.
+    pendingDocBlockSaves++;
 
     // Only run this after typesetting is done, if MathJax is loaded; otherwise,
     // run this immediately.
     const whenReady =
         window.MathJax?.whenReady ?? (async (f: () => void) => f());
     whenReady(async () => {
-        onDirtyScheduled = false;
-        // Find the doc block parent div.
-        const target = eventTarget.closest(".CodeChat-doc")!;
-
-        // We can only get the position (the `from` value) for the doc block.
-        // Use this to find the `to` value for the doc block.
-        let from;
         try {
-            from = currentView.posAtDOM(target);
-        } catch (_e) {
-            console.error("Unable to get position from DOM.", target);
-            return;
+            await copyDocBlockToCodeMirror(eventTarget);
+        } finally {
+            pendingDocBlockSaves--;
+            startAutoUpdateTimer();
         }
-        // Send an update to the state field associated with this DOM element.
-        const indentDiv = target.childNodes[0];
-        assert(indentDiv instanceof HTMLDivElement);
-        const indent = indentDiv.innerHTML;
-        const delimiter = indentDiv.getAttribute("data-delimiter")!;
-        const [contentsDiv, isTinymce] = getContents(target);
-        // I'd like to extract this string, then untypeset only that string, not
-        // the actual div. But I don't know how.
-        mathJaxUnTypeset(contentsDiv);
-        // Use the raw format; see the implementation notes.
-        const contents = isTinymce
-            ? tinymceInstance()!.save({ format: "raw" })
-            : contentsDiv.innerHTML;
-        // The `save()` flushes any duplicate `Dirty` events. After this,
-        // following `Dirty` events are genuine.
-        ignoreTinyMceDirty = false;
-        await mathJaxTypeset(contentsDiv);
-        // When editing large doc blocks, they may be deleted then re-created by
-        // CodeMirror, which causes unexpected scrolling. To avoid this, save
-        // then restore the scroll after updating CodeMirror.
-        const currentScrollTop = currentView.scrollDOM.scrollTop;
-        currentView.dispatch({
-            effects: [
-                updateDocBlock.of({
-                    from,
-                    indent,
-                    delimiter,
-                    contents,
-                }),
-            ],
-        });
-        requestAnimationFrame(
-            () => (currentView.scrollDOM.scrollTop = currentScrollTop),
-        );
     });
 };
+
+// Copy the contents of the doc block holding `eventTarget` into CodeMirror; see
+// `onDirty`.
+const copyDocBlockToCodeMirror = async (
+    // The div that's dirty. It must be a child of the doc block div.
+    eventTarget: HTMLElement,
+) => {
+    onDirtyScheduled = false;
+    // Find the doc block parent div.
+    const target = eventTarget.closest(".CodeChat-doc");
+
+    if (currentView === undefined) {
+        reportError("Autosave failed: no current view.");
+        return;
+    }
+    const view = currentView;
+    if (target === null || !target.isConnected) {
+        reportError("Autosave failed: can't find doc block.");
+        return;
+    }
+    // Send an update to the state field associated with this DOM element.
+    const indentDiv = target.childNodes[0];
+    assert(indentDiv instanceof HTMLDivElement);
+    const indent = indentDiv.innerHTML;
+    const delimiter = indentDiv.getAttribute("data-delimiter")!;
+    const [contentsDiv, isTinymce] = getContents(target);
+    // I'd like to extract this string, then untypeset only that string, not the
+    // actual div. But I don't know how.
+    mathJaxUnTypeset(contentsDiv);
+    // Use the raw format; see the implementation notes.
+    const contents = isTinymce
+        ? tinymceInstance()!.save({ format: "raw" })
+        : contentsDiv.innerHTML;
+    // The `save()` flushes any duplicate `Dirty` events. After this, following
+    // `Dirty` events are genuine.
+    ignoreTinyMceDirty = false;
+    await mathJaxTypeset(contentsDiv);
+    if (view !== currentView) {
+        reportError("Autosave failed: view changed.");
+        return;
+    }
+    // We can only get the position (the `from` value) for the doc block.
+    let from;
+    try {
+        from = currentView.posAtDOM(target);
+    } catch (_e) {
+        console.error("Unable to get position from DOM.", target);
+        return;
+    }
+    // When editing large doc blocks, they may be deleted then re-created by
+    // CodeMirror, which causes unexpected scrolling. To avoid this, save then
+    // restore the scroll after updating CodeMirror.
+    const currentScrollTop = currentView.scrollDOM.scrollTop;
+    currentView.dispatch({
+        effects: [
+            updateDocBlock.of({
+                from,
+                indent,
+                delimiter,
+                contents,
+            }),
+        ],
+    });
+    updateScrollTop(currentView, currentScrollTop);
+};
+
+// Update the `scrollTop` after one animation frame.
+const updateScrollTop = (view: EditorView, newScrollTop: number) =>
+    requestAnimationFrame(() => {
+        if (view === currentView) {
+            currentView.scrollDOM.scrollTop = newScrollTop;
+        }
+    });
 
 // Links in doc blocks
 // -------------------
@@ -855,8 +984,8 @@ const onDirty = (
 // cursor there, while a Ctrl+click (Cmd+click on macOS, where Ctrl+click opens
 // the context menu) follows it. The handlers below give links in every other
 // doc block the same behavior; otherwise, the browser follows a link on a plain
-// click and opens it in a new tab on a Ctrl+click. See `Link navigation` in
-// [implementation.md](../../docs/implementation.md).
+// click and opens it in a new tab on a Ctrl+click. See
+// <xref ref="cc-5HePIJjsN2"></xref>.
 //
 // `codeMirrorLoad` adds these handlers to the element enclosing CodeMirror,
 // since `DocBlockWidget.ignoreEvent` hides mouse events in a doc block from the
@@ -877,13 +1006,13 @@ const linkOutsideTinymce = (
 };
 
 // In the doc block holding TinyMCE, the Client follows a clicked link when
-// `tinymce.util.VK.metaKeyPressed` accepts the click (see `Following links` in
-// [tinymce-config.mts](tinymce-config.mts)), so `isFollowClick` repeats that
-// test: TinyMCE loads only once a doc block gains the focus, too late for a
-// click which arrives first. On macOS and iOS, which TinyMCE recognizes from
-// the user agent much as below, the test requires Cmd; elsewhere, it requires
-// Ctrl without Alt, since AltGr, which types characters on many Windows
-// keyboard layouts, reports both.
+// `tinymce.util.VK.metaKeyPressed` accepts the click (see
+// <xref ref="cc-raY86Lp7Yn"></xref>), so `isFollowClick` repeats that test:
+// TinyMCE loads only once a doc block gains the focus, too late for a click
+// which arrives first. On macOS and iOS, which TinyMCE recognizes from the user
+// agent much as below, the test requires Cmd; elsewhere, it requires Ctrl
+// without Alt, since AltGr, which types characters on many Windows keyboard
+// layouts, reports both.
 const isMacOsOrIos = /iphone|ipad|mac os x/.test(
     navigator.userAgent.toLowerCase(),
 );
@@ -1053,8 +1182,17 @@ export const docBlockNavKeymap = keymap.of([
         key: "ArrowDown",
         run: (view) => {
             const { main } = view.state.selection;
-            const searchPos = view.state.doc.lineAt(main.head).to + 1;
-            const range = docBlockStartingAt(view, searchPos);
+            const currentLineTo = view.state.doc.lineAt(main.head).to;
+            // Does moving down stay on the same logical line due to wrapping?
+            // If so, defer to CodeMirrors's usual cursor movement handling.
+            if (
+                view.state.doc.lineAt(view.moveVertically(main, true).head)
+                    .to === currentLineTo
+            ) {
+                return false;
+            }
+            // See if the next line is a doc block.
+            const range = docBlockStartingAt(view, currentLineTo + 1);
             return range !== null
                 ? selectDocBlockEdge(view, range.from)
                 : false;
@@ -1069,8 +1207,14 @@ export const docBlockNavKeymap = keymap.of([
         key: "ArrowUp",
         run: (view) => {
             const { main } = view.state.selection;
-            const searchPos = view.state.doc.lineAt(main.head).from;
-            const range = docBlockEndingAt(view, searchPos);
+            const currentLineFrom = view.state.doc.lineAt(main.head).from;
+            if (
+                view.state.doc.lineAt(view.moveVertically(main, false).head)
+                    .from === currentLineFrom
+            ) {
+                return false;
+            }
+            const range = docBlockEndingAt(view, currentLineFrom);
             return range !== null ? selectDocBlockEdge(view, range.to) : false;
         },
     },
@@ -1298,8 +1442,8 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                     return false;
                 }
                 // Set up for editing the indent of doc blocks.
-                const target = targetOrFalse;
-                const indentDiv = target.childNodes[0];
+                const docBlockDiv = targetOrFalse;
+                const indentDiv = docBlockDiv.childNodes[0];
                 assert(indentDiv instanceof HTMLDivElement);
                 // Use the
                 // [beforeinput](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/beforeinput_event)
@@ -1326,7 +1470,7 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                 ) {
                     return false;
                 }
-                const [contentsDiv, isTinymce] = getContents(target);
+                const [contentsDiv, isTinymce] = getContents(docBlockDiv);
 
                 // Send updated cursor/scroll info.
                 startAutoUpdateTimer();
@@ -1340,243 +1484,258 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                     eventTarget.closest("iframe, summary") !== null
                 ) {
                     // Nothing to do.
-                } else {
-                    // Focus which reaches an element inside the contents from
-                    // the keyboard, such as a link reached with the Tab key,
-                    // leaves the selection where it was, perhaps in another doc
-                    // block; place the cursor at that element's start instead.
-                    const selection = window.getSelection();
-                    if (
-                        eventTarget !== contentsDiv &&
-                        !contentsDiv.contains(selection?.anchorNode ?? null)
-                    ) {
-                        selection?.collapse(eventTarget, 0);
+                    return false;
+                }
+
+                // Focus which reaches an element inside the contents from the
+                // keyboard, such as a link reached with the Tab key, leaves the
+                // selection where it was, perhaps in another doc block; place
+                // the cursor at that element's start instead.
+                const selection = window.getSelection();
+                if (
+                    eventTarget !== contentsDiv &&
+                    !contentsDiv.contains(selection?.anchorNode ?? null)
+                ) {
+                    selection?.collapse(eventTarget, 0);
+                }
+                const moveTinymce = async () => {
+                    // In case this node was modified during the timeout.
+                    if (!contentsDiv.isConnected) {
+                        return;
                     }
-                    // Wait until the focus event completes; this causes the
-                    // cursor position (the selection) to be set in the
-                    // contenteditable div. Then, save that location.
-                    setTimeout(async () => {
-                        // In case this node was modified during the timeout.
+                    // Create the TinyMCE instance if necessary. Note the use of
+                    // `==` here to check for `null` (TinyMCE is loaded, but no
+                    // instance exists) and `undefined` (TinyMCE isn't loaded).
+                    if (tinymceInstance() == null) {
+                        await init({
+                            selector: "#TinyMCE-inst",
+                            setup: (editor: Editor) => {
+                                // See the
+                                // [docs](https://www.tiny.cloud/docs/tinymce/latest/events/#editor-core-events).
+                                // After much experimentation, using both an
+                                // `input` event (which suppresses the redundant
+                                // `Dirty` event which follows it) combined with
+                                // a `Dirty` event (which catches GUI
+                                // interactions, undo, etc. which doesn't
+                                // produce an `input` event). Just using `Dirty`
+                                // produces one failing case: insert a character
+                                // (dirty event), delete the character (no dirty
+                                // event), left arrow (delayed dirty event from
+                                // backspace).
+                                //
+                                // Here's a demonstration of the bug and its
+                                // fix:
+                                //
+                                // ```html
+                                // <!DOCTYPE html>
+                                // <html lang="en">
+                                // <head>
+                                //     <meta charset="UTF-8">
+                                //     <title>TinyMCE Dirty Event Test</title>
+                                // </head>
+                                // <body>
+                                //     <h1>TinyMCE Dirty Event Test</h1>
+                                //     <textarea id="editor">
+                                //         <p>Edit this content to trigger the dirty event.</p>
+                                //     </textarea>
+                                //     <script
+                                //         src="https://cdn.tiny.cloud/1/rrqw1m3511pf4ag8c5zao97ad7ymvnhqu6z0995b1v63rqb5/tinymce/8/tinymce.min.js"
+                                //         referrerpolicy="origin" crossorigin="anonymous">
+                                //     </script>
+                                //     <script>
+                                //         // Version 1: `dirty` event only; buggy.
+                                //         // Version 2: `input` and `dirty`; works.
+                                //         const version = 2;
+                                //         let ignoreDirty = false;
+                                //         const saveEditor = (eventDescription) => {
+                                //             console.log(`${eventDescription} fired. save() output: ${tinymce.activeEditor.save()}`);
+                                //             ignoreDirty = false;
+                                //         };
+                                //         tinymce.init({
+                                //             selector: '#editor',
+                                //             setup(editor) {
+                                //                 editor.on('dirty', () => {
+                                //                     if (!ignoreDirty || version === 1) {
+                                //                         saveEditor('dirty');
+                                //                     }
+                                //                 });
+                                //                 editor.on('input', () => {
+                                //                     if (version === 2) {
+                                //                         ignoreDirty = true;
+                                //                         saveEditor('input');
+                                //                     }
+                                //                 });
+                                //             }
+                                //         });
+                                //     </script>
+                                // </body>
+                                // ```
+                                editor.on(
+                                    "Dirty",
+                                    (
+                                        event: EditorEvent<
+                                            Events.EditorEventMap["dirty"]
+                                        >,
+                                    ) => {
+                                        // Sometimes, `tinymce.activeEditor` is
+                                        // null (perhaps when it's not focused).
+                                        // Use the `event` data instead. Get the
+                                        // div TinyMCE stores edits in.
+                                        const target = event.target.bodyElement;
+                                        if (target === null) {
+                                            return;
+                                        }
+                                        if (!ignoreTinyMceDirty) {
+                                            onDirty(target);
+                                        }
+                                    },
+                                );
+
+                                editor.on("input", (event: InputEvent) => {
+                                    const target = event.target;
+                                    // Sometimes, I see non-elements here.
+                                    if (target instanceof HTMLElement) {
+                                        ignoreTinyMceDirty = true;
+                                        onDirty(target);
+                                    }
+                                });
+
+                                // Send updates on cursor movement.
+                                editor.on(
+                                    "SelectionChange",
+                                    (
+                                        _event: EditorEvent<
+                                            Events.EditorEventMap["SelectionChange"]
+                                        >,
+                                    ) => {
+                                        startAutoUpdateTimer();
+                                    },
+                                );
+                            },
+                        });
+                        // While loading TinyMCE, stuff happens; verify that the
+                        // `contentsDiv` wasn't replaced/removed/etc.
                         if (!contentsDiv.isConnected) {
                             return;
                         }
-                        // Note whether this doc block still genuinely has focus
-                        // before any of the DOM surgery below runs (which
-                        // removes `contentsDiv` from the document, making
-                        // `document.activeElement` an unreliable way to answer
-                        // this question afterwards). If the user has since
-                        // clicked or navigated elsewhere while this promotion
-                        // was in flight, don't steal focus back to this (now
-                        // stale) doc block once the promotion finishes -- see
-                        // the check below.
-                        const stillFocused = target.contains(
-                            document.activeElement,
+                    }
+
+                    // Before untypesetting, make sure all other typesets
+                    // finish.
+                    await new Promise<void>(
+                        (resolve) =>
+                            window.MathJax?.whenReady?.(() => resolve()) ??
+                            resolve(),
+                    );
+                    // As above, look for unexpected changes to this div.
+                    if (!contentsDiv.isConnected) {
+                        return;
+                    }
+                    const tinymceDiv = document.getElementById(TINYMCE_INST)!;
+                    // Note whether this doc block still genuinely has focus
+                    // before any of the DOM surgery below runs (which removes
+                    // `contentsDiv` from the document, making
+                    // `document.activeElement` an unreliable way to answer this
+                    // question afterwards). If the user has since clicked or
+                    // navigated elsewhere while this promotion was in flight,
+                    // don't steal focus back to this (now stale) doc block once
+                    // the promotion finishes -- see the check below.
+                    const stillFocused = docBlockDiv.contains(
+                        document.activeElement,
+                    );
+                    // Untypeset math in the old doc block and the current doc
+                    // block before moving its contents around. TODO:
+                    // `tinymceDiv === null` in production at least once.
+                    mathJaxUnTypeset(tinymceDiv);
+                    mathJaxUnTypeset(contentsDiv);
+                    // The code which moves TinyMCE into this div disturbs all
+                    // the nodes, which causes it to loose a selection tied to a
+                    // specific node.
+                    const sel = saveSelection();
+                    let oldContentsDiv;
+                    // With the selection saved, it's safe to replace the
+                    // contenteditable div with the TinyMCE instance (which
+                    // would otherwise wipe the selection).
+                    //
+                    // Copy the current TinyMCE instance contents into a
+                    // contenteditable div, unless the TinyMCE instance wasn't
+                    // in use (currently hidden, since no previous doc block was
+                    // being edited).
+                    if (!tinymceDiv.classList.contains(CODECHAT_DOC_HIDDEN)) {
+                        oldContentsDiv = document.createElement("div");
+                        oldContentsDiv.className = "CodeChat-doc-contents";
+                        // If the contents aren't editable, then the div won't
+                        // receive a `focusin` message (it instead goes to a
+                        // CodeMirror layer).
+                        oldContentsDiv.tabIndex = -1;
+                        oldContentsDiv.innerHTML = tinymceInstance()!.save();
+                        tinymceDiv.parentNode!.insertBefore(
+                            oldContentsDiv,
+                            null,
                         );
-                        // Create the TinyMCE instance if necessary. Note the
-                        // use of `==` here to check for `null` (TinyMCE is
-                        // loaded, but no instance exists) and `undefined`
-                        // (TinyMCE isn't loaded).
-                        if (tinymceInstance() == null) {
-                            await init({
-                                selector: "#TinyMCE-inst",
-                                setup: (editor: Editor) => {
-                                    // See the
-                                    // [docs](https://www.tiny.cloud/docs/tinymce/latest/events/#editor-core-events).
-                                    // After much experimentation, using both an
-                                    // `input` event (which suppresses the
-                                    // redundant `Dirty` event which follows it)
-                                    // combined with a `Dirty` event (which
-                                    // catches GUI interactions, undo, etc.
-                                    // which doesn't produce an `input` event).
-                                    // Just using `Dirty` produces one failing
-                                    // case: insert a character (dirty event),
-                                    // delete the character (no dirty event),
-                                    // left arrow (delayed dirty event from
-                                    // backspace).
-                                    //
-                                    // Here's a demonstration of the bug and its
-                                    // fix:
-                                    //
-                                    // ```html
-                                    // <!DOCTYPE html>
-                                    // <html lang="en">
-                                    // <head>
-                                    //     <meta charset="UTF-8">
-                                    //     <title>TinyMCE Dirty Event Test</title>
-                                    // </head>
-                                    // <body>
-                                    //     <h1>TinyMCE Dirty Event Test</h1>
-                                    //     <textarea id="editor">
-                                    //         <p>Edit this content to trigger the dirty event.</p>
-                                    //     </textarea>
-                                    //     <script
-                                    //         src="https://cdn.tiny.cloud/1/rrqw1m3511pf4ag8c5zao97ad7ymvnhqu6z0995b1v63rqb5/tinymce/8/tinymce.min.js"
-                                    //         referrerpolicy="origin" crossorigin="anonymous">
-                                    //     </script>
-                                    //     <script>
-                                    //         // Version 1: `dirty` event only; buggy.
-                                    //         // Version 2: `input` and `dirty`; works.
-                                    //         const version = 2;
-                                    //         let ignoreDirty = false;
-                                    //         const saveEditor = (eventDescription) => {
-                                    //             console.log(`${eventDescription} fired. save() output: ${tinymce.activeEditor.save()}`);
-                                    //             ignoreDirty = false;
-                                    //         };
-                                    //         tinymce.init({
-                                    //             selector: '#editor',
-                                    //             setup(editor) {
-                                    //                 editor.on('dirty', () => {
-                                    //                     if (!ignoreDirty || version === 1) {
-                                    //                         saveEditor('dirty');
-                                    //                     }
-                                    //                 });
-                                    //                 editor.on('input', () => {
-                                    //                     if (version === 2) {
-                                    //                         ignoreDirty = true;
-                                    //                         saveEditor('input');
-                                    //                     }
-                                    //                 });
-                                    //             }
-                                    //         });
-                                    //     </script>
-                                    // </body>
-                                    // ```
-                                    editor.on(
-                                        "Dirty",
-                                        (
-                                            event: EditorEvent<
-                                                Events.EditorEventMap["dirty"]
-                                            >,
-                                        ) => {
-                                            // Sometimes, `tinymce.activeEditor` is
-                                            // null (perhaps when it's not focused).
-                                            // Use the `event` data instead. Get the
-                                            // div TinyMCE stores edits in.
-                                            const target =
-                                                event.target.bodyElement;
-                                            if (target === null) {
-                                                return;
-                                            }
-                                            if (!ignoreTinyMceDirty) {
-                                                onDirty(target);
-                                            }
-                                        },
-                                    );
+                    }
+                    // Move TinyMCE to the new location, then remove the old div
+                    // it will replace.
+                    docBlockDiv.insertBefore(tinymceDiv, null);
 
-                                    editor.on("input", (event: InputEvent) => {
-                                        const target = event.target;
-                                        // Sometimes, I see non-elements here.
-                                        if (target instanceof HTMLElement) {
-                                            ignoreTinyMceDirty = true;
-                                            onDirty(target);
-                                        }
-                                    });
+                    // Calling `setContent()` instead produces spurious `Dirty`
+                    // events, observed after receiving a re-translation. In
+                    // addition, `resetContent()` clears the undo history, which
+                    // is appropriate given that edits to the previous doc block
+                    // no longer apply here. TODO: Eventually, we need a way to
+                    // chain TinyMCE's undo history with CodeMirror's undo
+                    // history.
+                    tinymceInstance()!.resetContent(contentsDiv.innerHTML);
+                    contentsDiv.remove();
+                    tinymceInstance()!.dom.removeClass(
+                        tinymceDiv,
+                        CODECHAT_DOC_HIDDEN,
+                    );
+                    if (oldContentsDiv !== undefined) {
+                        // The previous content edited by TinyMCE is now a div.
+                        // Retypeset this after the transition.
+                        await mathJaxTypeset(oldContentsDiv);
+                    }
+                    // The new div is now a TinyMCE editor. Retypeset this.
+                    await mathJaxTypeset(tinymceDiv);
 
-                                    // Send updates on cursor movement.
-                                    editor.on(
-                                        "SelectionChange",
-                                        (
-                                            _event: EditorEvent<
-                                                Events.EditorEventMap["SelectionChange"]
-                                            >,
-                                        ) => {
-                                            startAutoUpdateTimer();
-                                        },
-                                    );
-                                },
-                            });
-                        }
+                    // This process causes TinyMCE to lose focus. Restore
+                    // that -- but only if focus was still genuinely in this doc
+                    // block just before the DOM surgery above began (see
+                    // `stillFocused`). Unconditionally focusing here would
+                    // otherwise steal focus back to this (now stale) doc block
+                    // even after the user clicked or navigated elsewhere while
+                    // this promotion was in flight. Restoring the selection is
+                    // skipped too, since it's meaningless once focus has moved
+                    // on.
+                    //
+                    // TODO: check that this block is still focused after the await.
+                    if (!stillFocused) {
+                        return;
+                    }
+                    // However, this causes TinyMCE to lose the selection, which
+                    // the next bit of code then restores. When the doc block is
+                    // longer than a screen, omitting the `preventScroll`
+                    // parameter causes this to scroll to the top of the doc
+                    // block, which is incorrect.
+                    tinymceDiv.focus({ preventScroll: true });
 
-                        // Before untypesetting, make sure all other typesets
-                        // finish.
-                        await new Promise<void>(
-                            (resolve) =>
-                                window.MathJax?.whenReady?.(() => resolve()) ??
-                                resolve(),
-                        );
-                        // Untypeset math in the old doc block and the current
-                        // doc block before moving its contents around. TODO:
-                        // `tinymceDiv === null` in production at least once.
-                        const tinymceDiv =
-                            document.getElementById(TINYMCE_INST)!;
-                        mathJaxUnTypeset(tinymceDiv);
-                        mathJaxUnTypeset(contentsDiv);
-                        // The code which moves TinyMCE into this div disturbs
-                        // all the nodes, which causes it to loose a selection
-                        // tied to a specific node.
-                        const sel = saveSelection();
-                        // With the selection saved, it's safe to replace the
-                        // contenteditable div with the TinyMCE instance (which
-                        // would otherwise wipe the selection).
-                        //
-                        // Copy the current TinyMCE instance contents into a
-                        // contenteditable div, unless the TinyMCE instance
-                        // wasn't in use (currently hidden, since no previous
-                        // doc block was being edited).
-                        if (
-                            !tinymceDiv.classList.contains(CODECHAT_DOC_HIDDEN)
-                        ) {
-                            const oldContentsDiv =
-                                document.createElement("div");
-                            oldContentsDiv.className = "CodeChat-doc-contents";
-                            // If the contents aren't editable, then the div
-                            // won't receive a `focusin` message (it instead
-                            // goes to a CodeMirror layer).
-                            oldContentsDiv.tabIndex = -1;
-                            oldContentsDiv.innerHTML =
-                                tinymceInstance()!.save();
-                            tinymceDiv.parentNode!.insertBefore(
-                                oldContentsDiv,
-                                null,
-                            );
-                            // The previous content edited by TinyMCE is now a
-                            // div. Retypeset this after the transition.
-                            await mathJaxTypeset(oldContentsDiv);
-                        }
-                        // Move TinyMCE to the new location, then remove the old
-                        // div it will replace.
-                        target.insertBefore(tinymceDiv, null);
+                    // Copy the selection over to TinyMCE by indexing the
+                    // selection path to find the selected node.
+                    restoreSelection(sel);
+                };
+                // Wait until the focus event completes; this causes the cursor
+                // position (the selection) to be set in the contenteditable
+                // div. Then, move TinyMCE, which saves that location. See
+                // `isDocBlockPending`.
+                pendingTinymceMoves++;
+                setTimeout(() => {
+                    moveTinymce().finally(() => {
+                        pendingTinymceMoves--;
+                        startAutoUpdateTimer();
+                    });
+                }, 0);
 
-                        // Calling `setContent()` instead produces spurious
-                        // `Dirty` events, observed after receiving a
-                        // re-translation. In addition, `resetContent()` clears
-                        // the undo history, which is appropriate given that
-                        // edits to the previous doc block no longer apply here.
-                        // TODO: Eventually, we need a way to chain TinyMCE's
-                        // undo history with CodeMirror's undo history.
-                        tinymceInstance()!.resetContent(contentsDiv.innerHTML);
-                        contentsDiv.remove();
-                        tinymceInstance()!.dom.removeClass(
-                            tinymceDiv,
-                            CODECHAT_DOC_HIDDEN,
-                        );
-                        // The new div is now a TinyMCE editor. Retypeset this.
-                        await mathJaxTypeset(tinymceDiv);
-
-                        // This process causes TinyMCE to lose focus. Restore
-                        // that -- but only if focus was still genuinely in this
-                        // doc block just before the DOM surgery above began
-                        // (see `stillFocused`). Unconditionally focusing here
-                        // would otherwise steal focus back to this (now stale)
-                        // doc block even after the user clicked or navigated
-                        // elsewhere while this promotion was in flight.
-                        // Restoring the selection is skipped too, since it's
-                        // meaningless once focus has moved on.
-                        if (!stillFocused) {
-                            return;
-                        }
-                        // However, this causes TinyMCE to lose the selection,
-                        // which the next bit of code then restores. When the
-                        // doc block is longer than a screen, omitting the
-                        // `preventScroll` parameter causes this to scroll to
-                        // the top of the doc block, which is incorrect.
-                        tinymceDiv.focus({ preventScroll: true });
-
-                        // Copy the selection over to TinyMCE by indexing the
-                        // selection path to find the selected node.
-                        restoreSelection(sel);
-                    }, 0);
-                }
                 return false;
             },
 
@@ -1630,7 +1789,7 @@ const autosaveExtension = EditorView.updateListener.of(
                 (tr) => tr.annotation(noAutosaveAnnotation) === true,
             )
         ) {
-            return true;
+            return;
         }
 
         // The
@@ -1691,23 +1850,6 @@ export const codeMirrorLoad = async (
             selection: EditorSelection.single(0).toJSON(),
             doc_blocks: codechatForWeb.source.Plain.doc_blocks,
         };
-        // Save the current scroll position, to prevent the view from scrolling
-        // back to the top after an update/reload.
-        let scrollSnapshot;
-        if (currentView !== undefined) {
-            scrollSnapshot = currentView.scrollSnapshot();
-            // For reloads, we need to remove previous instances; otherwise, Bad
-            // Things happen.
-            tinymce?.remove();
-            // Per the
-            // [docs](https://codemirror.net/docs/ref/#view.EditorView.destroy),
-            // this must be called to clean up the view (DOM-external state such
-            // as global event listeners) before discarding it; simply replacing
-            // `codechatBody`'s contents below doesn't do this and would
-            // otherwise leak the old view on every reload.
-            currentView.destroy();
-        }
-
         codechatBody.innerHTML = `<div class="CodeChat-CodeMirror"></div><div id="${TINYMCE_INST}" class="CodeChat-doc-contents ${CODECHAT_DOC_HIDDEN}" spellcheck="true"></div>`;
         let parser;
         // Dynamically load the parser.
@@ -1868,12 +2010,32 @@ export const codeMirrorLoad = async (
         assert(codechatDiv instanceof HTMLDivElement);
         codechatDiv.addEventListener("mousedown", onDocBlockLinkMousedown);
         codechatDiv.addEventListener("click", onDocBlockLinkClick);
+        // Save the current scroll position, to prevent the view from scrolling
+        // back to the top after an update/reload.
+        let scrollSnapshot;
+        if (currentView !== undefined) {
+            clearAutoUpdateTimer();
+            scrollSnapshot = currentView.scrollSnapshot();
+            // For reloads, we need to remove previous instances; otherwise, Bad
+            // Things happen.
+            tinymce?.remove();
+            // Per the
+            // [docs](https://codemirror.net/docs/ref/#view.EditorView.destroy),
+            // this must be called to clean up the view (DOM-external state such
+            // as global event listeners) before discarding it; simply replacing
+            // `codechatBody`'s contents below doesn't do this and would
+            // otherwise leak the old view on every reload.
+            currentView.destroy();
+            currentView = undefined;
+        }
+
         currentView = new EditorView({
             parent: codechatDiv,
             state,
             scrollTo: scrollSnapshot,
         });
     } else {
+        assert(currentView !== undefined);
         // When editing large doc blocks, they may be deleted then re-created by
         // CodeMirror, which causes unexpected scrolling. To avoid this, save
         // then restore the scroll after updating CodeMirror.
@@ -1923,19 +2085,20 @@ export const codeMirrorLoad = async (
         });
 
         // Restore the scroll position.
-        requestAnimationFrame(
-            () => (currentView.scrollDOM.scrollTop = currentScrollTop),
-        );
+        updateScrollTop(currentView, currentScrollTop);
     }
     scrollToLine(cursorPosition, scrollLine);
 };
 
-// Scroll to the provided `scrollLine`; place the cursor at `cursor_line`.
+// Scroll to the provided `scrollLine`; place the cursor at `cursorPosition`.
 export const scrollToLine = (
     cursorPosition?: CursorPosition,
     scrollLine?: number,
 ) => {
-    if (cursorPosition === undefined && scrollLine === undefined) {
+    if (
+        (cursorPosition === undefined && scrollLine === undefined) ||
+        currentView === undefined
+    ) {
         return;
     }
 
@@ -1948,8 +2111,13 @@ export const scrollToLine = (
     if (cursorPosition !== undefined) {
         // Translate the line numbers to a position.
         if ("Line" in cursorPosition) {
-            const cursorPos = currentView?.state.doc.line(
-                cursorPosition.Line,
+            const cursorPos = currentView.state.doc.line(
+                // Clamp, in case the cursor update arrives after a document
+                // edit.
+                Math.max(
+                    1,
+                    Math.min(cursorPosition.Line, currentView.state.doc.lines),
+                ),
             ).from;
             dispatchData.selection = {
                 anchor: cursorPos,
@@ -1966,14 +2134,16 @@ export const scrollToLine = (
     }
 
     if (scrollLine !== undefined) {
-        const scrollPos = currentView?.state.doc.line(scrollLine).from;
+        const scrollPos = currentView.state.doc.line(
+            Math.max(1, Math.min(scrollLine, currentView.state.doc.lines)),
+        ).from;
         dispatchData.effects = EditorView.scrollIntoView(scrollPos, {
             y: "start",
         });
     }
 
     // Run it.
-    currentView?.dispatch(dispatchData);
+    currentView.dispatch(dispatchData);
 
     // Restore the previous horizontal scroll position, overriding whatever
     // `scrollIntoView` set. Defer to the next frame so this runs after
@@ -1985,7 +2155,7 @@ export const scrollToLine = (
         // reliably and pins `scrollLeft` to its maximum regardless of the `x`
         // option. We only want to scroll vertically, so capture the horizontal
         // position now and restore it after the dispatch.
-        const prevScrollLeft = currentView?.scrollDOM.scrollLeft;
+        const prevScrollLeft = currentView.scrollDOM.scrollLeft;
         requestAnimationFrame(() => {
             if (currentView) {
                 currentView.scrollDOM.scrollLeft = prevScrollLeft;
@@ -2026,7 +2196,8 @@ export const applyDiffStr = (before: string, diffs: StringDiff[]) => {
 
 // Return the JSON data to save from the current CodeMirror-based document.
 export const codeMirrorSave = (): CodeMirrorDiffable => {
-    // This is the data to write — the source code. First, transform the HTML
+    assert(currentView !== undefined);
+    // This is the data to write -- the source code. First, transform the HTML
     // back into code and doc blocks.
     const codeMirror: CodeMirror =
         currentView.state.toJSON(codeMirrorJsonFields);
@@ -2040,6 +2211,9 @@ export const codeMirrorSave = (): CodeMirrorDiffable => {
 export const setCodeMirrorPositions = (
     updateMessageContents: UpdateMessageContents,
 ) => {
+    if (currentView === undefined) {
+        return;
+    }
     // If a doc block has focus, then the CodeMirror selection reports line 1.
     // Use the starting line number of the doc block instead.
     const docBlock = document.activeElement?.closest(".CodeChat-doc");

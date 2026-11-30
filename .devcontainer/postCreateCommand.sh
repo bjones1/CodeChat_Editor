@@ -18,14 +18,16 @@
 # the CodeChat Editor. If not, see
 # [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
 #
-# # `postCreateCommand.sh` -- runs after the container is created.
+# `postCreateCommand.sh` -- Run after the container is created
+# ============================================================
+set -euo pipefail
 
-# The chrometesting feature installs the Chrome binary as
-# `/usr/local/bin/chrome`, but `thirtyfour`'s webdriver manager (Selenium
-# Manager) only looks for binaries named `google-chrome`, `chromium-browser`,
-# or `chromium` on Linux. Symlink it so the browser can be found.
-if [ -x /usr/local/bin/chrome ] && [ ! -e /usr/local/bin/google-chrome ]; then
-    sudo ln -s /usr/local/bin/chrome /usr/local/bin/google-chrome
+# The chrometesting feature installs Chrome as `/usr/local/bin/chrome`, but
+# thirtyfour's driver manager (used by `WebDriver::managed` in the integration
+# tests) only searches for `google-chrome`, `google-chrome-stable`, `chromium`,
+# or `chromium-browser` on Linux. Symlink it so the browser can be found.
+if [ -x /usr/local/bin/chrome ]; then
+    sudo ln -sf /usr/local/bin/chrome /usr/local/bin/google-chrome
 fi
 
 # <fragment id="cc-ZTqrakWBqI"></fragment>

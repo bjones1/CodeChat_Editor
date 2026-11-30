@@ -52,7 +52,6 @@ import {
     UpdateMessageContents,
 } from "../../../client/src/shared.mjs";
 import {
-    DEBUG_ENABLED,
     MAX_MESSAGE_LENGTH,
     consoleLog,
 } from "../../../client/src/debug_enabled.mjs";
@@ -116,8 +115,6 @@ let ignore_active_editor_change = false;
 // True to ignore the next text selection change, since updates to the cursor or
 // scroll position from the Client trigged this change.
 let ignore_selection_change = false;
-// True to not report the next error.
-let quiet_next_error = false;
 // True if the editor contents have changed (are dirty) from the perspective of
 // the CodeChat Editor (not if the contents are saved to disk).
 let is_dirty = false;
@@ -1864,13 +1861,13 @@ async function endExtensionCaptureSession(
     if (!extensionCaptureSessionStarted) {
         return;
     }
+    extensionCaptureSessionStarted = false;
     if (options.controlOnly) {
         // Consent/recording changes must stop server-side write classification
         // without inserting a synthetic session_end row after the user opted
         // out or paused recording.
         docSessionStart = null;
         await sendCaptureStopControl(filePath, closedBy);
-        extensionCaptureSessionStarted = false;
         return;
     }
     await closeDocSession(filePath, closedBy);
@@ -1878,7 +1875,6 @@ async function endExtensionCaptureSession(
         mode: "vscode_extension",
         closed_by: closedBy,
     });
-    extensionCaptureSessionStarted = false;
 }
 
 async function sendCaptureStopControl(
@@ -2166,8 +2162,6 @@ export const activate = (context: vscode.ExtensionContext) => {
                 try {
                     native = await load_native_module(context);
                 } catch (e) {
-                    // Report this even when `quiet_next_error` is set.
-                    quiet_next_error = false;
                     show_error(
                         `Unable to load the CodeChat Editor Server: ${format_error_chain(e)}`,
                     );
@@ -2374,13 +2368,13 @@ export const activate = (context: vscode.ExtensionContext) => {
                     default:
                         assert(false);
                 }
+                const hosted_in_ide =
+                    codechat_client_location ===
+                    CodeChatEditorClientLocation.html;
 
                 // Create or reveal the webview panel; if this is an external
                 // browser, we'll open it after the client is created.
-                if (
-                    codechat_client_location ===
-                    CodeChatEditorClientLocation.html
-                ) {
+                if (hosted_in_ide) {
                     if (webview_panel !== undefined) {
                         // As below, don't take the focus when revealing.
                         webview_panel.reveal(undefined, true);
@@ -2409,18 +2403,22 @@ export const activate = (context: vscode.ExtensionContext) => {
                             },
                         );
                         webview_panel.onDidDispose(async () => {
-                            // Shut down the render client when the webview
-                            // panel closes.
-                            consoleLog(
-                                "CodeChat Editor extension: shut down webview.",
-                            );
-                            // Closing the webview abruptly closes the Client,
-                            // which produces an error. Don't report it.
-                            quiet_next_error = true;
+                            // Don't run `stop_server` again if it already ran.
+                            if (webview_panel === undefined) {
+                                return;
+                            }
                             webview_panel = undefined;
-                            await stop_client();
+                            await stop_server();
                         });
                     }
+                }
+
+                // If the server's already running, no further action is needed.
+                if (codeChatEditorServer !== undefined) {
+                    consoleLog(
+                        "CodeChat Editor extension: server already running.",
+                    );
+                    return;
                 }
 
                 // Provide a simple status display while the CodeChat Editor
@@ -2450,13 +2448,11 @@ export const activate = (context: vscode.ExtensionContext) => {
                 await refreshCaptureTokenState();
                 runCaptureTask("capture status refresh", refreshCaptureStatus);
 
-                const hosted_in_ide =
-                    codechat_client_location ===
-                    CodeChatEditorClientLocation.html;
+                const id =
+                    await codeChatEditorServer.sendMessageOpened(hosted_in_ide);
                 consoleLog(
-                    `CodeChat Editor extension: sending message Opened(${hosted_in_ide}).`,
+                    `CodeChat Editor extension: sent message Opened(${id}, ${hosted_in_ide}).`,
                 );
-                await codeChatEditorServer.sendMessageOpened(hosted_in_ide);
 
                 // For the external browser, we can immediately send the
                 // `CurrentFile` message. For the WebView, we must first wait to
@@ -2477,6 +2473,7 @@ export const activate = (context: vscode.ExtensionContext) => {
                     const message_raw = await codeChatEditorServer.getMessage();
                     if (message_raw === null) {
                         consoleLog("CodeChat Editor extension: queue closed.");
+                        await stop_server();
                         break;
                     }
 
@@ -2492,6 +2489,7 @@ export const activate = (context: vscode.ExtensionContext) => {
                     assert(id !== undefined);
                     assert(message !== undefined);
                     if (message === "Closed") {
+                        await stop_server();
                         break;
                     }
                     const keys = Object.keys(message);
@@ -2816,10 +2814,7 @@ export const activate = (context: vscode.ExtensionContext) => {
 
 // On deactivation, close everything down.
 export const deactivate = async () => {
-    consoleLog("CodeChat Editor extension: deactivating.");
-
-    await stop_client("extension_deactivate");
-    webview_panel?.dispose();
+    await stop_server("extension_deactivate");
     consoleLog("CodeChat Editor extension: deactivated.");
 };
 
@@ -2912,12 +2907,13 @@ const send_update = (this_is_dirty: boolean) => {
                     // needing to reload the Client with each cycle.
                     current_editor = ate;
                     const current_file = ate.document.fileName;
-                    consoleLog(
-                        `CodeChat Editor extension: sending CurrentFile(${current_file}}).`,
-                    );
                     try {
-                        await codeChatEditorServer!.sendMessageCurrentFile(
-                            current_file,
+                        const id =
+                            await codeChatEditorServer!.sendMessageCurrentFile(
+                                current_file,
+                            );
+                        consoleLog(
+                            `CodeChat Editor extension: sent CurrentFile(${id}, ${current_file}).`,
                         );
                     } catch (e) {
                         show_error(`Error sending CurrentFile message: ${e}.`);
@@ -2948,33 +2944,52 @@ const send_update = (this_is_dirty: boolean) => {
                     : null;
                 is_dirty = false;
 
-                consoleLog(
-                    `CodeChat Editor extension: sending Update(${file_path}, ${cursor_position}, ${scroll_position}, ${format_struct(
-                        option_contents,
-                    )})`,
-                );
-                await codeChatEditorServer!.sendMessageUpdatePlain(
-                    file_path,
-                    option_contents,
-                    cursor_position,
-                    scroll_position,
-                );
+                try {
+                    const id =
+                        await codeChatEditorServer!.sendMessageUpdatePlain(
+                            file_path,
+                            option_contents,
+                            cursor_position,
+                            scroll_position,
+                        );
+                    consoleLog(
+                        `CodeChat Editor extension: sent Update(${id}, ${file_path}, ${cursor_position}, ${scroll_position}, ${format_struct(
+                            option_contents,
+                        )})`,
+                    );
+                } catch (e) {
+                    show_error(`Error sending Update message: ${e}.`);
+                }
             }
         }, autoUpdateTimeoutMs);
     }
 };
 
-// Gracefully shut down the render client if possible. Shut down the client as
+// Gracefully shut down the Client if possible. Shut down the server as
 // well.
-const stop_client = async (closedBy: string = "client_stopped") => {
-    consoleLog("CodeChat Editor extension: stopping client.");
+const stop_server = async (closedBy: string = "client_stopped") => {
+    consoleLog("CodeChat Editor extension: stopping server.");
     const active = vscode.window.activeTextEditor;
     await endExtensionCaptureSession(active?.document.fileName, closedBy);
-    if (codeChatEditorServer !== undefined) {
-        consoleLog("CodeChat Editor extension: stopping server.");
-        await codeChatEditorServer.stopServer();
-        codeChatEditorServer = undefined;
+    let error_message;
+    try {
+        await codeChatEditorServer?.stopServer();
+    } catch (err) {
+        error_message = `The request to close the CodeChat Editor Server failed: ${err}`;
     }
+    codeChatEditorServer = undefined;
+    // Close the Client; if it's still open, the server doesn't gracefully shut
+    // down since the websocket is still open. Do this even without a server,
+    // since starting one may have failed after creating the panel.
+    const panel = webview_panel;
+    webview_panel = undefined;
+    panel?.dispose();
+    if (error_message !== undefined) {
+        show_error(error_message);
+    }
+    // While the panel is open, `show_error` reports to it; report only now, so
+    // the user sees this error instead of losing it with the panel.
+    consoleLog("CodeChat Editor extension: refreshing capture status.");
     captureTransportReady = false;
     await refreshCaptureStatus();
 
@@ -2984,14 +2999,11 @@ const stop_client = async (closedBy: string = "client_stopped") => {
     }
 
     current_editor = undefined;
+    consoleLog("CodeChat Editor extension: stop_server finished.");
 };
 
 // Provide an error message in the panel if possible.
 const show_error = (message: string) => {
-    if (quiet_next_error) {
-        quiet_next_error = false;
-        return;
-    }
     console.error(`CodeChat Editor extension: ${message}`);
     if (webview_panel !== undefined) {
         if (
