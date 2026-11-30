@@ -78,19 +78,42 @@ GitHub userid: pashegay
 
 #### Contributions
 
-TODO (Pavel).
+Specified backlink text and markup: source-only link text with a `ref` fallback,
+backlink placement for inline, block, and gather targets, the elements carrying
+`cc-backlinks`, deterministic ordering, and links from gathered fragment copies
+back to the original `<xref>` anchor.
 
 #### Build and run test
 
-TODO (Pavel).
+Prompting Copilot Fusion, Standard in VS Code with `For this documentation-only change, run the shortest
+relevant check for the xref behavior. Report the exact command and result and don't run the full project or browser integration suite.` produced:
+
+> The focused command `cargo test -p codechat-editor-server --lib
+> test_hydrate_xref` compiled the server test target in 3m 52s and passed all 8
+> matching tests (151 filtered out). The tests themselves took 0.15s. I skipped
+> `./bt build` and `./bt test`: this change is documentation-only, and the full
+> suite includes slow browser integration tests.
 
 #### Specification review rounds
 
-TODO (Pavel).
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 1 accepted | Made the per-tag sanitizer requirement explicit: `cc-backlinks` must be allowed on `<span>`, `<div>`, and `<a>`. |
+| 2 | 0 | Checked that backlink text uses source `<xref>` content or its literal `ref`, never target inner HTML. No further changes. |
+| 3 | 0 | Checked inline/block placement, gather-list adjacency, markup classes, and file-then-`id` order. No further changes. |
+| 4 | 0 | Checked that gathered fragment copies link back to the original `<xref>` anchor and that dehydration removes the generated markup. No further changes. |
 
 #### Last specification review
 
-TODO (Pavel).
+Prompting Copilot Fusion, Standard in VS Code with `Final review of the "Backlink text and markup"
+subsection in server/src/processing/cache-spec.md. Check it against the
+cross-reference cleaning, gather, sanitizer, and dehydration rules. Verify
+source-only backlink text and its fallback, inline/block/gather placement, all
+elements carrying cc-backlinks, file-then-id ordering, and fragment-copy links
+to the original xref id. Do not edit files. List numbered findings, or say
+there are none.` produced:
+
+> No findings.
 
 ### Arsen Zhanserkenov
 
