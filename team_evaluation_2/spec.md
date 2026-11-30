@@ -28,6 +28,7 @@ Each section has one owner, who runs the LLM review rounds for that section
 | 8. Scoring and reports                               | Yuri   |
 | 9. Error handling                                    | All    |
 | 10. Acceptance examples                              | All    |
+| 11. Non-functional requirements                      | All    |
 
 ### Conventions
 
@@ -219,7 +220,7 @@ the app; multiple languages in the user interface.
   Students can submit or change responses only while it is open. The organizer
   can close and reopen a run at any time. If a closing date is set, the run
   closes automatically at that moment (shown in the organizer's time zone and
-  stored as an absolute time).
+  stored as an absolute time). Reopening a run clears its closing date.
 * `RUN-5` The run page shows, per team, which members have submitted
   (with the time of the last change) and which have not, plus totals.
 * `RUN-6` The roster of a run can be **replaced** with a new CSV only while
@@ -363,27 +364,31 @@ Person 1 ──< Evaluation 1 ──< Question
 
 | Entity          | Fields                                                                                                                                         | Notes |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| **Person**      | `user_id` (unique, stored lower-case), `microsoft_object_id` (optional until first sign-in), `display_name`                                  | Created on first sign-in. Organizer status comes from configuration (`ROLE-2`), not from this table. |
+| **Person**      | `user_id` (unique, stored lower-case), `microsoft_object_id`, `display_name`                                                                 | Created on first sign-in. Organizer status comes from configuration (`ROLE-2`), not from this table. |
 | **Evaluation**  | `owner` → Person, `title`, `description` (Markdown)                                                                                           | Reusable template. |
 | **Question**    | `evaluation` → Evaluation, `position` (integer, unique within evaluation), `type` (`text` \| `rating`), `prompt` (Markdown), `required` (bool), `justification_prompt` (Markdown, only for `rating`, optional) | Reordering rewrites `position` values. |
-| **Run**         | `evaluation` → Evaluation, `owner` → Person, `name`, `token` (unique, random), `status` (`open` \| `closed`), `closes_at` (optional), `roster_file_name`, `roster_uploaded_at` | One use of an evaluation. |
+| **Run**         | `evaluation` → Evaluation, `owner` → Person, `name`, `token` (unique, random), `description` (copied from the evaluation, `RUN-3`), `status` (`open` \| `closed`), `closes_at` (optional), `closed_at` (time of the last closing), `roster_file_name`, `roster_uploaded_at` | One use of an evaluation. `owner` always equals the owner of `evaluation`. `status` decides whether the run is open. An open run counts as closed from exactly its `closes_at`, even if `status` is written later, and its `closed_at` is then `closes_at`. The automatic close does not apply to a run that is already closed, so a manual close keeps its own `closed_at`. Reopening clears `closes_at`. |
 | **RunQuestion** | `run` → Run, `position`, `type`, `prompt`, `required`, `justification_prompt`                                                                 | Snapshot copied from Question when the run starts (`RUN-3`). Answers refer to these, never to Question. |
-| **RosterEntry** | `run` → Run, `user_id`, `team` (text), `name` (optional)                                                                                      | Unique on (`run`, `user_id`). A team is the set of entries with the same `run` and `team`. |
+| **RosterEntry** | `run` → Run, `user_id` (stored lower-case), `team` (text), `name` (optional)                                                                  | Unique on (`run`, `user_id`). A team is the set of entries with the same `run` and `team`. |
 | **Response**    | `run` → Run, `evaluator` → RosterEntry, `first_submitted_at`, `last_submitted_at`                                                             | At most one per roster entry. |
 | **Answer**      | `response` → Response, `question` → RunQuestion, and one of: `text` (for `text`); a list of (`evaluatee` → RosterEntry, `points` decimal) plus `justification` text (for `rating`) | The raw values typed by the student are stored, not normalized ones. |
 
 Integrity rules:
 
 * `DATA-1` A rating's evaluatee must be on the same team as the evaluator in
-  the same run, and must not be the evaluator.
+  the same run, and must not be the evaluator. A Response, its evaluator and
+  its Answers' questions belong to the same run; a Response has at most one
+  Answer per question, matching the question's type; a rating Answer rates
+  each evaluatee at most once.
 * `DATA-2` Saving a response (all its answers) is a single atomic operation:
   either all answers are replaced or none are. If two submissions from the
   same student arrive at the same time, one complete response wins (the later
   one); answers are never mixed.
 * `DATA-3` Deleting a run deletes its run questions, roster entries,
   responses and answers. Deleting a Question never affects runs.
-* `DATA-4` Personal data (names, user IDs, answers) is kept until the
-  organizer deletes the run.
+* `DATA-4` Run data (roster names, user IDs, answers) is kept until the
+  organizer deletes the run. Person records are not tied to runs and are not
+  deleted by the app in this version.
 
 8. Scoring and reports
 ----------------------
@@ -395,18 +400,21 @@ Integrity rules:
   the note "This evaluation is still open").
 * `REP-2` The report starts with a summary: number of students, number who
   submitted, and a **table of contents** with a link to each team's section.
-  Teams are sorted by name; members within a team are sorted by display name.
+  Teams are sorted by name; members within a team are sorted by display name,
+  then by user ID.
 * For each team, the report has:
   * the team name and the list of members, marking who has not submitted;
   * for each `text` question, in run order: the question prompt, followed by
-    a table with one row per member — *member name | answer* (empty answers
-    show "No data");
+    a table with one row per member — *member name | answer*;
   * for each `rating` question: the question prompt, the **rating grid**
-    (8.2), and a table of justifications — *evaluator | justification*.
+    (8.2), and, if the question has a justification prompt, a table with one
+    row per member — *evaluator | justification*.
+* Answers and justifications are shown as plain text with line breaks kept
+  (never as Markdown or HTML); empty ones show "No data".
 * At the end, a **summary table across all teams** lists, for every student:
   name, user ID, team, and for each rating question the average and the delta.
   It can be sorted by any column, so the organizer can find the lowest deltas
-  quickly.
+  quickly; "No data" sorts after all numbers.
 * The summary table may be downloadable as CSV.
 
 ### 8.2 Rating grid and formulas
@@ -415,6 +423,7 @@ The grid matches the original implementation (BookServer `team.py`):
 
 * **rows are evaluatees** (who is rated), **columns are evaluators** (who
   gave the rating); the top-left header reads "Evaluator → / ↓ Evaluatee";
+* rows and columns list the team's members in the `REP-2` order;
 * after the evaluator columns there are two more columns: **Average** and
   **Delta**;
 * a cell is the evaluator's **normalized** rating of the evaluatee; the
@@ -447,15 +456,16 @@ points evaluator *e* gave to teammate *t*.
   A delta of 0 % means an exactly equal share; −50 % means the student
   received half of an equal share. If the average is "No data", the delta is
   "No data".
-* `REP-6` Calculations use full precision; rounding to one decimal happens only
-  for display.
+* `REP-6` Calculations use full precision; rounding to one decimal (half away
+  from zero) happens only for display, and −0.0 is shown as 0.0 %.
 
 Note on the example document: the formula for `normalized_rating` printed in
 [team\_evaluation.md](https://github.com/bjones1/literate-programming-book/blob/main/project_notes/team_evaluation.md) is written as an average
 (1/n Σ rating). This specification follows the original implementation and the
 text "normalize their ratings to ensure they sum to 1" (here expressed as
-100 %), and uses the delta formula from the example unchanged
-(expected = 1/(n − 1), i.e. 100/(N − 1) in percent).
+100 %). It uses the example's delta formula with *n* read as the team size
+(expected = 1/(n − 1), i.e. 100/(N − 1) in percent), and puts evaluatees in
+rows as `team.py` does, although the example text calls rows evaluators.
 
 ### 8.3 Worked example
 

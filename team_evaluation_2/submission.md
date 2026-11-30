@@ -19,31 +19,115 @@ own sections 7 (Data model) and 8 (Scoring and reports).
 
 #### Build and run test
 
-(Summarized LLM output for the prompt "Verify that you can build and run the
-project in the current git repo.")
+Not run: our topic is a new application with no existing repository or code
+base, so there is no project to build and run yet. The implementation is part
+of the final submission.
 
 #### Specification review rounds
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
-| 1     | (n)      | (one sentence)    |
-| 2     | (n)      | (one sentence)    |
+| 1     | 12 (2 major, 10 minor) | Required plain-text display of answers in the report, made `status` the only open/closed switch with a recorded `closed_at`, added missing integrity, rounding and sorting rules, and clarified the note on `team_evaluation.md`. |
+| 2     | 5 (0 major, 5 minor) | Defined exactly when the automatic close takes effect and that it does not override a manual close, tied a run's owner to its evaluation's owner, and fixed the member order (with a tie-break) in report tables and the rating grid. |
 
 #### Last specification review
 
-LLM: (model name and version)
+LLM: Claude Opus 5.5 (`claude-opus-5-5`), in Claude Code
 
 Prompt:
 
 ```
-(exact prompt, e.g. Review sections 7 "Data model" and 8 "Scoring and reports"
-in spec.md, writing findings to review.md)
+Review sections 7 "Data model" and 8 "Scoring and reports" in spec.md, writing findings to review.md.
+
+Review only those sections. Read the rest of spec.md only to check that they are consistent with it. Look for:
+- ambiguities: places where two reasonable implementers could build different things;
+- contradictions with other sections, the requirement IDs, or the acceptance examples in section 10;
+- missing cases an implementer would need decided (edge cases, empty or invalid data);
+- errors in the formulas or the worked example (recompute the numbers).
+
+Rules:
+- The spec must stay technology-neutral: do not suggest languages, frameworks, databases or hosting.
+- Do not suggest new features or anything beyond the scope of these sections.
+- Do not edit spec.md and do not rewrite the sections.
+
+In review.md, number the findings. For each one give: the requirement ID or subsection, a severity (major or minor), the problem in one or two sentences, and a short suggested fix. End with the total number of findings. If there are no real problems, say so; do not invent findings to fill the list.
 ```
 
-Output:
+Output (review.md; headings shown in bold here so that they do not break the
+structure of this file):
 
-(LLM output; strike through findings judged incorrect or irrelevant, e.g.
-~~finding text~~)
+**Review of spec.md sections 7 "Data model" and 8 "Scoring and reports"**
+
+Scope: sections 7 and 8 only. The rest of spec.md was read only to check
+consistency.
+
+What was checked and is correct:
+
+* All numbers in the 8.3 worked example were recomputed at full precision.
+  The normalized cells (45.5, 27.3), averages (37.73, 35.00, 33.64, 29.09 →
+  37.7, 35.0, 33.6, 29.1) and deltas (13.18, 5.00, 0.91, −12.73 → 13.2, 5.0,
+  0.9, −12.7) are all correct. "No data" sits in D's column and the diagonal
+  is blank. TC-3, TC-25 and TC-26 agree with section 8.
+* `REP-3`–`REP-5` are consistent with each other and with `VAL-4` (sum never
+  0) and `CSV-6` (N ≥ 2, so 100 / (N − 1) is always defined; with N = 2 every
+  normalized rating is 100 % and the delta is 0 %).
+* The round-1 fixes are consistent with the rest of the spec: plain-text
+  answers, `status` as the only open/closed switch, `closed_at` (used by the
+  9.1 message), the description snapshot, lower-case `user_id` in
+  RosterEntry, the extended `DATA-1`, `DATA-4`, `REP-6`, the justification
+  table, "No data" sorting, and the note on team\_evaluation.md.
+
+**Findings**
+
+1. **Run entity: automatic closing (`RUN-4`)**, minor.
+   The Notes say "only `status` decides" and "reaching `closes_at` sets it to
+   closed", but not when that change takes effect. If an implementation
+   updates `status` some time after `closes_at` (for example on a periodic
+   check), a submission received after the deadline is accepted, while
+   `RUN-4` says the run closes "at that moment".
+   *Fix:* State that a run whose `closes_at` has passed is treated as closed
+   from exactly that time, even if `status` has not yet been updated.
+
+2. **Run entity: `closes_at` after a manual close**, minor.
+   Only reopening clears `closes_at`. If the organizer closes a run by hand
+   before its `closes_at`, the later automatic close may or may not overwrite
+   `closed_at`, so the 9.1 message "This evaluation closed at (time)" can
+   show either time. The "reopening clears `closes_at`" rule also appears
+   only in this table, not in `RUN-4`, so an organizer following section 4
+   would not expect the closing date to disappear.
+   *Fix:* Say that the automatic close applies only to an open run (or that a
+   manual close also clears `closes_at`), and mention the clearing rule in
+   `RUN-4`.
+
+3. **Run entity: `owner`**, minor.
+   Run has its own `owner` → Person, and so does its Evaluation, but no rule
+   says they must be the same. Ownership checks (`ROLE-3`, `ACC-3`) could
+   then use either field, and the two could give different answers.
+   *Fix:* State that `Run.owner` is always the owner of `Run.evaluation`
+   (or remove the field and derive it).
+
+4. **8.2 grid order (`REP-2`)**, minor.
+   `REP-2` sorts members "within a team" by display name, but section 8.2 does
+   not say that the grid's rows and columns use this order, and no tie-break
+   is given for two members with the same display name. Two implementations
+   could then put the grid rows in a different order.
+   *Fix:* State that grid rows and columns (and every per-member table) use
+   the `REP-2` order, with ties broken by user ID.
+
+5. ~~**`REP-6` "full precision"**, minor.
+   "Full precision" does not say that the arithmetic must be exact, and ties
+   on the half are common because raw points have two decimals. For example,
+   7.25 points out of a sum of 100 is exactly 7.25 → 7.3 %, but computed in
+   binary floating point it becomes 7.2499… → 7.2 %. Two correct-looking
+   implementations would then show different values.
+   *Fix:* State that the displayed value must equal the exact decimal result
+   rounded half away from zero (e.g. 7.25 of 100 shows 7.3 %).~~
+
+   *(Not fixed: judged irrelevant. A 0.1 % difference in a displayed value
+   does not change what the report shows about a team, and requiring exact
+   arithmetic would over-specify the implementation.)*
+
+Total: 5 findings (0 major, 5 minor).
 
 ### Alibek
 
@@ -55,7 +139,9 @@ GitHub userid: (Alibek's GitHub userid)
 
 #### Build and run test
 
-(Summarized LLM output)
+Not run: our topic is a new application with no existing repository or code
+base, so there is no project to build and run yet. The implementation is part
+of the final submission.
 
 #### Specification review rounds
 
@@ -87,7 +173,9 @@ GitHub userid: (Kamila's GitHub userid)
 
 #### Build and run test
 
-(Summarized LLM output)
+Not run: our topic is a new application with no existing repository or code
+base, so there is no project to build and run yet. The implementation is part
+of the final submission.
 
 #### Specification review rounds
 
