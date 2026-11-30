@@ -160,6 +160,7 @@ The requirements expand on the vision by providing additional details.
 ### Collapsible headings
 
 The CodeChat Editor shall allow users to collapse and expand sections of a document by interacting with a control displayed next to each heading.
+All headings shall initially be displayed in the expanded state when a document is first opened.
 
 #### 1. Collapse and expand controls
 
@@ -176,6 +177,9 @@ A heading's section consists of all content following that heading, up to but no
 For example, collapsing a level 2 heading shall hide its paragraphs, code blocks, and nested level 3 through level 6 headings. It shall not hide the next level 2 or level 1 heading.
 
 If no subsequent heading of the same or a higher level exists, the section continues to the end of the document.
+Only headings recognized by the Markdown parser shall define collapsible sections. Heading-like text inside fenced code blocks shall not be treated as a heading.
+
+A heading with no content before the next heading of the same or a higher level shall still display a collapse/expand control.
 
 #### 3. Nested headings
 
@@ -195,10 +199,12 @@ If no subsequent heading of the same or a higher level exists, the section conti
 - Collapse and expand controls shall be operable with a mouse and keyboard.
 - The current expanded or collapsed state shall be available to assistive technologies.
 - A user shall be able to repeatedly collapse and expand a section without losing content.
+- Each collapse/expand control shall be keyboard-focusable and activated using Enter or Space. Its accessible name and expanded state shall be exposed to assistive technologies.
 
 #### 6. Document updates
 
 When the document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
+When a document is re-rendered after editing, the application shall preserve the collapsed or expanded state of headings that can still be identified unambiguously. New or unidentifiable headings shall default to the expanded state.
 
 #### 7. Verification scenarios
 
