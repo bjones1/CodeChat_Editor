@@ -154,7 +154,87 @@ Pending Amir’s contribution, build-and-run summary, review table, and last rev
 
 GitHub userid: `FIFSAK`
 
-Pending Anuar’s contribution, build-and-run summary, review table, and last review evidence.
+#### Contributions
+
+I reviewed the backlink specification and fixed the two gaps my review found:
+how dehydration removes the rendered backlinks, and why the new
+occurrence-record edge still lets cache propagation terminate.
+
+#### Build and run test
+
+Prompt: “Verify that you can build and run the project in the current git repo.”
+I ran the commands on macOS (Apple silicon) with Claude Code assisting.
+
+The first `./bt install` failed at `cargo fetch`, because cargo's built-in git
+could not authenticate to the `htmd` dependency's SSH URL
+(`git@github.com:bjones1/htmd.git`); with `CARGO_NET_GIT_FETCH_WITH_CLI=true`,
+as cargo suggests, `./bt install` exited with code 0. `./bt build` exited with
+code 0; the binding-generation filter ran 13 tests, all of which passed, and
+skipped 194. From `server/`, `cargo run --locked -p codechat-editor-standalone
+-- start ../README.md` started the server, a GET request to
+`http://127.0.0.1:8080/ping` returned HTTP 200 with body `pong`, and the `stop`
+command exited with code 0, after which `/ping` no longer answered.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| --- | --- | --- |
+| 1 | 2 (0 critical, 0 major, 2 minor) | Backlinks render in a non-editable, marked container which dehydration removes; the cache-design convergence argument now covers the occurrence-record edge, which ends after one step. |
+| 2 | 0 (0 critical, 0 major, 0 minor) | None. READY. |
+
+#### Last specification review
+
+Review model: Claude Sonnet 5.5 (`claude-sonnet-5-5`), default effort, run as a
+read-only subagent of Claude Code with a fresh context.
+
+**Exact review prompt**
+
+```text
+# Enhanced Cross-References 1 — Independent Specification Review, Round 2
+
+Review one section of a draft specification.
+
+- Assignment: "Enhance the CodeChat Editor cross-reference system, so that the target of cross-references includes links back to each referring cross-reference."
+- File: <repo>/server/src/processing/cache-spec.md
+- Review ONLY the backlink text in the "Cross-references" section: from "During hydration, each target displays one backlink" through the end of the "Backlink details:" list, just before the heading "Implementation of Cross-references". Read other parts only to check consistency (hydration/dehydration, cache layers, fragment backlinks, HTML cleaning, outdating rules).
+
+Evaluate: assignment coverage; technical correctness and feasibility; one backlink per referring occurrence; cache and reprocessing consistency; hydration/dehydration compatibility; contradictions with existing text; conciseness.
+
+Report only genuine, evidence-supported defects, quoting the conflicting text. Separate defects from optional implementation choices. Do not manufacture findings.
+
+Read-only: do not edit files, run builds, or change git state.
+
+Output: 1) READY or NEEDS REVISION; 2) counts of Critical/Major/Minor; 3) for each finding, evidence and the smallest correction; 4) a brief assessment; 5) confirmation that nothing was modified.
+```
+
+**Complete response**
+
+No finding was judged wrong, so nothing is struck through; the optional
+implementation choices were left to the implementation.
+
+```text
+1) Verdict: READY
+
+2) Counts: Critical 0, Major 0, Minor 0.
+
+3) Findings: no defects supported by the text. Checks performed against surrounding sections:
+- Assignment coverage: "each target displays one backlink for each authored <xref> that resolves to it. Following a backlink returns to that occurrence in its source file" covers the assignment; the guide.md/setup example shows two references giving two backlinks. Gather elements count as targets (they are a Target with data-gather).
+- One backlink per occurrence: the bullets exclude error references, references nested in optional content (which cleaning unwraps), copies in cleaned content, and gather re-hydrated copies. They count the authored <xref> in a target's own inner HTML. This matches the HTML-cleaning rules ("unwraps <xref>s") and the fragment rule that a gather element re-hydrates <xref>s "so that it leads from the gather element's file".
+- Cache/reprocessing: the per-file record of resolved occurrences correctly addresses the real gap in IdEntry::dependents (the unlink-all/relink-all round trip loses old state, as the gather-element section also notes). Diffing old vs new in commit_file handles a reference added or removed, a referring file deleted or moved, and an id moving from Missing/Duplicate to resolved (the dependents are outdated, the referrer is reprocessed, its record changes). Termination is supported by "excluded from Target::inner_html and cached content" and "rebuilding the target's file changes no layer-1 state"; the mutual-reference example a<->b converges. The "Cache design" layer text was updated consistently ("Only layers 1 and 3 are cached, along with the per-file record").
+- Hydration/dehydration: the anchor does not conflict with "allows no attribute except for ref", because the existing Details bullet already lists "the backlink anchor" among things hydration adds and dehydration removes. "must not make the <xref> a Target" is consistent with the id-stripping rule. The container is removed by dehydration; data-content is untouched.
+- Contradictions: none. The only ambiguous phrase is "carries no anchor, which is also excluded from Fragment::content". The antecedent is the anchor, and HTML cleaning confirms the <xref> itself stays in fragment content, but a reader could misread it. This is a wording choice, not a defect.
+
+Optional implementation choices (not defects):
+- Anchors derived from "the occurrence's order" renumber every later <xref> in a file when one is inserted earlier, outdating more target files than necessary. A content-based or hashed scheme would avoid this; the text says "for example", so it is not binding.
+- Placement of the backlink container for inline or in-paragraph targets is unspecified (after the element or in a sibling block). Gather elements already have a sibling-div precedent.
+- No statement that the anchor must avoid colliding with authored ids in the same page.
+- Conciseness: three restatements could be trimmed. The exclusion from cached content and saved source appears in both paragraph 2 and the last bullet. The anchor appears there and in the earlier Details bullet. "Several references from one file produce several backlinks" repeats paragraph 1.
+- The backlink layer is described as "a layer above layer 1" but is not added to the numbered 1-5 list. This is acceptable since it is not cached.
+
+4) Assessment: the backlink text meets the assignment and is internally consistent. It handles resolution state, gather copies, moves/deletes and termination. It is compatible with hydration, dehydration, cleaning and the existing layer model. It is slightly redundant but not wrong.
+
+5) Nothing modified: I only read the file (sed/grep). No edits, builds, or git changes.
+```
 
 ### Dias Lesbay
 
