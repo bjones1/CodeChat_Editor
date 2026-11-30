@@ -35,35 +35,20 @@ current git repo."
   all 16 failures are `ide::vscode` websocket tests that start the webserver and
   stop on the same missing file.
 
-* **Altynay** (Copilot / GPT-Luna-6 balanced, Windows, Rust): 
+* **Altynay** (Copilot / GPT-Luna-6 balanced, Windows, Rust):
 
-  <div>
-    <div>
-      <div>
-        <div id="list_id_2_1">
-          <div>
-            <div>
-              <div>
-                <div>
-                  <div>
-                    <p>
-                      Implemented YAML front-matter round-tripping in <code>processing.rs</code>, with focused tests in <code>tests.rs</code> and TinyMCE configuration updates in <code>tinymce-config.mts</code>. The behavior follows <code>yaml-spec.md</code> and its <code>acceptance tests</code>.
-                    </p>
-                    <p>
-                      Verification: all 161 Server unit tests passed (1 ignored); <code>cargo build --workspace</code>, formatting checks, and <code>git diff --check</code> passed. I also ran the standalone server and received an HTTP 307 response from <code>/</code>.
-                    </p>
-                    <p>
-                      The full <code>bt build</code> did not return: its NAPI build compiled the VS Code extension, then stalled during filesystem reconciliation. I stopped it and removed the generated temporary files. The local <code>htmd copy</code> was not a compatible drop-in, so the project’s existing <code>htmd</code> integration was retained.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  Implemented YAML front-matter round-tripping in `processing.rs`, with focused
+  tests in `tests.rs` and TinyMCE configuration updates in `tinymce-config.mts`.
+  The behavior follows `yaml-spec.md` and its acceptance tests.
+
+  Verification: all 161 Server unit tests passed (1 ignored); `cargo build
+  --workspace`, formatting checks, and `git diff --check` passed. I also ran the
+  standalone server and received an HTTP 307 response from `/`.
+
+  The full `bt build` did not return: its NAPI build compiled the VS Code
+  extension, then stalled during filesystem reconciliation. I stopped it and
+  removed the generated temporary files. The local `htmd copy` was not a
+  compatible drop-in, so the project's existing `htmd` integration was retained.
 
 ### Altynay
 
@@ -319,13 +304,19 @@ Lorem ipsum<!-- ================================ -->
 
 ### Altynay
 
+GitHub userid: crimson-w
+
 #### Contributions
 
-Lorem ipsum
+Compared the specs with the teacher's feedback and fixed what was still
+unfixed.<br>
 
 #### Spec review rounds
 
-Lorem ipsum
+| Round number | Number of findings                 | Summary                                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1            | 4 high / 7 medium / 2 low / 1 info | Clarified closing delimiters and payload line endings, duplicate and extra attributes, DOM first-element rules, ampersand and line-ending fixtures, ellipsis reconstruction, test IDs, baseline conversion, and the remaining test/spec duplication.                                                                                                                 |
+| 2            | 1 high / 5 medium / 8 low          | Corrected raw-payload and round-trip expectations; specified final-line-ending removal, blank-first-line and closing-delimiter rules, and the `</script>` limitation. Reorganized and renumbered test cases with concrete inputs and outputs, removed duplicate or unimplementable rules and redundant prose, and covered BOM, doctype, control characters, and NUL. |
 
 #### Implementation review rounds
 

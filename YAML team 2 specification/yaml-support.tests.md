@@ -1,46 +1,57 @@
-YAML Front Matter Test Cases
-============================
+YAML Front Matter Test Specification
+====================================
 
-Concrete test cases for the [acceptance tests](yaml-spec.md#acceptance-tests)
-in [yaml-spec.md](yaml-spec.md). Line endings are written as `\n` and NUL as
-`\0`. "Expected HTML" shows only the YAML element, or says that there is none.
+Behavioral cases for the [acceptance tests](yaml-spec.md#acceptance-tests) in
+[yaml-spec.md](yaml-spec.md). In the examples, `\n` and `\r\n` represent line
+endings; `\uFEFF`, `\u0001`, and `\0` represent the actual BOM, U+0001 control
+character, and NUL. Line endings follow the specification's `eol_convert` rule.
 
 Markdown to HTML and back
 -------------------------
 
-| #  | Given Markdown                | Expected HTML                                                                        | Returned Markdown             |
-| -- | ----------------------------- | ------------------------------------------------------------------------------------ | ----------------------------- |
-| 1  | `---\na\n---\n`               | `<script type="application/yaml">a</script>`                                         | `---\na\n---\n`               |
-| 2  | `---\na\n---\n\nHello\n`      | `<script type="application/yaml">a</script>`, then `<p>Hello</p>`                    | `---\na\n---\n\nHello\n`      |
-| 3  | `---\na\n\nb\n---\n`          | `<script type="application/yaml">a\n\nb</script>`                                    | `---\na\n\nb\n---\n`          |
-| 4  | `---\na\n...\n`               | `<script type="application/yaml">a</script>`                                         | `---\na\n---\n`               |
-| 5  | `---\na\n---`                 | `<script type="application/yaml">a</script>`                                         | `---\na\n---\n`               |
-| 6  | `---\nname: A &amp; B\n---\n` | `<script type="application/yaml">name: A &amp; B</script>`                           | `---\nname: A &amp; B\n---\n` |
-| 7  | `---\n</script>\n---\n`       | `<script type="application/yaml" data-codechat-yaml-base64="PC9zY3JpcHQ+"></script>` | `---\n</script>\n---\n`       |
-| 8  | `---\na\0b\n---\n`            | `<script type="application/yaml" data-codechat-yaml-base64="YQBi"></script>`         | `---\na\0b\n---\n`            |
-| 9  | `---\n---\n`                  | none: two `<hr>` elements                                                            | ordinary conversion           |
-| 10 | `---\n\na\n---\n`             | none: the first line is blank                                                        | ordinary conversion           |
-| 11 | `---\na\n`                    | none: no closing delimiter                                                           | ordinary conversion           |
-| 12 | `Text\n\n---\na\n---\n`       | none: `<p>Text</p>`, `<hr>`, `<h2>a</h2>`                                            | ordinary conversion           |
-| 13 | `<script>alert(1)</script>\n` | none: removed by sanitization                                                        | as before                     |
+| \# | Category                     | Example input                             | Expected output                                                                                                                            |
+| -- | ---------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1  | Simple payload               | `---\na\n---\n`                           | YAML element: `<script type="application/yaml">a</script>`; returned Markdown: `---\na\n---\n`.                                            |
+| 2  | Payload and body             | `---\na\n---\n\nHello\n`                  | YAML element: `<script type="application/yaml">a</script>`; body: `<p>Hello</p>`; returned Markdown: `---\na\n---\n\nHello\n`.             |
+| 3  | Multiline payload            | `---\nitems:\n  - one\n\n  # keep\n---\n` | YAML element contains `items:\n  - one\n\n  # keep`; returned Markdown preserves that payload and its blank line.                          |
+| 4  | Alternate closing delimiter  | `---\na\n...\n`                           | YAML element: `<script type="application/yaml">a</script>`; returned Markdown uses the canonical `---` closing delimiter: `---\na\n---\n`. |
+| 5  | Missing final source newline | `---\na\n---`                             | YAML element: `<script type="application/yaml">a</script>`; returned Markdown: `---\na\n---\n`.                                            |
+| 6  | Ordinary ampersand           | `---\nname: A & B\n---\n`                 | YAML element: `<script type="application/yaml">name: A & B</script>`; returned Markdown preserves `A & B` unchanged.                       |
+| 7  | Entity-like text             | `---\nvalue: &lt;tag&gt;\n---\n`          | YAML element contains the literal text `value: &lt;tag&gt;`, not escaped or decoded; returned Markdown preserves it.                       |
+| 8  | Script end-tag sequence      | `---\nvalue: </SCRIPT>\n---\n`            | Unsupported payload; no preservation or round-trip output is defined.                                                                      |
+| 9  | Empty-looking block          | `---\n---\n`                              | No YAML element; ordinary conversion produces two horizontal rules.                                                                        |
+| 10 | Blank first payload line     | `---\n\na\n---\n`                         | No YAML element; ordinary conversion produces `<hr />\n<h2>a</h2>\n`.                                                                      |
+| 11 | Unterminated block           | `---\na\n`                                | No YAML element; ordinary conversion produces `<hr />\n<p>a</p>\n`.                                                                        |
+| 12 | Preceded metadata-like text  | `Text\n\n---\na\n---\n`                   | No YAML element; ordinary conversion produces `<p>Text</p>\n<hr />\n<h2>a</h2>\n`.                                                         |
 
 HTML to Markdown
 ----------------
 
 HTML not produced by CodeChat Editor.
 
-| #  | Given HTML                                                                             | Expected result                                                                      |
-| -- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 14 | `<!-- c --> <script type="application/yaml">a</script><p>x</p>`                        | `---\na\n---\n`, a blank line, then the ordinary conversion of `<!-- c --> <p>x</p>` |
-| 15 | as 14, with U+00A0 in place of the space                                               | error: the YAML element is not first                                                 |
-| 16 | `<p>x</p><script type="application/yaml">a</script>`                                   | error: the YAML element is not first                                                 |
-| 17 | `<div><script type="application/yaml">a</script></div>`                                | error: the YAML element is not first                                                 |
-| 18 | `<script type="application/yaml">a</script><script type="application/yaml">b</script>` | error: a second YAML element                                                         |
-| 19 | `<script type="APPLICATION/YAML">a</script>`                                           | not a YAML element: ordinary conversion                                              |
-| 20 | `<script type="application/yaml" data-codechat-yaml-base64="%%"></script>`             | error: invalid Base64                                                                |
-| 21 | `<script type="application/yaml" data-codechat-yaml-base64="/w=="></script>`           | error: invalid UTF-8                                                                 |
-| 22 | `<script type="application/yaml" data-codechat-yaml-base64="YQ==">b</script>`          | error: a Base64 element with text content                                            |
-| 23 | `<script type="application/yaml"></script>`                                            | error: empty payload                                                                 |
-| 24 | `<script type="application/yaml">\na</script>`                                         | error: the first line is blank                                                       |
-| 25 | `<script type="application/yaml">---</script>`                                         | error: a closing-delimiter line                                                      |
-| 26 | `<p>x</p>`                                                                             | `x\n`, as before                                                                     |
+| \# | Category                         | Example input                                                                                  | Expected output                                                                                                                   |
+| -- | -------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 13 | Permitted preceding content      | `<!-- c --> <script type="application/yaml">a</script><p>x</p>`                                | Markdown front matter `---\na\n---\n`, followed by the ordinary conversion of the retained paragraph: `x\n`.                      |
+| 14 | Doctype and BOM                  | `\uFEFF<!doctype html><script type="application/yaml">a</script>`                              | Recognize the YAML element despite the leading BOM and doctype; output Markdown front matter `---\na\n---\n`.                     |
+| 15 | Non-ASCII whitespace             | ` <script type="application/yaml">a</script>` (the preceding character is U+00A0)              | Conversion error: the YAML element is not at the start.                                                                           |
+| 16 | Earlier content                  | `<p>x</p><script type="application/yaml">a</script>`                                           | Conversion error: the YAML element is not at the start.                                                                           |
+| 17 | Nested YAML element              | `<div><script type="application/yaml">a</script></div>`                                        | Conversion error: the YAML element is not at the start.                                                                           |
+| 18 | Additional YAML element          | `<script type="application/yaml">a</script><script type="application/yaml">b</script>`         | Conversion error: the second YAML element is not silently discarded.                                                              |
+| 19 | Non-matching type                | `<script type="APPLICATION/YAML">a</script>` and `<script type="application/yaml ">a</script>` | Neither element is recognized as YAML; no front matter is emitted and ordinary conversion applies.                                |
+| 20 | Extra attributes                 | `<script type="application/yaml" class="metadata" data-x="1">a</script>`                       | Recognize and exclude the element; Markdown output: `---\na\n---\n`.                                                              |
+| 21 | CRLF payload                     | `<script type="application/yaml">a\r\nb\r\n</script>`                                          | Apply `eol_convert`; Markdown output uses LF delimiters and normalized payload: `---\na\nb\n---\n`.                               |
+| 22 | Internal and trailing boundaries | `<script type="application/yaml">a\n\nb\n</script>`                                            | Markdown output preserves the internal blank line and trailing payload boundary: `---\na\n\nb\n---\n`.                            |
+| 23 | Blank first payload line         | `<script type="application/yaml">\na</script>`                                                 | Conversion error: the first payload line is blank.                                                                                |
+| 24 | Empty payload                    | `<script type="application/yaml"></script>`                                                    | Conversion error: empty payload.                                                                                                  |
+| 25 | Delimiter-like payload lines     | `<script type="application/yaml">a\n---  \nb\n... \nc</script>`                                | Conversion error: the payload contains complete closing-delimiter lines followed by spaces.                                       |
+| 26 | No YAML element                  | `<p>x</p>`                                                                                     | Ordinary Markdown output: `x\n`.                                                                                                  |
+| 27 | Ampersands and entity-like text  | `<script type="application/yaml">a &amp; &lt;tag&gt; &text</script>`                           | Markdown front matter preserves the script text literally: `---\na &amp; &lt;tag&gt; &text\n---\n`.                               |
+| 28 | Control characters and NUL       | `<script type="application/yaml">a\u0001b\0c</script>`                                         | If the DOM representation permits both characters, Markdown front matter contains the same characters: `---\na\u0001b\0c\n---\n`. |
+
+Sanitization and editor integration
+-----------------------------------
+
+| \# | Category          | Example input                                                                                                                          | Expected output                                                                                                                                          |
+| -- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 29 | Unrelated script  | `<script>alert(1)</script>\n`                                                                                                          | Sanitized HTML contains no script element.                                                                                                               |
+| 30 | Editor round trip | Open and save `<script type="application/yaml">name: demo</script><p>Body</p>` in the real editor, including undo/redo and copy/paste. | The YAML element and `name: demo` payload remain present and unchanged after each operation, sanitization, and minification; the element is not visible. |
