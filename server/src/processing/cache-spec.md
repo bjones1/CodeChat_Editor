@@ -83,7 +83,9 @@ Details:
   level, per the bound above.
 
 * The referenced heading is the first entry. If it has no nested Target
-  headings, the list has that one item.
+  headings, the list has that one item. A heading that is also a gather
+  element is still one entry; the label is its inner HTML, not the gathered
+  fragment list.
 
 * Nesting follows heading numbers: an entry is a child of the nearest previous
   entry whose heading number is smaller (an `<h3>` nests under the preceding
@@ -110,15 +112,18 @@ Details:
   </filetoc>
   ```
 
-  `path/to/file` is relative to the file containing the `<filetoc>`, as with
-  `<xref>`. This hydrated markup exists only in the Client.
+  Each `href` is the same relative URL an `<xref>` to that id would use from
+  the file that contains the `<filetoc>` (`path/to/file#id`, or `#id` when the
+  heading is in that same file). This hydrated markup exists only in the
+  Client.
 
 * Dehydration restores `<filetoc ref="id"></filetoc>`: empty element, `ref`
   kept, hydration attributes and the list removed.
 
-* If `ref` is missing, is not a valid CSS identifier, is not found, is a
-  duplicate, names a fragment, or names a Target that is not an `<h1>`–`<h6>`,
-  the hydrated content is an error message instead of the list.
+* If `ref` is missing or empty, is not a valid CSS identifier, is not found,
+  is a duplicate, names a fragment, or names a Target that is not an
+  `<h1>`–`<h6>`, the tag's content is an error message instead of the list.
+  `ref` is kept when it was present. Dehydration still restores the empty tag.
 
 * Several `<filetoc>` elements may name the same heading. Each hydrates
   independently.
@@ -130,15 +135,13 @@ Details:
   (layer 1); it does not depend on `<xref>` or fragment hydration.
 
 * A file containing `<filetoc ref="id">` is a dependent of `id`, as with
-  `<xref>`. Reprocessing the file that defines `ref` also outdates each file
-  whose `<filetoc>` selects a tree in it, when that file's heading sequence or
-  a listed heading's inner HTML changed.
+  `<xref>`, including when that file defines `id` itself. The hydrated list is
+  not an input: the file is outdated only when the defining file's stored
+  heading sequence or a listed heading's pre-hydration inner HTML changed.
 
 Non-goals: collapsing headings; assigning ids to headings that lack them;
 building a TOC of a whole file with no `ref`; replacing `toc.md` / the
-sidebar.
-
-<h3>Implementation of Filetoc</h3>
+sidebar. The literate implementation heading is added when the tag is coded.
 
 <h2 id="cc-HZyE2Bv-eI">Cross-references</h2>
 
