@@ -166,8 +166,9 @@ Details:
   duplication and circular dependencies. Cross-references in this rendering are
   hydrated in the fragment's file, so their links lead from there; a gather
   element re-hydrates each which hydrated to a link so that it leads from the
-  gather element's file instead. An error message reads the same anywhere, so
-  it's kept as is. See layer 4 under <xref ref="cc-P-g5o100jN"></xref>: this
+  gather element's file instead; likewise for each `<filetoc>` which hydrated
+  to a list (see <xref ref="cc-EjfXYS7lnm"></xref>). An error message reads the
+  same anywhere, so it's kept as is. See layer 4 under <xref ref="cc-P-g5o100jN"></xref>: this
   exclusion is what keeps a gather element and the fragments it lists from
   outdating each other forever. The HTML rendering of a fragment reproduces the
   layout of the source it came from: each doc block includes its indent, each
@@ -226,18 +227,18 @@ things</h3>`:
 A `<filetoc ref="id"></filetoc>` is a table of contents for a heading: like
 `<xref ref="id">`, it links to the heading whose id is `ref`, and it also links
 to every heading nested under it in the file which defines it. For example,
-each entry in a project's `toc.md` can name the `<h1>` of one page; the
-headings of that page then appear beneath it without being copied by hand, and
-stay current as the page changes.
+a project's `toc.md` can hold one `<filetoc>` per page, each naming that page's
+`<h1>`; the headings of each page then appear beneath it without being copied
+by hand, and stay current as the page changes.
 
-Given this source, in any file of the project:
+Given this Markdown source, in any file of the project:
 
-```html
-<h1 id="guide">User guide</h1>
-<h2 id="install">Installing</h2>
-<h3>On Windows</h3>
-<h2 id="use">Using $x^2$</h2>
-<h1 id="ref">Reference</h1>
+```markdown
+# User guide {#guide}
+## Installing {#install}
+### On Windows
+## Using $x^2$ {#use}
+# Reference {#ref}
 ```
 
 `<filetoc ref="guide"></filetoc>` hydrates to:
@@ -281,10 +282,10 @@ This hydrated form is only present in the Client; dehydration restores
   heading's inner HTML, taken before cache hydration,
   <xref ref="cc-2dkkF9YJnL">cleaned</xref> as a `Target`'s inner HTML, then
   hydrated for math. If the heading is a `Target`, this content is a link to it,
-  whose `href` is the one an `<xref>` from the containing file would use
-  (`#id` within the same file). A heading without an id is listed as plain
-  text, since there's nothing to link to; adding an id (`{#id}` in Markdown, or
-  `id="*"`) makes it a link. A heading whose id is a duplicate or an invalid
+  whose `href` is the one an `<xref>` in the file holding the `<filetoc>` would
+  use (`#id` when that file defines the heading). A heading without an id is
+  listed as plain text, since there's nothing to link to; adding an id
+  (`{#id}` in Markdown, or `id="*"`) makes it a link. A heading whose id is a duplicate or an invalid
   CSS identifier is listed as plain text followed by the corresponding error
   message; a heading whose id was auto-assigned when its own file was last
   translated is plain text until that file is written and re-read (see
@@ -329,36 +330,44 @@ inside a `<p>`. Therefore:
 
 * If a `<p>` without attributes holds only `<filetoc>`s and whitespace -- for
   example, several `<filetoc>` lines with no blank line between them --
-  hydration replaces the `<p>` with those `<filetoc>`s.
-* Any other `<filetoc>` with a `<p>`, a heading, or an `<a>` as an ancestor
-  contains an error message instead of a list. It is still a dependent of
-  `ref`.
-* A `<filetoc>` in a tight list item, as in `* <filetoc ref="id"></filetoc>` in
-  `toc.md`, has the `<li>` as its parent and needs neither rule.
-* Dehydration undoes the first rule: it wraps each run of sibling
-  `<filetoc>`s, separated only by whitespace, whose parent is neither a `<p>`
-  nor an `<li>`, in a `<p>`, placing each on its own line. The Markdown
-  conversion then sees a paragraph of empty inline elements, the form an
-  `<xref>` already round-trips in.
+  hydration replaces the `<p>` with those `<filetoc>`s, dropping the
+  whitespace.
+* After that, a `<filetoc>` renders a list only if none of its ancestors
+  accepts only
+  [phrasing content](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Content_categories#phrasing_content):
+  a `<p>`, a heading, or any phrasing element such as `<a>`, `<em>`, or
+  `<strong>`. Otherwise, it contains an error message instead of a list; it is
+  still a dependent of `ref`.
+* A `<filetoc>` in a tight list item, as in `* <filetoc ref="id"></filetoc>`,
+  has the `<li>` as its parent and renders a list. This nests the generated
+  list under the item's bullet, so a `toc.md` should place `<filetoc>`s in
+  paragraphs instead.
+* Dehydration undoes the first rule: it wraps each run of sibling `<filetoc>`s
+  which rendered a list, separated only by whitespace, whose parent isn't an
+  `<li>`, in a `<p>`. The Markdown conversion then sees a paragraph of empty
+  inline elements, the form an `<xref>` already round-trips in; word wrapping
+  may then join them on one line, which parses to the same paragraph. A source
+  may be normalized once by its first save -- for example, separate
+  `<filetoc>` paragraphs merge into one -- after which it is stable.
 
 ### Cache
 
-* Each `Target` stores, as layer-1 data, `Target::heading_level` (1-6 for a
-  heading, none otherwise) and `Target::outline`, which lists, for each later
-  heading in a heading's outline, its level, its id (if any), and its cleaned
-  inner HTML; it's empty for a `Target` which isn't a heading. Like
-  `Target::inner_html`, both are pure functions of the source.
-* Both join the state checked for differences (see
-  <xref ref="cc-P-g5o100jN"></xref>). So inserting, removing, retitling, or
-  re-leveling any heading in the outline -- including one without an id, which
-  the cache otherwise doesn't track -- outdates every file which depends on the
-  `ref` heading, and so does turning a heading into another element. Since
-  each enclosing heading's outline includes the change, this also outdates
-  every file with an `<xref>` to any of those headings, though its link didn't
-  change. TODO: if this re-rendering proves costly, keep `<filetoc>`
-  dependents in a separate set which only outline changes outdate.
-* A file containing `<filetoc ref="id">` is a dependent of `id`, exactly as for
-  an `<xref ref="id">`. The outline records only each listed heading's id, not
+* Each `Target` stores, as layer-1 data, `Target::heading`: none if it isn't a
+  heading; otherwise its level (1-6) and its outline, which lists, for each
+  later heading in the outline, its level, its id (none if the heading has no
+  id, an invalid one, or one auto-assigned in this pass), and its cleaned inner
+  HTML. Like `Target::inner_html`, this is a pure function of the source.
+* A file containing `<filetoc ref="id">` is a dependent of `id`, kept in a
+  second set, `IdEntry::filetoc_dependents`, linked and unlinked by the same
+  round trip as `IdEntry::dependents`. A change to the state already checked
+  for differences (see <xref ref="cc-P-g5o100jN"></xref>) outdates both sets.
+  A change to `Target::heading` alone -- inserting, removing, retitling, or
+  re-leveling any heading in the outline, including one without an id, which
+  the cache otherwise doesn't track, or turning the heading into another
+  element -- outdates only `filetoc_dependents`. Otherwise, every heading
+  edit would re-render each file with an `<xref>` to any enclosing heading,
+  though its link didn't change.
+* The outline records only each listed heading's id, not
   that id's state. TODO: a listed id which becomes a duplicate because of
   another file, or stops being one, isn't re-rendered until the outline
   changes; resolve this, if it proves confusing, by making each listed id a
@@ -368,17 +377,19 @@ inside a `<p>`. Therefore:
 * In a fragment's content, a `<filetoc>`, like an `<xref>`, is hydrated in the
   fragment's file; a gather element re-hydrates each one which hydrated to a
   list, so that its links lead from the gathering file, leaving error messages
-  as they are. This adds no dependency, since the fragment's content already
-  holds the `ref` it needs.
+  as they are. This adds no dependency: the fragment's content holds the list
+  as rendered, so any change to the outline changes that content, which
+  outdates the gathering file.
 
 ### Where to make changes
 
 * `processing.rs`:
-  * `hydrating_walk_node`: record each `<filetoc>`'s `ref` as a reference
-    (alongside `FileFacts::xrefs`) and keep its node for patching, as for an
-    `<xref>`; compute each heading `TargetFact`'s outline.
-  * `walk_skips_descendants`: skip a `<filetoc>`'s descendants, as for an
-    `<xref>`.
+  * `hydrating_walk_node`: record each `<filetoc>`'s `ref` (alongside
+    `FileFacts::xrefs`) and keep its node for patching, as for an `<xref>`;
+    collect every heading, with or without an id, in a flat list. After the
+    walk and before `commit_file`, `hydrate_dom` builds each heading
+    `TargetFact`'s outline from that list, since the walk reaches a heading
+    before the headings which follow it.
   * `hydrate_dom`: hoist a `<filetoc>`'s content (extending
     `hoist_fragment_content`) and apply the block placement rules before the
     walk; patch each `<filetoc>` after the commit, next to
@@ -389,16 +400,16 @@ inside a `<p>`. Therefore:
     `<filetoc>`s in gathered content.
   * `dehydrating_walk_node`: remove `contenteditable`, empty the element, and
     re-wrap block-level `<filetoc>`s in a `<p>`.
-  * `remove_tinymce_data`: add `filetoc` to the elements which keep
-    `contenteditable`.
   * `AMMONIA_OPTIONS`: allow `filetoc` with `ref` and `contenteditable`;
     without this, the sanitizer removes the tag.
     `CLEAN_LINK_CONTENT_HTML` removes `<filetoc>` along with its contents, so
     that labels never hold a list; `CLEAN_FRAGMENT_HTML` keeps it, with `ref`
     and `contenteditable`, as it does an `<xref>`.
-* `cache.rs`: add `heading_level` and `outline` to `Target` and `TargetFact`,
-  and to the comparison in `commit_file` which decides whether a target
-  changed.
+* `cache.rs`: add `heading` to `Target` and `TargetFact`, compare it in
+  `commit_file` to outdate `filetoc_dependents`, and add that set to
+  `IdEntry`.
+* `processing/tests.rs`: test hydration, dehydration, and the Markdown round
+  trip of each block placement case.
 * `client/src/tinymce-config.mts`: add `filetoc[contenteditable|ref]` to
   `extended_valid_elements`, and `filetoc` -- without the `~` which marks
   `xref` as inline -- to `custom_elements`.
@@ -470,8 +481,9 @@ lower-numbered layers:
    `Fragment::content` (layer 3); were it included, a gather element and each
    fragment it lists would outdate one another forever.
 5. Gather-list hydration depends on layers 1 and 3. It also re-hydrates each
-   `<xref>` within a fragment's content (layer 2) which hydrated to a link, so
-   that it links from the gathering file. That needs no dependency of its own:
+   `<xref>` within a fragment's content (layer 2) which hydrated to a link, and
+   each `<filetoc>` which hydrated to a list, so that it links from the
+   gathering file. That needs no dependency of its own:
    everything about a target which this reads is embedded in the fragment's
    content, so any change to it also changes that content, which outdates the
    gathering file.
