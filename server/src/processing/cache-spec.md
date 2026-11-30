@@ -22,17 +22,17 @@ Cache spec
 
 The cache stores the location (file name and ID) and content (inner HTML or
 code/doc blocks for fragments) of targets and fragments. Targets are HTML
-elements (excluding `<fragment>`s and `<xref>`s) with an ID.
+elements (excluding `<fragment>`s, `<xref>`s, and `<filetoc>`s) with an ID.
 
-The goal of the cache is to support cross-references and gather elements, and to
-assist in ensuring that all IDs are unique within a project. This means that
-cross-references and gather elements persist across moving or renaming files,
-since the IDs will be found in the cache.
+The goal of the cache is to support cross-references, gather elements, and
+filetocs, and to assist in ensuring that all IDs are unique within a project.
+This means that cross-references, gather elements, and filetocs persist across
+moving or renaming files, since the IDs will be found in the cache.
 
 Non-project files support a subset of this functionality: the "project" consists
-only of the current file. Only targets, gather elements, cross-references, and
-fragments to items within the file work as expected; references to other files
-do not.
+only of the current file. Only targets, gather elements, cross-references,
+fragments, and filetocs to items within the file work as expected; references
+to other files do not.
 
 The cache reflects data read directly from disk/IDE; content edited in the
 Client does not update the cache until it's written to disk/IDE, at which point
@@ -42,6 +42,106 @@ the two.
 
 The cache hydrates data to the Client; the dehydration routes are responsible
 for removing all cache hydration artifacts.
+
+<h2>Filetoc</h2>
+
+A `<filetoc ref="id"></filetoc>` is a table of contents for the heading whose id
+is `ref`, plus the nested headings under it. The cache hydrates it in the
+Client to a nested list of links to those headings. This is not an `<xref>`
+(one link to a single target) and not a `<fragment>` (gathered code or doc
+blocks). It is also not the project sidebar TOC (`toc.md`).
+
+Details:
+
+* The only allowed attribute is `ref`. All other attributes are stripped during
+  hydration. A `<filetoc>` is never a `Target`, so an `id` on it is stripped.
+  Hydration may add `contenteditable="false"`; dehydration removes it.
+
+* No content is allowed inside `<filetoc>`. Any content is moved after the
+  closing tag, as with `<fragment>`, so a first save does not erase it.
+
+* `ref` names a heading `Target`: an `<h1>`–`<h6>` with that id. The outline
+  is taken from the file that defines this heading, not from the file that
+  contains the `<filetoc>`. In a non-project file, only the current file is
+  searched.
+
+* Headings are those `<h1>`–`<h6>` elements in document order after
+  translation to HTML (including Markdown ATX and setext headings). Other
+  elements, including ones with ARIA heading roles, are not headings here.
+
+* The selected tree is: the referenced heading, then following `<h1>`–`<h6>`
+  in that file until a heading whose level is less than or equal to the
+  referenced heading's level (so an `<h2>` tree stops at the next `<h1>` or
+  `<h2>`). That later heading is not included. This bound uses every
+  `<h1>`–`<h6>`, including headings that are not Targets.
+
+* Only headings that are Targets (unique, valid
+  [CSS identifier](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/ident)
+  ids) become list entries. Headings in the tree that are not Targets are
+  omitted from the list; they do not start a nested list. They still end the
+  tree when their level is less than or equal to the referenced heading's
+  level, per the bound above.
+
+* The referenced heading is the first entry. If it has no nested Target
+  headings, the list has that one item. A heading that is also a gather
+  element is still one entry; the label is its inner HTML, not the gathered
+  fragment list.
+
+* Nesting follows heading numbers: an entry is a child of the nearest previous
+  entry whose heading number is smaller (an `<h3>` nests under the preceding
+  `<h2>`, not under a preceding `<h4>`). A heading number less than or equal
+  to its parent closes that nested list.
+
+* Link text is the heading's inner HTML taken before cache hydration, then
+  <xref ref="cc-2dkkF9YJnL">cleaned</xref> as `Target` inner HTML (so nested
+  `<filetoc>`, `<fragment>`, and `<xref>` are not copied into labels) and
+  hydrated for math.
+
+* Example hydration of `<filetoc ref="sec"></filetoc>` when `sec` is an `<h2>`
+  followed by one nested `<h3 id="sub">`:
+
+  ```html
+  <filetoc ref="sec" contenteditable="false">
+    <ul>
+      <li><a href="path/to/file#sec">Section title</a>
+        <ul>
+          <li><a href="path/to/file#sub">Subsection</a></li>
+        </ul>
+      </li>
+    </ul>
+  </filetoc>
+  ```
+
+  Each `href` is the same relative URL an `<xref>` to that id would use from
+  the file that contains the `<filetoc>` (`path/to/file#id`, or `#id` when the
+  heading is in that same file). This hydrated markup exists only in the
+  Client.
+
+* Dehydration restores `<filetoc ref="id"></filetoc>`: empty element, `ref`
+  kept, hydration attributes and the list removed.
+
+* If `ref` is missing or empty, is not a valid CSS identifier, is not found,
+  is a duplicate, names a fragment, or names a Target that is not an
+  `<h1>`–`<h6>`, the tag's content is an error message instead of the list.
+  `ref` is kept when it was present. Dehydration still restores the empty tag.
+
+* Several `<filetoc>` elements may name the same heading. Each hydrates
+  independently.
+
+* The cache stores, per file, the document-order sequence of every
+  `<h1>`–`<h6>` (level, and id when the heading is a Target). Filetoc
+  hydration reads that sequence from the file that defines `ref`. It depends
+  only on that sequence and on each listed heading's pre-hydration inner HTML
+  (layer 1); it does not depend on `<xref>` or fragment hydration.
+
+* A file containing `<filetoc ref="id">` is a dependent of `id`, as with
+  `<xref>`, including when that file defines `id` itself. The hydrated list is
+  not an input: the file is outdated only when the defining file's stored
+  heading sequence or a listed heading's pre-hydration inner HTML changed.
+
+Non-goals: collapsing headings; assigning ids to headings that lack them;
+building a TOC of a whole file with no `ref`; replacing `toc.md` / the
+sidebar. The literate implementation heading is added when the tag is coded.
 
 <h2 id="cc-HZyE2Bv-eI">Cross-references</h2>
 
@@ -269,6 +369,8 @@ lower-numbered layers:
 1. `Target::inner_html` (including a gather element's) and `Target::gather_ids`
    are pure functions of the source (pre-hydration) -- they depend on nothing.
 2. `<xref>` hydration depends on layer 1 and its optional content only.
+   `<filetoc>` hydration depends on layer 1 only (the heading sequence of the
+   file that defines `ref`, plus those headings' pre-hydration inner HTML).
 3. `Fragment::content` depends on the source plus layer 2.
 4. `<fragment>` backlink hydration depends on layer 1 only: it renders, for each
    gather element which lists this fragment, that element's containing file,
@@ -291,8 +393,8 @@ to track dependents of an id, so that files containing these dependencies can be
 marked `Outdated` (see below); these are sent to the `Cache::consumer_tx`
 channel for processing. Dependencies are tracked at file granularity, on the id
 rather than on the item defining it: `IdEntry::dependents` is the set of files
-whose rendered output depends on this id, by any means -- an `<xref ref="id">`
-or a `data-gather` list naming it. One uniform set suffices in all three
+whose rendered output depends on this id, by any means -- an `<xref ref="id">`,
+a `<filetoc ref="id">`, or a `data-gather` list naming it. One uniform set suffices in all three
 `IdState`s because the typical action taken on a dependent is marking this file
 outdated (fragments also use their dependents to generate "See x" links).
 
@@ -384,8 +486,8 @@ HTML stored as cross-reference optional content, `Target` inner HTML, or as
   location isn't valid; these simply aren't supported.
 * Cross-reference optional content and `Target` inner HTML must allow only the
   [permitted content for an `<a>` element](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a#technical_summary).
-  In particular, it strips `<fragment>`s and unwraps `<xref>`s, replacing them
-  with cleaned optional content.
+  In particular, it strips `<fragment>`s and `<filetoc>`s and unwraps
+  `<xref>`s, replacing them with cleaned optional content.
 * `Fragment` content must preserve the `data-content` attribute of each
   `<xref>`, since a gather element re-hydrates the `<xref>` from it so that its
   link leads from the gather element's file.
@@ -570,8 +672,9 @@ Overall shutdown sequence:
 
 <h2 id="cc-srNQxJ2znz">Links in hydrated content</h2>
 
-Some content, such as math, cross-references, fragments, and gather lists (see
-<xref ref="cc-HZyE2Bv-eI"></xref> and <xref ref="cc-gKXTXIZnFm"></xref>), sits
+Some content, such as math, cross-references, fragments, gather lists, and
+filetocs (see <xref ref="cc-HZyE2Bv-eI"></xref> and
+<xref ref="cc-gKXTXIZnFm"></xref>), sits
 inside an element marked `contenteditable=false`. TinyMCE's link plugin offers
 no context menu items for non-editable content, so a right click (mouse) or long
 press (touch) on one of these links is ignored. Therefore, when the user
