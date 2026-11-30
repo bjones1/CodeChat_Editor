@@ -69,9 +69,10 @@ Details:
   this content is <xref ref="cc-2dkkF9YJnL">cleaned</xref> during hydration to
   ensure compliance, except as noted below for block-level content in a
   paragraph. Cleaning strips `id` and `data-gather` attributes, removes
-  `<fragment>` elements, and unwraps nested `<xref>`, so the optional content
-  never defines a target, gather element, cross-reference, auto-assigned `id`,
-  or fragment. The cleaned content is then hydrated to support math.
+  `<fragment>` and `<filetoc>` elements, and unwraps nested `<xref>`, so the
+  optional content never defines a target, gather element, cross-reference,
+  auto-assigned `id`, fragment, or filetoc. The cleaned content is then
+  hydrated to support math.
 
   * If the cleaned content, when serialized as HTML, contains at least one
     non-[whitespace](https://developer.mozilla.org/en-US/docs/Glossary/Whitespace#in_html)
@@ -259,16 +260,15 @@ Given this Markdown source, in any file of the project:
 </filetoc>
 ```
 
-This hydrated form is only present in the Client; dehydration restores
-`<filetoc ref="guide"></filetoc>`.
+This hydrated form is only present in the Client; dehydration restores the
+empty `<filetoc>` with its `ref`, if any.
 
 ### The outline
 
 * A heading is an `<h1>`-`<h6>` element in the file's HTML before cache
-  hydration, at any depth (for example, inside a list), in document order,
-  except one inside a `<blockquote>`, `<details>`, `<fieldset>`, `<figure>`, or
-  `<td>`: HTML treats these as sectioning roots, whose headings (such as a
-  quoted example) don't belong to the page's outline. In a source file, this order runs through all doc blocks.
+  hydration, at any depth -- including inside a list, a `<blockquote>`, or a
+  `<details>` -- in document order. In a source file, this order runs through
+  all doc blocks.
   Markdown ATX and setext headings are headings. Content the cache generates
   is not searched: the fact-collection walk skips gather lists and `<xref>`
   content, and a `<filetoc>` is empty when the walk reaches it, since its
@@ -332,10 +332,13 @@ open or closing tag followed only by whitespace on its line), so a `<filetoc>`
 written on its own line in Markdown arrives inside a `<p>`. Therefore:
 
 * If a `<p>` without attributes holds one or more `<filetoc>`s and only
-  whitespace besides, outside content the fact-collection walk skips -- for
-  example, several `<filetoc>` lines with no blank line between them --
-  hydration changes it to a `<div class="cc-filetoc-paragraph">` with the same
-  children, and dehydration changes that `<div>` back to a `<p>`. As with the
+  whitespace text besides (a comment or a `<br>` counts as other content) --
+  for example, several `<filetoc>` lines with no blank line between them --
+  hydration changes it to a
+  `<div class="cc-filetoc-paragraph" contenteditable="false">` with the same
+  children, and dehydration changes that `<div>` back to a `<p>`. This doesn't
+  apply within an `<xref>`'s optional content, which the fact-collection walk
+  skips. As with the
   `cc-gather-items` `<div>`, the element itself records what to undo, so the
   HTML round-trips exactly. Word wrapping on save may still join several
   `<filetoc>`s of one paragraph onto shared lines; to keep one per line, write
@@ -383,15 +386,15 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   both, a heading edit also re-renders each file with an `<xref>` to any
   enclosing heading, though its link didn't change; this is accepted for
   simplicity, as a cross-reference with optional content already is. TODO:
-  give `<filetoc>`s a separate set of dependents if the consumer's queue of
-  outdated files measurably delays rendering while typing in a large
-  project.
+  give `<filetoc>`s a separate set of dependents if re-rendering outdated
+  files -- by the consumer, or by each connection for the TOC -- measurably
+  delays rendering while typing in a large project.
 * `<filetoc>` hydration reads layer 1 (the `ref` heading's level, inner HTML,
   and outline) and, to decide whether each listed id is a link, a duplicate,
   or invalid, that id's current `IdState`. Both are determined by commits
   alone, never by hydration, so the layering argument still holds. TODO: a
-  listed id which becomes, or stops being, a duplicate because of another file
-  isn't re-rendered until the outline changes; if this proves confusing, make
+  listed id which becomes, or stops being, a duplicate isn't re-rendered until
+  the outline changes; if this proves confusing, make
   each listed id a dependent as well.
 * In a fragment's content, a `<filetoc>`, like an `<xref>`, is hydrated in the
   fragment's file; a gather element re-hydrates each one which hydrated to a
@@ -416,8 +419,9 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
     `hydrate_source_xref`.
   * `assign_auto_ids`: skip a `<filetoc>`, as for an `<xref>`, since its `id`
     is stripped.
-  * `hydrate_xrefs_within`, called by `hydrate_gathers`: re-hydrate
-    `<filetoc>`s in gathered content.
+  * `hydrate_xrefs_within`, called by `hydrate_gathers`: re-hydrate each
+    `<filetoc>` in gathered content whose child is a `<ul>`, which marks a
+    rendered list.
   * `dehydrating_walk_node`: remove `contenteditable`, empty the element, and
     change each `cc-filetoc-paragraph` `<div>` back to a `<p>`.
   * `remove_tinymce_data`: add `filetoc` to the elements which keep
