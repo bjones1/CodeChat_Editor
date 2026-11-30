@@ -339,9 +339,10 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   children, and dehydration changes that `<div>` back to a `<p>` without
   attributes. This doesn't apply within an `<xref>`'s optional content, which
   the fact-collection walk skips. As with the `cc-gather-items` `<div>`, the
-  element itself records what to undo, so the HTML round-trips exactly. Word wrapping on save may still join several
-  `<filetoc>`s of one paragraph onto shared lines; to keep one per line, write
-  each as its own paragraph, with a blank line between them.
+  element itself records what to undo, so the HTML round-trips exactly. Word
+  wrapping on save may still join several `<filetoc>`s of one paragraph onto
+  shared lines; to keep one per line, write each as its own paragraph, with a
+  blank line between them.
 * After that, a `<filetoc>` renders a list only if none of its ancestors accepts
   only [phrasing
   content](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Content_categories#phrasing_content):
