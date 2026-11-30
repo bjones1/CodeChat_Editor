@@ -59,7 +59,8 @@ Details:
 * This element allows no attribute except for `ref`; all other attributes are
   silently stripped during hydration. In particular, an `<xref>` is never a
   `Target`, so an `id` attribute is stripped. While hydration temporarily adds
-  the `data-content` and `contenteditable` attributes, dehydration removes them.
+  the `data-content` and `contenteditable` attributes and the backlink anchor
+  (see below), dehydration removes them.
 
 * The `<xref>` is marked `contenteditable="false"`; the optional content cannot
   be edited in the Client.
@@ -143,8 +144,11 @@ Backlink details:
 
 * Only an authored `<xref>` which resolves to the target counts. A reference
   with an error (missing `ref`, missing or duplicate id, fragment, invalid
-  identifier) produces no backlink, and an `<xref>` unwrapped during
-  <xref ref="cc-2dkkF9YJnL">cleaning</xref> is not an occurrence.
+  identifier) produces no backlink. Neither does an `<xref>` nested in another
+  `<xref>`'s optional content, which
+  <xref ref="cc-2dkkF9YJnL">cleaning</xref> unwraps, nor a copy of one in
+  cleaned content; the authored `<xref>` in a target's own inner HTML does
+  count.
 * A backlink is labeled like a fragment backlink: it names the file containing
   the reference. Several references from one file produce several backlinks.
 * When a gather element re-hydrates an `<xref>` from a fragment's content, that
@@ -154,7 +158,7 @@ Backlink details:
 * To give each backlink a return destination, hydration adds a generated anchor
   to every authored `<xref>`. The anchor is derived from the source (for
   example, from the file and the occurrence's order in it), since dehydration
-  removes it. It must not replace an authored attribute and must survive
+  removes it. It must not make the `<xref>` a `Target` and must survive
   TinyMCE's sanitizer.
 * `IdEntry::dependents` records only which files refer to an id, which can't
   show what a changed file referred to before. The cache therefore also records,
@@ -322,7 +326,9 @@ lower-numbered layers:
    content, so any change to it also changes that content, which outdates the
    gathering file.
 
-Only layers 1 and 3 are cached, and layer 3 depends only on layer 1 through
+Only layers 1 and 3 are cached, along with the per-file record of resolved
+`<xref>` occurrences which renders backlinks (see
+<xref ref="cc-HZyE2Bv-eI"></xref>), and layer 3 depends only on layer 1 through
 layer 2. So a change travels at most two steps (C → B → A), which matches the
 indirection example, ensuring that propagation terminates.
 

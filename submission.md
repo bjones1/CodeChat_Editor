@@ -179,6 +179,7 @@ From `server/`, I started the application with `cargo run --locked -p codechat-e
 | 1 | 2 (0 critical, 1 major, 1 minor) | Added the rule that `commit_file` diffs referring occurrences, since `dependents` cannot show what a file referred to before; defined the generated return anchor and its removal by dehydration. |
 | 2 | 2 (0 critical, 1 major, 1 minor) | The id-set diff missed adding or removing a second reference to the same id, so the cache now records and diffs each file's occurrences (id and anchor); the anchor is derived from the source. |
 | 3 | 1 (0 critical, 0 major, 1 minor) | The anchor is excluded from `Fragment::content` and from re-hydrated gather-element copies. |
+| 4 | 1 (0 critical, 0 major, 1 minor) | The per-file occurrence record is now named in the cache design's list of cached state; clarified which nested or copied `<xref>`s are not occurrences and listed the anchor among the temporary attributes. |
 
 #### Last specification review
 
@@ -187,72 +188,54 @@ Review model: Claude Sonnet 5.5 (`claude-sonnet-5-5`), selected through the `son
 **Exact review prompt**
 
 ```text
-# Enhanced Cross-References 1 — Independent Specification Review, Round 3
+# Enhanced Cross-References 1 — Independent Specification Review, Round 4
 
-Independently review one section of a draft specification.
+Review one section of a draft specification.
 
-## Context
+- Assignment: "Enhance the CodeChat Editor cross-reference system, so that the target of cross-references includes links back to each referring cross-reference."
+- File: /Users/kaspi/Desktop/Paradigms/CodeChat_Editor/server/src/processing/cache-spec.md
+- Review ONLY the backlink text in the "Cross-references" section: from "During hydration, each target displays one backlink" through the end of the "Backlink details:" list, just before the heading "Implementation of Cross-references". Read other parts only to check consistency (hydration/dehydration, cache layers, fragment backlinks, HTML cleaning, outdating rules).
 
-- Project: Enhanced Cross-References 1 (assignment: "Enhance the CodeChat Editor cross-reference system, so that the target of cross-references includes links back to each referring cross-reference.")
-- Repository: /Users/kaspi/Desktop/Paradigms/CodeChat_Editor, branch `enhanced-cross-references-1`
-- Specification file: `server/src/processing/cache-spec.md`
-- Review ONLY the backlink paragraphs in the "Cross-references" section: the text that begins "During hydration, each target displays one backlink" through the end of the "Backlink details:" bullet list (just before the heading "Implementation of Cross-references"). Read the rest of the file only as needed to check consistency (hydration/dehydration, cache layers, fragment backlinks, HTML cleaning, outdating rules).
-- This is round 3: the section was revised after earlier reviews. Review it fresh; do not assume earlier findings were right or wrong.
+Evaluate: assignment coverage; technical correctness and feasibility; one backlink per referring occurrence; cache and reprocessing consistency; hydration/dehydration compatibility; contradictions with existing text; conciseness.
 
-## Evaluate
+Report only genuine, evidence-supported defects, quoting the conflicting text. Separate defects from optional implementation choices. Do not manufacture findings.
 
-- Assignment coverage; technical correctness and feasibility.
-- Individual backlink navigation (each referring occurrence gets its own backlink).
-- Cache and reprocessing consistency; hydration and dehydration compatibility.
-- Contradictions with existing text; essential missing behavior.
-- Conciseness: avoid bloat, speculative requirements, new abstractions.
+Read-only: do not edit files, run builds, or change git state.
 
-Report only genuine, evidence-supported defects (quote the conflicting text). Distinguish defects from optional implementation choices. Do not manufacture findings.
-
-## Restrictions
-
-Strictly read-only: do not modify files, run builds, or change git state.
-
-## Output
-
-1. Overall assessment: READY or NEEDS REVISION.
-2. Counts of Critical, Major, Minor findings.
-3. For each genuine finding: evidence and the smallest necessary correction.
-4. A brief assessment of correctness, completeness, feasibility, conciseness.
-5. Confirmation that no files or Git state were modified.
-
-Keep it concise.
+Output: 1) READY or NEEDS REVISION; 2) counts of Critical/Major/Minor; 3) for each finding, evidence and the smallest correction; 4) a brief assessment; 5) confirmation that nothing was modified.
 ```
 
 **Complete review response**
 
 ```text
-1. Overall assessment: READY. No defects that block implementation; one Minor gap.
+1) READY
 
-2. Counts: Critical 0, Major 0, Minor 1.
+2) Critical 0, Major 0, Minor 1
 
-3. Findings
+3) Findings
 
-Minor: generated anchors can leak into fragment content and gather-element copies.
-- Evidence: the spec says "Generated backlinks and their return destinations exist only in the hydrated view and are excluded from cached target content" and "hydration adds a generated anchor to every authored `<xref>`".
-- Gap: Fragment content (layer 3) is stored after `<xref>` hydration (layer 2). A gather element then "re-hydrates each [xref] which hydrated to a link" from that content.
-- Consequence: Unless the anchor is added after the fragment content is cached, or stripped when a gather element re-hydrates its copies, the stored fragment content will contain it. Because the anchor derives from the occurrence's order in the file, adding an `<xref>` earlier in the file would then change fragment content and outdate gathering files for no reason.
-- Correction: in the third bullet (gather-element copies), add "carries no anchor, and the anchor is excluded from `Fragment::content`". This is a one-clause change to the existing wording.
+Minor 1: the new cached record sits outside the stated layer and cache model.
+- Evidence: the backlink text says "The cache therefore also records, per file, its resolved occurrences" and "Backlinks are a layer above layer 1". Cache design, however, says "Each layer depends only on lower-numbered layers" and "Only layers 1 and 3 are cached".
+- Why it matters: the record is cached state, and "resolved" depends on other files' `IdState` (missing, duplicate, or fragment). The backlink layer is never numbered, so the layer list and the "only layers 1 and 3 are cached" sentence no longer describe everything the cache holds.
+- No convergence defect follows from this. A change in `IdState` already outdates the referring file through `dependents`, and `commit_file` then re-diffs the record.
+- Smallest correction: make the cache-design text consistent with the record. Either add the backlink layer as a numbered layer, or amend "Only layers 1 and 3 are cached" to also name the per-file occurrence record.
 
-Optional implementation choices, not defects:
-- Where the backlinks appear inside or after a target.
-- The order of backlinks.
-- Which attribute carries the anchor, and ensuring it is unique and doesn't collide with authored ids. The spec only requires that it not replace an authored attribute and that it survive TinyMCE's sanitizer.
-- The record keeps only "resolved occurrences". Storing every authored occurrence and filtering by `IdState` at render time would be simpler and avoid a dependency on resolution at commit time. The current wording still converges eventually through `dependents`, so this is not a defect.
-- The new backlink layer is described as "a layer above layer 1" but is not added to the numbered list under "Cache design". The sentence "Only layers 1 and 3 are cached" also doesn't mention the new per-file record. Implementers can infer the intent, so I would not change it.
+Optional implementation choices (not defects):
+- The spec doesn't say where backlinks render. Examples are inside the target element, or after it as a sibling block like the gather items. An inline or table-cell target may constrain this. Dehydration must remove them either way, and the intro's "dehydration routes are responsible for removing all cache hydration artifacts" already covers that.
+- The anchor scheme ("for example, from the file and the occurrence's order in it") is left open. Inserting an earlier `<xref>` shifts later anchors and outdates their targets. That is correct and convergent, only chattier.
+- Self-references, where the referring file also defines the target, outdate the file itself. This converges, because a second pass produces an identical record.
 
-4. Assessment
-- Correctness: Sound. Individual backlinks come from per-occurrence anchors. The record diff handles added, removed, deleted and moved referring files, including a second reference to the same id. Excluding backlinks from `Target::inner_html` and cached content means rebuilding a target's file outdates nothing further. A cycle (A refers to B, B refers to A) still terminates, because anchors depend only on the source.
-- Completeness: Covers the assignment, error references, cleaning-unwrapped references, gather-element copies, and dehydration, which removes the anchors. It does not contradict existing text, apart from the minor fragment gap above.
-- Feasibility: Good. It adds one per-file record and reuses the `commit_file` diff pattern already used for `gather_ids`.
-- Conciseness: Good. No new abstractions, and there are no speculative requirements.
+The other checks found no problems:
+- Assignment coverage: each target gets one backlink per authored, resolving `<xref>`.
+- Hydration and dehydration: the added anchor is removed on dehydration (line 62-63), and the generated backlinks are excluded from saved source (line 140-141).
+- Cleaning: the cleaning rules (`<xref>` unwrapped in optional content and target inner HTML) agree with the exclusion of nested and copied `<xref>`s.
+- Gather and fragment copies: a gather element's re-hydrated copy is excluded, which matches layer 5 and the HTML cleaning rule that keeps `data-content` in `Fragment::content`.
+- Outdating: the record diff in `commit_file` is consistent with the reverse-edge rule, and deleted or moved referring files are covered.
+- Termination: backlinks sit outside `Target::inner_html` and `Fragment::content`, so propagation still terminates.
 
-5. Confirmation: I only read files. I did not modify any files or Git state, and I ran no builds.
+4) Assessment: the backlink text is concise and internally consistent with hydration, cleaning, the cache layers and the outdating rules. The only gap is that the new record is not reflected in the layer list in Cache design.
+
+5) Nothing was modified. I only read /Users/kaspi/Desktop/Paradigms/CodeChat_Editor/server/src/processing/cache-spec.md, and ran one grep and one Read on it.
 ```
 
-After this review I applied its one-clause correction to the third bullet; I did not run a fourth round. I judged no part of the response incorrect or irrelevant, so nothing is struck through. The optional choices it lists were left open on purpose.
+After this review I amended the cache design sentence "Only layers 1 and 3 are cached" to name the per-file occurrence record, as its smallest correction suggested; I did not run a fifth round. I judged no part of the response incorrect or irrelevant, so nothing is struck through. The optional choices it lists were left open on purpose.
