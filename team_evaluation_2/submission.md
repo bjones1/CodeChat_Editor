@@ -19,9 +19,27 @@ own sections 7 (Data model) and 8 (Scoring and reports).
 
 #### Build and run test
 
-Not run: our topic is a new application with no existing repository or code
-base, so there is no project to build and run yet. The implementation is part
-of the final submission.
+LLM: Claude Opus 5.5 (`claude-opus-5-5`), in Claude Code, run in a fresh
+clone of the team's fork on Windows.
+
+Prompt: "Verify that you can build and run the project in the current git
+repo."
+
+Result: the build and run worked. The LLM found Rust and Node already
+installed and ran `./bt install`, which installed pnpm and the JavaScript and
+Rust dependencies. Its last step (installing cargo-binstall) failed because
+PowerShell 7 (`pwsh`) is not installed, but nothing the build needs depends on
+that step. After installing cargo-nextest by hand, `./bt build` exited with
+code 0: the Rust code compiled with no errors, the 13 `export_bindings` tests
+passed, and the client and VS Code extension bundled with no TypeScript
+errors. It then started the standalone server
+(`codechat-editor-standalone --port 18080 serve`) and checked it with `curl`:
+`/ping` returned `pong`, the file browser and the editor page for `README.md`
+loaded, the JavaScript bundle and MathJax were served, and `/stop` shut the
+server down cleanly with no errors in its log. Not done: linting
+(`./bt flint`) needs tools from the failed `pwsh` step, and the full test
+suite (`./bt test`) was not run. The team-evaluation app itself has no
+implementation yet; it is part of the final submission.
 
 #### Specification review rounds
 
@@ -357,6 +375,6 @@ implementation and reviews have not been performed yet.
 
 ### Kamila
 
-GitHub userid: (Kamila's GitHub userid)
+GitHub userid: bagdatkamilla
 
 (Same sections as Yuri)
