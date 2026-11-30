@@ -130,6 +130,12 @@ library).
 | 3 | 5 | No factual errors; two wording fixes: only line numbers and indents attributed to "Details", and the cleaner's code, not its comment, named as the complete rules |
 | 4 | 3 | No changes: the round 3 fixes were confirmed and no new findings appeared; all 3 findings repeated earlier ones |
 
+After these rounds, the revision following instructor feedback (see the note at
+the top) trimmed "Rendering a fragment's content" to what is specific to
+Markdown: which blocks and comments the content holds, the absence of a source
+file's layout, and headings keeping their level. The review below covers the
+longer text from before that revision.
+
 #### Last specification review
 
 Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context)
