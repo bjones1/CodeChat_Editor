@@ -702,61 +702,64 @@ pub fn source_lexer(
         return parser(source_code);
     }
     let mut classified_source: Vec<CodeDocBlock> = Vec::new();
-    let mut append_code_doc_block = |indent: &str, delimiter: &str, contents: &str| {
-        // Don't append empty entries.
-        if delimiter.is_empty() && contents.is_empty() {
-            assert_eq!(indent, "");
-            return;
-        }
-        // Define a line as any characters up to an including a newline. If the
-        // contents doesn't end in a newline, then add an extra line. The
-        // reasoning: A string such as "foo" is one line (not zero lines), even
-        // without a final newline. Only the empty string "" is zero lines.
-        let lines = contents.matches('\n').count()
-            + (if contents.chars().last().unwrap_or('\n') == '\n' {
-                0
-            } else {
-                1
-            });
-        let is_code_block = indent.is_empty() && delimiter.is_empty();
-        // See if there's a previous entry to potentially append to.
-        if !classified_source.is_empty() {
-            // See if this is the same type of block.
-            let end = classified_source.len() - 1;
-            match classified_source[end] {
-                CodeDocBlock::DocBlock(ref mut last_doc_block) => {
-                    if last_doc_block.indent == indent && last_doc_block.delimiter == delimiter {
-                        // Yes, so append the provided contents to it. We must
-                        // access the array directly since `last_doc_block`
-                        // provides only a reference.
-                        last_doc_block.contents += contents;
-                        last_doc_block.lines += lines;
-                        return;
+    let mut append_code_doc_block =
+        |indent: &str, delimiter: &str, contents: &str, extra_lines: usize| {
+            // Don't append empty entries.
+            if delimiter.is_empty() && contents.is_empty() {
+                assert_eq!(indent, "");
+                return;
+            }
+            // Define a line as any characters up to an including a newline. If the
+            // contents doesn't end in a newline, then add an extra line. The
+            // reasoning: A string such as "foo" is one line (not zero lines), even
+            // without a final newline. Only the empty string "" is zero lines.
+            let lines = extra_lines
+                + contents.matches('\n').count()
+                + (if contents.chars().last().unwrap_or('\n') == '\n' {
+                    0
+                } else {
+                    1
+                });
+            let is_code_block = indent.is_empty() && delimiter.is_empty();
+            // See if there's a previous entry to potentially append to.
+            if !classified_source.is_empty() {
+                // See if this is the same type of block.
+                let end = classified_source.len() - 1;
+                match classified_source[end] {
+                    CodeDocBlock::DocBlock(ref mut last_doc_block) => {
+                        if last_doc_block.indent == indent && last_doc_block.delimiter == delimiter
+                        {
+                            // Yes, so append the provided contents to it. We must
+                            // access the array directly since `last_doc_block`
+                            // provides only a reference.
+                            last_doc_block.contents += contents;
+                            last_doc_block.lines += lines;
+                            return;
+                        }
+                    }
+                    CodeDocBlock::CodeBlock(ref mut _last_code_block) => {
+                        // Code blocks should never need to be appended to a
+                        // previous entry.
+                        //_last_code_block.push_str(contents);
+                        assert!(
+                            !(indent.is_empty() && delimiter.is_empty()),
+                            "Attempted to append code block contents to a previous entry."
+                        );
                     }
                 }
-                CodeDocBlock::CodeBlock(ref mut _last_code_block) => {
-                    // Code blocks should never need to be appended to a
-                    // previous entry.
-                    //_last_code_block.push_str(contents);
-                    assert!(
-                        !(indent.is_empty() && delimiter.is_empty()),
-                        "Attempted to append code block contents to a previous entry."
-                    );
-                }
             }
-        }
-        // We must append a new entry.
-        classified_source.push(if is_code_block {
-            CodeDocBlock::CodeBlock(contents.to_string())
-        } else {
-            CodeDocBlock::DocBlock(DocBlock {
-                indent: indent.to_string(),
-                delimiter: delimiter.to_string(),
-                contents: contents.to_string(),
-                lines,
-            })
-        });
-    };
+            // We must append a new entry.
+            classified_source.push(if is_code_block {
+                CodeDocBlock::CodeBlock(contents.to_string())
+            } else {
+                CodeDocBlock::DocBlock(DocBlock {
+                    indent: indent.to_string(),
+                    delimiter: delimiter.to_string(),
+                    contents: contents.to_string(),
+                    lines,
+                })
+            });
+        };
 
     // ### Main loop
     //
@@ -922,7 +925,7 @@ pub fn source_lexer(
                         ) {
                             // This is a doc block. Transition from the
                             // preceding code block to this doc block.
-                            append_code_doc_block("", "", code_lines_before_comment);
+                            append_code_doc_block("", "", code_lines_before_comment, 0);
 
                             // Add this doc block by pushing the array
                             // \[whitespace before the inline comment, inline
@@ -939,6 +942,7 @@ pub fn source_lexer(
                                 comment_line_prefix,
                                 matching_group_str,
                                 contents,
+                                0,
                             );
 
                             trace!(
@@ -1212,12 +1216,13 @@ pub fn source_lexer(
                                 {
                                     // Put the `code_lines_before_comment` into
                                     // the code block.
-                                    append_code_doc_block("", "", code_lines_before_comment);
+                                    append_code_doc_block("", "", code_lines_before_comment, 0);
 
                                     // If there's a space at the end of the
                                     // comment body, remove it; also remove the
-                                    // initial space/newline at the beginning of
-                                    // the comment body.
+                                    // first character before dedenting. Restore
+                                    // an opening newline after dedenting so
+                                    // source line positions are preserved.
                                     //
                                     // This `unwrap()` is always safe, since we
                                     // know that `comment_body` starts with a
@@ -1369,8 +1374,21 @@ pub fn source_lexer(
                                         contents
                                     };
 
-                                    // Add this doc block:
-                                    append_code_doc_block(indent, delimiter, dedented_contents);
+                                    let with_opening_newline;
+                                    let contents = if comment_body.starts_with('\n') {
+                                        with_opening_newline = format!("\n{dedented_contents}");
+                                        &with_opening_newline
+                                    } else {
+                                        dedented_contents
+                                    };
+                                    // At EOF the closing delimiter can occupy
+                                    // a line by itself, with no corresponding
+                                    // line left in the extracted Markdown.
+                                    let extra_lines = usize::from(
+                                        post_closing_delimiter_line.is_empty()
+                                            && contents.ends_with('\n'),
+                                    );
+                                    append_code_doc_block(indent, delimiter, contents, extra_lines);
 
                                     // print the doc block
                                     trace!(
@@ -1435,7 +1453,7 @@ pub fn source_lexer(
     }
 
     // Any leftover code is source code.
-    append_code_doc_block("", "", &source_code[current_code_block_index..]);
+    append_code_doc_block("", "", &source_code[current_code_block_index..], 0);
 
     classified_source
 }

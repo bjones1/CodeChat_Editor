@@ -66,6 +66,67 @@ use test_utils::{cast, prep_test_dir};
 // CodeChat, plain, PDF), use hyperlinks, perform edits on code and doc blocks.
 make_test!(test_server, test_server_core);
 
+// Verify the actual TinyMCE plugin finds and replaces a phrase across a
+// generated marker and never finds the marker number itself.
+make_test!(
+    test_search_across_line_marker,
+    test_search_across_line_marker_core
+);
+
+async fn test_search_across_line_marker_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    perform_loadfile(
+        &codechat_server,
+        &test_dir,
+        "test.md",
+        Some(("First line\nsecond line\n".to_string(), 1.0)),
+        true,
+        6.0,
+    )
+    .await;
+    select_codechat_iframe(&driver).await;
+    let content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await?;
+    content.click().await?;
+    let result = driver
+        .execute(
+            r#"
+            const editor = window.tinymce.get(0);
+            const body = editor.getBody();
+            const search = editor.plugins.searchreplace;
+            const marker = [...body.querySelectorAll("l-n")]
+                .find(node => node.textContent === "2");
+            if (!marker) throw new Error("Second-line marker missing");
+
+            const markerMatches = search.find("2", true, false);
+            search.done(false);
+            const phraseMatches = search.find("line second", true, false);
+            if (phraseMatches === 1) search.replace("replacement", true, true);
+            search.done(false);
+            return {
+                markerMatches,
+                phraseMatches,
+                text: body.innerText.trim(),
+                marker: body.contains(marker) ? marker.textContent : null,
+            };
+            "#,
+            vec![],
+        )
+        .await?;
+    assert_eq!(
+        result.json(),
+        &serde_json::json!({
+            "markerMatches": 0,
+            "phraseMatches": 1,
+            "text": "First replacement line",
+            "marker": "2",
+        })
+    );
+    Ok(())
+}
+
 // Some of the thirtyfour calls are marked as deprecated, though they aren't
 // marked that way in the Selenium docs.
 #[allow(deprecated)]
@@ -101,7 +162,7 @@ async fn test_server_core(
     let doc_block_contents = driver.query(By::Css(contents_css)).first().await.unwrap();
     assert_eq!(
         doc_block_contents.inner_html().await.unwrap(),
-        "<p>Test</p>"
+        "<p><l-n>1</l-n>Test</p>"
     );
 
     // Focus it.
@@ -346,7 +407,7 @@ async fn test_server_core(
     let doc_block_contents = driver.query(By::Css(contents_css)).first().await.unwrap();
     assert_eq!(
         doc_block_contents.inner_html().await.unwrap(),
-        "<p>Testfood</p>"
+        "<p><l-n>1</l-n>Testfood</p>"
     );
     let code_line = driver.query(By::Css(code_line_css)).first().await.unwrap();
     assert_eq!(code_line.inner_html().await.unwrap(), "code()bark");
@@ -413,7 +474,7 @@ async fn test_server_core(
     let body_content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await.unwrap();
     assert_eq!(
         body_content.inner_html().await.unwrap(),
-        "<p>A <strong>markdown</strong> file.</p>"
+        "<p><l-n>1</l-n>A <strong>markdown</strong> file.</p>"
     );
 
     // Perform edits.
@@ -487,7 +548,7 @@ async fn test_server_core(
     );
     assert_eq!(
         body_content.inner_html().await.unwrap(),
-        "<p>food A <strong>markdown</strong> file.</p>"
+        "<p><l-n>1</l-n>food A <strong>markdown</strong> file.</p>"
     );
 
     // Wait for a cursor update produced by the edit.
