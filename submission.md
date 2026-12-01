@@ -137,28 +137,80 @@ struck nits concern implementation details beyond a draft specification.
 > * `hoist_fragment_content` runs before `assign_auto_ids` and the walk, so the proposed ordering (hoist, then convert `<p>`s, then walk) is consistent.
 > * Layering and termination: the outline holds only pre-hydration heading HTML. Filetoc lists aren't headings and gather lists aren't walked, so mutual or self-referencing `<filetoc>`s converge.
 
-(Team member 2 name)
+Maria Belyavskaya
 --------------------
 
-GitHub userid: (team member 2's GitHub userid)
+GitHub userid: m4yb3konig
 
 ### Contributions
 
-(Team member 2's contributions)
+Reviewed and refined the Block placement subsection of the Filetocs spec
+(Markdown paragraphs, TinyMCE, and the save round trip) over 3 LLM review
+rounds.
 
 ### Build and run test
 
-(Summarized LLM output)
+`./bt install` first failed because npm had no permission to install pnpm in
+the system prefix, and the user-prefix retry then reached pnpm but failed after
+pnpm's postinstall scripts were blocked. I configured pnpm scripts for the local
+npm user and reinstalled pnpm, after which `./bt install` completed dependency
+installation until `rsync` was missing. `./bt build` was attempted from the
+repository root, but Cargo repeatedly timed out while fetching the
+`bjones1/htmd` and `bjones1/minify-html` git dependencies. The standalone
+server could not be started or tested for the same network timeout while Cargo
+retried fetching `bjones1/minify-html`.
 
 ### Specification review rounds
 
-(Table showing spec review rounds)
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 3        | No Block placement edit: findings concerned listed-ID cache invalidation and outline cleaning, or repeated a broad HTML content-model question outside a minimal wording fix. |
+| 2     | 2        | No Block placement edit: one finding concerned the authored marker-class collision and requires a team design choice; the other concerned invalid heading-ID cache state. |
+| 3     | 3        | No Block placement edit: findings concerned the draft-spec/not-code boundary, duplicate-ID cache invalidation, or missing/ref dehydration wording outside Block placement. |
 
 ### Last specification review
 
-(LLM and prompt used)
+Prompting MAI Code 2 Flash, high effort with
 
-(LLM output, possibly with strikethrough)
+> Review the section named "Filetocs" in server/src/processing/cache-spec.md,
+> writing findings to review.md.
+
+produced the following output; strikethrough indicates LLM output that I deemed
+incorrect or irrelevant. Findings 1 and 2 concern implementation or cache
+behavior outside my owned Block placement subsection, and finding 3 concerns
+missing and empty `ref` behavior in the Details subsection rather than block
+placement.
+
+> **Review findings**
+>
+> ~~* **High — Filetocs are not implemented in the codebase.** The
+> `Filetocs` section specifies cache data, hydration/dehydration walks,
+> block-placement handling, TinyMCE configuration, and tests
+> (`server/src/processing/cache-spec.md:405-445`), but `server/src`,
+> `client/src/tinymce-config.mts`, and their tests contain no `filetoc`
+> element support. In particular, `AMMONIA_OPTIONS` has no `filetoc`
+> tag or `cc-filetoc-paragraph` class, `Target`/`TargetFact` have no
+> heading-outline state, and TinyMCE's custom elements do not include
+> `filetoc`. The feature therefore cannot provide the behavior specified
+> by this section.~~
+>
+> ~~* **High — Duplicate-ID changes leave existing Filetocs stale.** The
+> cache section says `<filetoc>` output also depends on each listed id's
+> `IdState` (`cache-spec.md:391-397`), but it explicitly leaves duplicate
+> additions/removals unresolved with a TODO. Creating or removing a
+> duplicate changes whether an entry should be linked or replaced by a
+> duplicate-ID error even when the defining heading's outline itself is
+> unchanged. This is a user-visible caching bug, not an optional
+> enhancement.~~
+>
+> ~~* **Medium — Missing-`ref` dehydration is contradictory.** The section
+> says dehydration restores the `filetoc`'s `ref` if present
+> (`cache-spec.md:263-264`), while the Details paragraph later says every
+> missing/empty/invalid reference is dehydrated back to
+> `<filetoc ref="id"></filetoc>` (`cache-spec.md:311-314`). It is unclear
+> whether `missing` means an empty attribute, and the latter wording would
+> invent an `id` value. The dehydration rule should explicitly state
+> that a missing ref remains missing and that an empty ref remains empty.~~
 
 (Team member 3 name)
 --------------------
