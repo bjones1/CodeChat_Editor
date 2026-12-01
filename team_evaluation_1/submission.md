@@ -97,15 +97,190 @@ and set up the section ownership and this file.
 
 #### Build and run test
 
-(To be added.)
+The project builds and runs. In a fresh checkout of this branch (Arch Linux,
+Rust 1.100, Node 26, pnpm 12), `./bt install` succeeded except for its last
+step, `rustup component add llvm-tools-preview`, which failed because Rust came
+from the distribution package rather than rustup; that step only matters for
+coverage. Global npm installs went to a local folder, since the npm prefix was
+`/usr`. `./bt build` then finished in about 11 minutes, and the 13
+`export_bindings` tests passed. The run command in `docs/design.md`
+(`cargo run -- start ../README.md` in `server/`) is out of date: `server/` is
+now a library, and the server binary is in `extensions/standalone`.
+`codechat-editor-standalone --port 18080 start` started the server, which
+answered `/ping` and served the file browser, a rendered `README.md`, and the
+client bundles; `codechat-editor-standalone --port 18080 stop` shut it down. No
+tracked file changed.
 
 #### Specification review rounds
 
-(To be added.)
+| Round | Findings | Main changes made                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 20       | The example user is no longer a team member; MSAL behavior corrected (it does not validate the ID token, it raises exceptions, it adds `offline_access` and caches tokens), so the backend checks `aud` and `tid`; logout and the order of the Origin and session checks made consistent; `signin_flows` table; 400 versus 422 and `not_on_roster` in the shared error codes |
+| 2     | 32       | Admin consent arrives as `access_denied` with AADSTS65004; `prompt=select_account` for shared computers; claims read from `id_token_claims`; `msal` version range and links to the OpenID Connect and MSAL sources; sign-in chart reordered to match the steps; tests 4 and 7 rewritten as tables                                                                            |
+| 3     | 13       | Sign-out button and the accepted shared-computer risk; outcome of two sign-ins in two tabs corrected; a 401 from any request shows the sign-in prompt; FastAPI's default 404, 405 and 500 use the error format; `TE_BASE_URL` must be a bare origin; Vite dev server setup; clearer `consent` message; tests for a single-use flow and the MSAL client arguments             |
 
 #### Last specification review
 
-(To be added.)
+Prompting (to be added) with `Review the sections named "Overview" and
+"Sign-in and access control" in team_evaluation_1/spec.md, writing findings to
+review.md` produced the following output; strikethrough indicates output that
+I deemed incorrect or irrelevant.
+
+> Scope: `team_evaluation_1/spec.md`, lines 24-606 (sections "Overview" and
+> "Sign-in and access control"). Line numbers refer to commit `679e5b9`. Other
+> sections were read only to check cross-references.
+>
+> Facts checked against sources: the MSAL 1.38.0 source (`exclude_scopes`,
+> `initiate_auth_code_flow(..., prompt, response_mode)`, the state check raising
+> `ValueError`, the nonce check, and ID-token claims returned without validation
+> per issue 911) and Microsoft's ID token claims reference and AADSTS error code
+> reference. The MSAL and OpenID Connect statements in the section are accurate.
+>
+> Summary: 13 findings; 2 medium, 10 low, 1 trivial.
+>
+> **1. Medium: the data model presumes how edited questions affect runs**
+>
+> Lines 165, 172, 180, 618-619. The overview says that the diagram "fixes the
+> entities and their relationships", with `ANSWER` referring to `QUESTION` and
+> `QUESTION` belonging to `EVALUATION`. "Creating evaluations" still has to
+> decide "what happens to the runs of an evaluation when its questions change".
+> If a run keeps its own copy of the questions (so that editing the evaluation
+> does not change what past answers refer to), the diagram cannot show it:
+> answers would refer to a per-run question, not to `QUESTION`. Either decide
+> here (for example, an evaluation's questions cannot be changed once it has a
+> run, and the organizer copies the evaluation to change them), or say that the
+> diagram may gain a per-run question entity if "Creating evaluations" chooses
+> copies.
+>
+> **2. Medium: sign-out has no screen and keeps the Microsoft session**
+>
+> Lines 107-117, 311-312, 452-454, 507-508. `POST /api/auth/logout` exists, but
+> no screen in the table has a sign-out control, so no section owns the button,
+> where it appears, or what the frontend shows afterwards (presumably the
+> sign-in prompt). The spec uses `prompt=select_account` because of shared
+> computers, yet after signing out, the previous student's account stays signed
+> in at Microsoft. The next person at the same computer sees that account in the
+> account picker and can choose it without a password, then read or change that
+> student's answers. Either, after the 204, have the frontend go to Microsoft's
+> end-session endpoint
+> (`https://login.microsoftonline.com/<TE_TENANT_ID>/oauth2/v2.0/logout` with a
+> `post_logout_redirect_uri` registered in the app registration), accepting that
+> this also signs the user out of Outlook and Teams in that browser, or state
+> that the risk is accepted ~~and tell users on shared computers to close the
+> browser~~.
+>
+> **3. Low: a sign-in in a second tab makes both sign-ins fail**
+>
+> Lines 327-329. The callback "finds the flow by the `te_signin` cookie and
+> deletes it", and only then does `acquire_token_by_auth_code_flow` check the
+> state. If tab A starts a sign-in, tab B starts another (the cookie now names
+> flow B), and tab A's callback arrives first, it finds and deletes flow B, then
+> fails the state check with `failed`. Tab B's callback then finds no flow and
+> fails with `expired`. The text says that only the replaced sign-in fails.
+> Either compare the response's `state` with the stored flow before deleting it
+> and keep the flow on a mismatch, or change the sentence to say that both
+> sign-ins fail and the user tries again.
+>
+> **4. Low: test 3 does not test that a flow is used at most once**
+>
+> Lines 547-548. "Sending the same callback request again redirects to
+> `/signin-error?reason=expired`." The first callback clears `te_signin`, so the
+> test client no longer sends it, and the repeated request exercises the "no
+> cookie" case that test 7 already covers. The deletion of the used flow stays
+> untested. The repeated request should carry the original `te_signin` value
+> explicitly, with the same `code` and `state`.
+>
+> **5. Low: only a 401 from `GET /api/me` leads to the sign-in prompt**
+>
+> Lines 301-305. A session can end while a page is open: after 12 hours without
+> requests, at the 7-day limit, or after signing out in another tab. A later API
+> request then gets 401 `not_signed_in`, and the spec does not say what the
+> frontend does. State that any 401 from the API shows the sign-in prompt with
+> `next` set to the current path. Whether the answers being typed survive is a
+> question for "Student responses".
+>
+> **6. Low: frontend development with Vite's dev server fails the `Origin`
+> check**
+>
+> Lines 84-90, 232-237, 253-254. The usual way to develop the frontend is Vite's
+> dev server (`http://localhost:5173`) proxying `/api` to the backend. Its
+> requests carry `Origin: http://localhost:5173`, so with
+> `TE_BASE_URL=http://localhost:8000` every `POST`, `PUT`, `PATCH`, and `DELETE`
+> gets 403 `bad_origin`. Sign-in also returns to port 8000, which serves the
+> last build instead of the dev server. One sentence would fix it: in
+> development, `TE_BASE_URL` is the dev server's origin ~~and
+> `http://localhost:5173/api/auth/callback` is registered as a redirect URI.~~
+>
+> **7. Low: the error format misses unknown paths, 405, and 500**
+>
+> Lines 86-89, 211-217. "A failed request returns a body of the form `{"error":
+> ...}`", but FastAPI's defaults return `{"detail": "Not Found"}` for an unknown
+> route, `{"detail": "Method Not Allowed"}` for 405, and plain-text `Internal
+> Server Error` for an unhandled exception. Say that an unknown path under
+> `/api/` returns 404 `not_found` in the error format (never `index.html`), and
+> add codes for 405 and 500 (for example `method_not_allowed` and
+> `internal_error`, with a generic message and no exception details).
+>
+> **8. Low: the diagram requires every evaluation to have at least one
+> question**
+>
+> Line 172. `EVALUATION ||--|{ QUESTION` means one or more questions, so a newly
+> created evaluation cannot be empty and the last question cannot be deleted.
+> Since the diagram "fixes" the relationships, this binds "Creating
+> evaluations". Use `||--o{` and leave "at least one question" to "Starting an
+> evaluation" as a rule for starting a run.
+>
+> **9. Low: expired sessions whose cookie is never sent again are never
+> deleted**
+>
+> Lines 435-438, 449-450. A session row is deleted only when a request presents
+> the expired session or the user signs out. Sessions of browsers that were
+> cleared, or whose cookie was replaced by a new sign-in in the same browser,
+> stay in `sessions` forever. Delete expired sessions at sign-in, as `GET
+> /api/auth/login` does for old flows, ~~and delete the session named by an
+> existing `te_session` cookie when the callback replaces it.~~
+>
+> **10. Low: the `consent` message misleads a user who declined consent**
+>
+> Lines 337, 374. Microsoft's error reference describes `AADSTS65004` as "User
+> declined to consent to access the app. Have the user retry the sign-in and
+> consent to the app"; the admin consent workflow sends the same code after the
+> user requests approval. For the first case, "This app is not approved for your
+> account ... otherwise contact the organizer" sends the student to the
+> organizer when trying again and accepting would work. Cover both cases, for
+> example: "You did not accept the app's permission request, or an administrator
+> has not approved the app yet. Try again and accept the request, or try again
+> after an administrator approves it."
+>
+> **11. Low: tests skip the real MSAL client and the API conventions**
+>
+> Lines 524-534, 91-96, 211-217. (a) The stub replaces the dependency that
+> builds `ConfidentialClientApplication`, so no automated test checks its
+> security-relevant arguments: the authority with `TE_TENANT_ID`, the client
+> secret, and `exclude_scopes=["offline_access"]`. A test can patch
+> `msal.ConfidentialClientApplication` and check the arguments that the
+> dependency passes. (b) No test in either section covers the overview's
+> conventions: ~~a body that is not valid JSON gets 400 `bad_request`, a
+> validation error gets 422 with `fields`,~~ an unknown `/api/` path gets a JSON
+> 404, ~~a frontend path such as `/r/abc` gets `index.html`,~~ and `te_session`
+> has no `Secure` when `TE_BASE_URL` starts with `http://`.
+>
+> **12. Low: `TE_BASE_URL` is checked only for presence**
+>
+> Lines 261, 268-270. The redirect URI is `<TE_BASE_URL>/api/auth/callback`, so
+> a value with a trailing slash or a path (`https://te.example.edu/`) produces
+> `https://te.example.edu//api/auth/callback`, and every sign-in fails at
+> Microsoft with `AADSTS50011` (redirect URI mismatch). Require an origin
+> (scheme, host, and optional port, nothing else) and refuse to start otherwise,
+> as for a missing variable.
+>
+> **13. Trivial: two small inconsistencies**
+>
+> * Lines 44-47 and 462: the organizer role lists "closes runs", while the
+>   access rules also give organizers reopening runs.
+> * Lines 150 and 285: the not-on-roster page is drawn as an end (stadium),
+>   and the sign-in error page as a document. Both are pages that end a flow;
+>   draw them with the same shape.
 
 ### Aiym Takimbayeva
 
