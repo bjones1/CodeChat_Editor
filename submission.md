@@ -114,9 +114,10 @@ The additional section addressed the following considerations:
 - Differences in heading discovery inside lists and blockquotes.
 - Verification of content restoration, scrolling, and cursor movement.
 
-The section was refined through one LLM-assisted review round. Two small
-clarifications made the strategy and expected verification outcomes explicit
-without changing the teammate's existing requirements.
+The section was refined through two LLM-assisted review rounds. Small
+clarifications made the strategy, expected verification outcomes, and the
+distinction between section boundaries and folding mechanisms explicit without
+changing the teammate's existing requirements.
 
 ## Compiler / Build-and-Run Test
 
@@ -136,6 +137,7 @@ the review scope.
 | Round | Findings | Main Changes Made |
 | ----- | -------- | ----------------- |
 | 1 | 2 findings | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
+| 2 | 1 minor finding | Clarified that the existing heading hierarchy determines section boundaries independently of the chosen folding mechanism. |
 
 ## Last Specification Review
 
@@ -143,37 +145,35 @@ the review scope.
 
 **Review prompt (recorded review objective):**
 
-> Review only "8. Additional findings and implementation considerations" for
-> clarity, consistency with the existing collapsible-heading requirements, and
-> whether it explains a practical implementation strategy. Report only
-> substantive findings. Do not rewrite the section or introduce additional
-> features.
+> Review only "8. Additional findings and implementation considerations" again
+> for relevant findings and small clarifications. Avoid significant changes or
+> overspecification. Refer to the MDN details element documentation and the
+> CodeMirror language-data reference.
+
+References: [MDN details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
+and [CodeMirror language-data](https://codemirror.net/docs/ref/#language-data),
+with folding behavior documented under
+[foldService](https://codemirror.net/docs/ref/#language.foldService).
 
 ### LLM Review Output (Summarized)
 
-**Finding 1 — Implementation strategy:**
+**Finding — Minor clarification: section boundaries and folding mechanisms:**
 
-The section described references and possible approaches without explicitly
-stating how the contribution would extend the existing implementation.
-
-**Recommendation:**
-
-State that the existing heading-collapse implementation will be extended using
-the specified section boundaries to coordinate code and documentation
-visibility.
-
-**Finding 2 — Verification outcome:**
-
-The section identified scrolling and cursor risks without stating the expected
-result of verification.
+The section listed implementation options without explicitly distinguishing
+how section boundaries are determined from how content is hidden. HTML
+`<details>` hides enclosed content, while CodeMirror's `foldService` accepts a
+function that supplies a foldable range. The existing heading hierarchy still
+determines which content belongs to a section.
 
 **Recommendation:**
 
-State that expanding restores content and that scrolling and cursor movement
-remain usable across folded regions.
+Use the existing heading-boundary rule to determine the content to hide; HTML
+disclosure elements or CodeMirror folding support provide the visibility
+mechanism.
 
-Both findings were addressed with small additions to Section 8. No additional
-review round or successful build/run verification is claimed.
+The finding was addressed with one sentence added to Section 8. No further
+substantive findings emerged in Round 2. This review does not establish
+successful build/run verification.
 
 ---
 

@@ -228,6 +228,10 @@ Extend the existing heading-collapse implementation, using the specified
 section boundaries to coordinate visibility across documentation and code
 blocks.
 
+Use the existing heading-boundary rule to determine the content to hide; HTML
+disclosure elements or CodeMirror folding support provide the visibility
+mechanism.
+
 * HTML [`<details>` and `<summary>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
   provide a useful disclosure model: the label remains visible while the
   contents are hidden. If used, the initial `open` state must match the
