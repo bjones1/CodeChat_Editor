@@ -21,7 +21,8 @@ type HeadingInfo = {
     label: string;
     id: string;
     level: number;
-    childIndex: number;
+    childIndex: number; // one-based index within its own parent container
+    parent: Element;
 };
 
 let instanceCounter = 0;
@@ -42,17 +43,27 @@ let headingKeyCounter = 0;
  * UI keys exist only in memory and are never serialized into source HTML.
  */
 export function collectHeadings(root: HTMLElement, previous: readonly HeadingInfo[]): HeadingInfo[] {
-    const elements = Array.from(root.children);
-    const nodes = elements.filter(
-        (element): element is HTMLElement =>
-            element instanceof HTMLElement && element.matches(HEADING_SELECTOR),
-    );
-    const current = nodes.map((element) => ({
+    // Markdown headings may occur inside list items and blockquotes, not only
+    // directly below the editor root. Retain the parent for local folding.
+    const nodes: { element: HTMLElement; parent: Element; childIndex: number }[] = [];
+    const visit = (parent: Element) => {
+        const children = Array.from(parent.children ?? []);
+        children.forEach((child, index) => {
+            if (!(child instanceof HTMLElement)) return;
+            if (child.matches(HEADING_SELECTOR)) {
+                nodes.push({ element: child, parent, childIndex: index + 1 });
+            }
+            visit(child);
+        });
+    };
+    visit(root);
+    const current = nodes.map(({ element, parent, childIndex }) => ({
         element,
+        parent,
         label: `${element.tagName}:${element.textContent?.trim().replace(/\s+/g, " ") ?? ""}`,
         id: element.id,
         level: getHeadingLevel(element),
-        childIndex: elements.indexOf(element) + 1,
+        childIndex,
         key: "",
     }));
     const seenKeys = new Set<string>();
@@ -152,20 +163,47 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
             if (!button) continue;
             button.style.left = `${Math.max(0, rect.left - 25)}px`;
             button.style.top = `${rect.top + 2}px`;
-            button.hidden = rect.bottom < 0 || rect.top > window.innerHeight;
+            // A heading inside a collapsed ancestor has no rendered boxes.
+            // Hide its external control rather than leave it at (0, 0) where
+            // it would overlap other buttons and remain keyboard-focusable.
+            const hasBox = headings[i].element.getClientRects().length > 0;
+            button.hidden = !hasBox || rect.bottom < 0 || rect.top > window.innerHeight;
         }
     };
 
+    // Generate a selector for a parent container using its DOM path from
+    // the TinyMCE root. No attributes/styles are written to editable descendants,
+    // so hiding sections cannot be serialized into document Markdown.
+    const pathToParent = (parent: Element): string | undefined => {
+        const indices: number[] = [];
+        let current: Element | null = parent;
+        while (current !== root) {
+            const ancestor: Element | null = current.parentElement;
+            if (!ancestor) return undefined;
+            const index = Array.from(ancestor.children).indexOf(current);
+            if (index < 0) return undefined;
+            indices.unshift(index + 1);
+            current = ancestor;
+        }
+        return `[data-cc-collapse-host="${instanceId}"]` +
+            indices.map((index) => ` > :nth-child(${index})`).join("");
+    };
+
     const applyVisibility = () => {
-        const directChildCount = root.children.length;
         const selectors: string[] = [];
-        headings.forEach((heading, index) => {
+        headings.forEach((heading) => {
             if (!collapsed.has(heading.key)) return;
-            const end = sectionEnd(headings, index, directChildCount);
+            // A heading inside a blockquote or list item folds only siblings
+            // in that container, never paragraphs outside its parent.
+            const siblings = headings.filter((other) => other.parent === heading.parent);
+            const index = siblings.indexOf(heading);
+            const end = sectionEnd(siblings, index, heading.parent.children.length);
             if (end <= heading.childIndex) return;
+            const prefix = pathToParent(heading.parent);
+            if (!prefix) return;
             const start = heading.childIndex + 1;
             selectors.push(
-                `[data-cc-collapse-host="${instanceId}"] > :nth-child(n+${start}):nth-child(-n+${end})`,
+                `${prefix} > :nth-child(n+${start}):nth-child(-n+${end})`,
             );
         });
         style.textContent = selectors.length

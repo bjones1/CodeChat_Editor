@@ -60,3 +60,21 @@ test('inserting another equal heading resets ambiguous matching rather than fold
     const after = [heading('10:1', 10, 1, 'Overview'), heading('45:1', 45, 1, 'Overview'), heading('80:1', 80, 1, 'Overview')];
     assert.deepEqual([...remap(before, after, ['10:1'])], []);
 });
+
+test('unchanged duplicate count does not transfer state to a sibling after inserting paragraphs', () => {
+    const before = [heading('0:1', 0, 1, 'Overview'), heading('0:3', 0, 3, 'Overview')];
+    const after = [heading('0:3', 0, 3, 'Overview'), heading('0:5', 0, 5, 'Overview')];
+    assert.deepEqual([...remap(before, after, ['0:3'])], []);
+});
+
+test('a unique label takes priority over an old positional address', () => {
+    const before = [heading('0:1', 0, 1, 'Section A')];
+    const after = [heading('0:1', 0, 1, 'Section X'), heading('0:3', 0, 3, 'Section A')];
+    assert.deepEqual([...remap(before, after, ['0:1'])], ['0:3']);
+});
+
+test('stable same-block duplicate signatures can retain distinct fold states', () => {
+    const before = [heading('0:1', 0, 1, 'Overview'), heading('0:3', 0, 3, 'Overview')];
+    const after = [heading('0:1', 0, 1, 'Overview'), heading('0:3', 0, 3, 'Overview')];
+    assert.deepEqual([...remap(before, after, ['0:3'])], ['0:3']);
+});

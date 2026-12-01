@@ -121,34 +121,62 @@ export function remapMixedCollapsedKeys(
             ? after.filter((h) => h.label === old.label && h.level === old.level)
             : [];
         const labelIsUnique = beforeSameLabel.length === 1 && afterSameLabel.length === 1;
-        // If one of several equal headings is deleted/added, the nearest
-        // remaining equal heading is NOT necessarily the same heading. In
-        // that ambiguous case, deliberately discard the collapsed state.
-        const ambiguousDuplicateChange = beforeSameLabel.length > 1 &&
-            beforeSameLabel.length !== afterSameLabel.length;
-        if (ambiguousDuplicateChange && byId.length === 0) continue;
         const byLabel = labelIsUnique
             ? available.filter((candidate) => candidate.label === old.label)
             : [];
-        const byPosition = available.filter((candidate) =>
-            (candidate.blockFrom === mappedLeft || candidate.blockFrom === mappedRight) &&
-            candidate.childIndex === old.childIndex &&
-            // Same-name duplicates should be matched only by their mapped
-            // position; don't fall back to an unrelated renamed heading.
-            (!old.label || candidate.label === old.label || beforeSameLabel.length === 1),
-        );
+
+        // Repeated labels do not by themselves identify a particular heading.
+        // A same-block duplicate may change its child index when paragraphs
+        // are inserted before it; even an unchanged number of duplicates is
+        // not evidence of continuity. Only preserve an exact stable signature
+        // for a duplicate when the indices of *all* same-label headings in
+        // its mapped block are unchanged. Otherwise default to expanded.
+        const duplicate = beforeSameLabel.length > 1 || afterSameLabel.length > 1;
+        // Adding/removing one same-label heading makes all of its surviving
+        // siblings ambiguous without a stable explicit ID.
+        if (duplicate && beforeSameLabel.length !== afterSameLabel.length &&
+            byId.length === 0) continue;
+        let byStableDuplicate: MixedHeading[] = [];
+        if (duplicate && old.label) {
+            const sameOldBlock = beforeSameLabel
+                .filter((h) => h.blockFrom === old.blockFrom)
+                .map((h) => h.childIndex).sort((a, b) => a - b);
+            const matchingBlocks = [mappedLeft, mappedRight];
+            for (const blockFrom of new Set(matchingBlocks)) {
+                const sameNewBlock = afterSameLabel
+                    .filter((h) => h.blockFrom === blockFrom)
+                    .map((h) => h.childIndex).sort((a, b) => a - b);
+                // Each block must have the same heading-index signature.
+                // This is deliberately conservative: an ambiguous edit resets
+                // fold state instead of collapsing the wrong section.
+                if (sameOldBlock.length === 0 ||
+                    sameOldBlock.length !== sameNewBlock.length ||
+                    sameOldBlock.some((index, i) => index !== sameNewBlock[i])) {
+                    continue;
+                }
+                byStableDuplicate = available.filter((candidate) =>
+                    candidate.blockFrom === blockFrom &&
+                    candidate.childIndex === old.childIndex &&
+                    candidate.label === old.label,
+                );
+                if (byStableDuplicate.length === 1) break;
+            }
+        }
+
+        const byPosition = !duplicate && byLabel.length === 0
+            ? available.filter((candidate) =>
+                (candidate.blockFrom === mappedLeft || candidate.blockFrom === mappedRight) &&
+                candidate.childIndex === old.childIndex)
+            : [];
+
+        // Prefer a unique ID, then a unique heading label. Position is the
+        // last resort for a rename without an ID; a new heading at the old
+        // position must not steal the state of a known, relocated heading.
         const candidates = byId.length > 0 ? byId
-            : byPosition.length > 0 ? byPosition : byLabel;
-        if (candidates.length === 0) continue;
-        const distance = (candidate: MixedHeading) =>
-            Math.min(
-                Math.abs(candidate.blockFrom - mappedLeft),
-                Math.abs(candidate.blockFrom - mappedRight),
-            ) * 10 + Math.abs(candidate.childIndex - old.childIndex);
-        const selected = [...candidates].sort((a, b) =>
-            distance(a) - distance(b) || a.blockFrom - b.blockFrom ||
-            a.childIndex - b.childIndex,
-        )[0];
+            : byLabel.length > 0 ? byLabel
+                : duplicate ? byStableDuplicate : byPosition;
+        if (candidates.length !== 1) continue;
+        const selected = candidates[0];
         result.add(selected.key);
         claimed.add(selected.key);
     }
