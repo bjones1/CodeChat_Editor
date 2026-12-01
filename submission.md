@@ -41,7 +41,7 @@ The specification was refined through three LLM-assisted review rounds. The revi
 ### Other Team Members
 
 - **Koshkinbayeva Aidana:** Individual draft contribution and commit identifier pending confirmation.
-- **Kuanyshbekov Madi:** Individual draft contribution and commit identifier pending confirmation.
+- **Kuanyshbekov Madi:** See the individual draft contribution and review below.
 - **Shyngysuly Sanzhar:** Individual draft contribution and commit identifier pending confirmation.
 
 ## Compiler / Build-and-Run Test
@@ -92,6 +92,87 @@ Consolidate the duplicated requirements while retaining the following behavior:
 - If a heading cannot be matched unambiguously, it should default to expanded.
 
 No other substantive contradictions were identified within the reviewed scope.
+
+---
+
+# Draft Submission — Kuanyshbekov Madi
+
+## Contributions
+
+### Kuanyshbekov Madi
+
+**GitHub userid:** `makuanyshbekov`
+
+Added a concise implementation strategy, reference findings, and verification
+considerations to [Section 8 of the specification](docs/design.md#8-additional-findings-and-implementation-considerations).
+
+The additional section addressed the following considerations:
+
+- Extending the existing implementation using the specified heading boundaries.
+- HTML disclosure behavior and preservation of independent section states.
+- CodeMirror folding references for mixed code/documentation sections.
+- Differences in heading discovery inside lists and blockquotes.
+- Verification of content restoration, scrolling, and cursor movement.
+
+The section was refined through three LLM-assisted review rounds. Small
+clarifications made the strategy, expected verification outcomes, and the
+distinction between section boundaries and folding mechanisms explicit without
+changing the teammate's existing requirements.
+
+## Compiler / Build-and-Run Test
+
+**Draft-stage status:** Build and run verification has not been performed for
+this documentation contribution.
+
+The prompt "Verify that
+you can build and run the project in the current git repo." has not yet been
+executed for this contribution; the teammate's results elsewhere in this
+document are separate evidence.
+
+## Specification Review Rounds
+
+Only the added Section 8 was reviewed; the existing requirements were outside
+the review scope.
+
+| Round | Findings | Main Changes Made |
+| ----- | -------- | ----------------- |
+| 1 | 2 findings | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
+| 2 | 1 minor finding | Clarified that the existing heading hierarchy determines section boundaries independently of the chosen folding mechanism. |
+| 3 | 1 minor finding | Simplified the boundary clarification to keep the visibility mechanism an implementation choice. |
+
+## Last Specification Review
+
+**LLM:** GPT-6 (Codex)
+
+**Review prompt (recorded review objective):**
+
+> Review only "8. Additional findings and implementation considerations" again
+> for relevant severe, medium, or minor findings and small clarifications.
+> Avoid significant changes or overspecification. Refer to the MDN details
+> element documentation and the CodeMirror language-data reference.
+
+References: [MDN details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
+and [CodeMirror language-data](https://codemirror.net/docs/ref/#language-data),
+with folding behavior documented under
+[foldService](https://codemirror.net/docs/ref/#language.foldService).
+
+### LLM Review Output (Summarized)
+
+**Finding — Minor wording issue: preserve implementation choice:**
+
+The statement that HTML disclosure elements or CodeMirror folding support
+"provide the visibility mechanism" sounded like a required implementation
+choice, despite the section's intent to leave implementation choices open.
+
+**Recommendation:**
+
+Use the existing heading-boundary rule to determine the content to hide,
+independently of the chosen visibility mechanism.
+
+The finding was addressed by simplifying the existing sentence in Section 8.
+No severe or medium findings were identified in Round 3. This is a wording
+improvement, not a demonstrated functional defect; the review does not
+establish successful build/run verification.
 
 ---
 
