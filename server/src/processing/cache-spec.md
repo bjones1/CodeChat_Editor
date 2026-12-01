@@ -140,16 +140,15 @@ things</h3>` is a `Target` with the `data-gather` attribute. It becomes a list
 of the content of fragments it refers to after hydration by the cache. An
 example fragment tag, after cache hydration: `<fragment id="id1"
 contenteditable="false">See <a href="path/to/gather#bar">Bazzy things</a>, <a
-href="path/to/another/gather#zap">Zappy things</a></fragment>`. A fragment's
-content by default includes the content of the current doc block and the content
-of the following code/doc block; in a Markdown document, a fragment's content is
-determined by the rules in
-[markdown-fragments-spec.md](markdown-fragments-spec.md) (in Markdown,
-`following` counts top-level blocks rather than code/doc blocks). Fragments may
-include the `following` attribute to enclose a specific number of the following
-code/doc blocks; for example, `<fragment id="bar" following="3"></fragment>`
-includes the current doc block along with the next 3 code/doc blocks;
-`following` must be a whole number.
+href="path/to/another/gather#zap">Zappy things</a></fragment>`. In a source
+file, a fragment's content by default includes the content of the current doc
+block and the content of the following code/doc block. Fragments may include the
+`following` attribute to enclose a specific number of the following code/doc
+blocks; for example, `<fragment id="bar" following="3"></fragment>` includes the
+current doc block along with the next 3 code/doc blocks; `following` must be a
+whole number. In a Markdown document, a fragment instead encloses a section of
+top-level blocks, and `following` counts top-level blocks; see
+[markdown-fragments-spec.md](markdown-fragments-spec.md).
 
 Details:
 
