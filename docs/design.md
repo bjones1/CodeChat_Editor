@@ -108,8 +108,7 @@ These form a set of high-level requirements to guide the project.
   * A report view: an extended gathering element that operates more like a
     query, producing nested, hierarchical results from the codebase.
 
-  * Headings can be collapsed, which code code and doc blocks until the next
-    same-level heading.
+  * Headings can be collapsed, hiding all content, including nested headings, code blocks, and doc blocks, until the next heading of the same or a higher level.
 
   * A graph view: shows the entire document as a directed graph of hyperlinks.
 
@@ -157,6 +156,101 @@ These form a set of high-level requirements to guide the project.
 --------------------------------------
 
 The requirements expand on the vision by providing additional details.
+### Collapsible headings
+
+The CodeChat Editor shall allow users to collapse and expand sections of a document by interacting with a control displayed next to each heading.
+All headings shall initially be displayed in the expanded state when a document is first opened.
+
+#### 1. Collapse and expand controls
+
+- Each rendered Markdown heading, from level 1 to level 6, shall display a collapse/expand control.
+- The control shall indicate whether the corresponding section is currently expanded or collapsed.
+- Clicking an expanded heading's control shall collapse its section.
+- Clicking a collapsed heading's control shall expand its section.
+- The heading itself shall remain visible in both states.
+
+#### 2. Section boundaries
+
+A heading's section consists of all content following that heading, up to but not including the next heading of the same or a higher level.
+
+For example, collapsing a level 2 heading shall hide its paragraphs, code blocks, and nested level 3 through level 6 headings. It shall not hide the next level 2 or level 1 heading.
+
+If no subsequent heading of the same or a higher level exists, the section continues to the end of the document.
+Only headings recognized by the Markdown parser shall define collapsible sections. Heading-like text inside fenced code blocks shall not be treated as a heading.
+
+A heading with no content before the next heading of the same or a higher level shall still display a collapse/expand control. Collapsing an empty section shall update the control to its collapsed state without hiding any unrelated content. Expanding it shall restore the control to its expanded state.
+
+#### 3. Nested headings
+
+- Collapsing a parent heading shall hide all content belonging to its section, including nested headings and their content.
+- Expanding the parent shall restore its section.
+- Nested headings shall retain their previous expanded or collapsed states while the parent section is collapsed.
+- Collapsing one heading shall not affect independent sections outside its boundaries.
+
+#### 4. Code blocks and document blocks
+
+- All code blocks and documentation blocks within a collapsed section shall be hidden.
+- Expanding the section shall restore those blocks without modifying their contents.
+- The collapse operation shall affect visibility only and shall not delete or rewrite source content.
+
+#### 5. User interaction
+
+- Collapse and expand controls shall be operable with a mouse and keyboard.
+- The current expanded or collapsed state shall be available to assistive technologies.
+- A user shall be able to repeatedly collapse and expand a section without losing content.
+- Each collapse/expand control shall be keyboard-focusable and activated using Enter or Space. Its accessible name and expanded state shall be exposed to assistive technologies.
+
+#### 6. Document updates
+
+When a document is edited, the displayed heading structure and the boundaries of collapsible sections shall reflect the updated document. Collapsing and expanding shall not alter the Markdown source.
+
+A heading's expanded or collapsed state shall be preserved when the editor can associate the heading before and after an edit using its existing document identity information. If the heading cannot be matched unambiguously, its state shall default to expanded. This requirement does not prescribe a new heading identification mechanism.
+
+#### 7. Verification scenarios
+
+The implementation shall be verified using the following scenarios:
+
+1. Collapse a heading containing a paragraph and verify that the paragraph becomes hidden.
+2. Expand the same heading and verify that its content becomes visible again.
+3. Collapse a parent heading containing nested headings and verify that all nested content becomes hidden.
+4. Collapse a heading containing code blocks and verify that the code blocks become hidden without modification.
+5. Verify that a heading of the same or a higher level remains visible when the preceding section is collapsed.
+6. Collapse a nested heading, collapse its parent, then expand the parent and verify that the nested heading retains its collapsed state.
+7. Verify that the controls can be activated using a keyboard.
+8. Edit a document's heading structure and verify that subsequent collapse operations use the updated section boundaries.
+
+#### 8. Additional findings and implementation considerations
+
+These notes supplement the existing requirements and leave implementation
+choices open.
+
+Extend the existing heading-collapse implementation, using the specified
+section boundaries to coordinate visibility across documentation and code
+blocks.
+
+Use the existing heading-boundary rule to determine the content to hide,
+independently of the chosen visibility mechanism.
+
+* HTML [`<details>` and `<summary>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
+  provide a useful disclosure model: the label remains visible while the
+  contents are hidden. If used, the initial `open` state must match the
+  expanded-by-default requirement. A shared `name` creates an exclusive
+  accordion, which would conflict with independent sections. Any generated
+  disclosure markup must preserve the existing source-preservation requirement.
+* CodeMirror's [language-data](https://codemirror.net/docs/ref/#language-data)
+  package lists available language descriptions; folding support is documented
+  under [`codeFolding`](https://codemirror.net/docs/ref/#language.codeFolding)
+  and [`foldService`](https://codemirror.net/docs/ref/#language.foldService).
+  These are options to evaluate for mixed code/documentation sections, whose
+  heading boundaries may span several editor blocks.
+* The current implementation discovers headings inside lists and blockquotes
+  in Markdown-only mode, but only direct-child headings in mixed mode. Check
+  these cases against the existing heading requirements. Browser verification
+  should also cover scrolling and cursor movement across large collapsed
+  sections: the current mixed-mode implementation hides code lines with CSS,
+  and the focused tests do not establish correct editor layout behavior.
+  Verify that expanding a section restores its content and that scrolling
+  and cursor movement remain usable across folded regions.
 
 ### <a id="specification-code-blocks-and-doc-blocks"></a>Code blocks and doc blocks
 
