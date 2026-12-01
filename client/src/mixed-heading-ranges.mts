@@ -13,6 +13,8 @@ export type MixedHeading = {
     level: number;
     blockFrom: number;
     childIndex: number; // one-based direct child index in the HTML doc block
+    label?: string; // heading text, used to recognize it after edits
+    id?: string; // heading ID, when supplied by the document
 };
 
 export type MixedBlock = {
@@ -78,4 +80,57 @@ export function getMixedFoldPlan(
         if (from < to) codeSpans.push({ from, to });
     }
     return { docSlices, codeSpans };
+}
+
+/**
+ * Preserve collapsed headings across CodeMirror transactions that shift source
+ * positions or rebuild doc blocks. A heading's offset/child index is a
+ * presentation address, not a permanent identity.
+ *
+ * Prefer an explicitly supplied heading ID, then matching heading text and
+ * level near the mapped position. As a fallback, an exactly corresponding
+ * block and child index can retain state after a heading is renamed. Never
+ * assign one old heading to multiple new headings.
+ */
+export function remapMixedCollapsedKeys(
+    before: readonly MixedHeading[],
+    after: readonly MixedHeading[],
+    collapsedKeys: ReadonlySet<string>,
+    mapPosition: (position: number, assoc: -1 | 1) => number,
+): Set<string> {
+    const result = new Set<string>();
+    const claimed = new Set<string>();
+    for (const old of before) {
+        if (!collapsedKeys.has(old.key)) continue;
+        const mappedLeft = mapPosition(old.blockFrom, -1);
+        const mappedRight = mapPosition(old.blockFrom, 1);
+        const available = after.filter((candidate) =>
+            candidate.level === old.level && !claimed.has(candidate.key),
+        );
+        const byId = old.id
+            ? available.filter((candidate) => candidate.id === old.id)
+            : [];
+        const byLabel = old.label
+            ? available.filter((candidate) => candidate.label === old.label)
+            : [];
+        const byPosition = available.filter((candidate) =>
+            (candidate.blockFrom === mappedLeft || candidate.blockFrom === mappedRight) &&
+            candidate.childIndex === old.childIndex,
+        );
+        const candidates = byId.length > 0 ? byId
+            : byLabel.length > 0 ? byLabel : byPosition;
+        if (candidates.length === 0) continue;
+        const distance = (candidate: MixedHeading) =>
+            Math.min(
+                Math.abs(candidate.blockFrom - mappedLeft),
+                Math.abs(candidate.blockFrom - mappedRight),
+            ) * 10 + Math.abs(candidate.childIndex - old.childIndex);
+        const selected = [...candidates].sort((a, b) =>
+            distance(a) - distance(b) || a.blockFrom - b.blockFrom ||
+            a.childIndex - b.childIndex,
+        )[0];
+        result.add(selected.key);
+        claimed.add(selected.key);
+    }
+    return result;
 }

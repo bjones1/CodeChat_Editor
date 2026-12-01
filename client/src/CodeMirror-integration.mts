@@ -102,7 +102,7 @@ import {
 import { assert } from "./assert.mjs";
 import { showToast } from "./show_toast.mjs";
 import { CursorPosition } from "./rust-types/CursorPosition";
-import { getMixedFoldPlan } from "./mixed-heading-ranges.mjs";
+import { getMixedFoldPlan, remapMixedCollapsedKeys } from "./mixed-heading-ranges.mjs";
 import type { MixedHeading, MixedBlock } from "./mixed-heading-ranges.mjs";
 
 // Globals
@@ -1637,6 +1637,8 @@ type MixedFoldState = {
 function computeMixedFoldState(
     state: EditorState,
     collapsed: ReadonlySet<string>,
+    previousHeadings?: readonly MixedHeading[],
+    mapPosition: (position: number, assoc: -1 | 1) => number = (pos) => pos,
 ): MixedFoldState {
     const blocks: MixedBlock[] = [];
     const headings: MixedHeading[] = [];
@@ -1656,15 +1658,21 @@ function computeMixedFoldState(
                     level: Number(child.tagName.slice(1)),
                     blockFrom: iter.from,
                     childIndex: i + 1,
+                    label: child.textContent?.trim() ?? "",
+                    id: child.id || undefined,
                 });
             }
         }
     }
-    // Discard fold state for headings that were deleted or moved during edits.
-    const validKeys = new Set(headings.map((heading) => heading.key));
-    const currentCollapsed = new Set(
-        [...collapsed].filter((key) => validKeys.has(key)),
-    );
+    // Heading positions/child indices may shift after editing. Match headings
+    // using their identity or visible text before discarding old fold state.
+    const currentCollapsed = previousHeadings !== undefined
+        ? remapMixedCollapsedKeys(
+            previousHeadings, headings, collapsed, mapPosition,
+        )
+        : new Set(
+            [...collapsed].filter((key) => headings.some((h) => h.key === key)),
+        );
     const plan = getMixedFoldPlan(
         blocks, headings, currentCollapsed, state.doc.length,
     );
@@ -1719,7 +1727,18 @@ const mixedFoldField = StateField.define<MixedFoldState>({
             if (collapsed.has(key)) collapsed.delete(key);
             else collapsed.add(key);
         }
-        return computeMixedFoldState(tr.state, collapsed);
+        // While applying an upstream text diff, docBlockFreezeAnnotation
+        // intentionally prevents doc block offsets from being mapped. Respect
+        // that here; the next transaction installs the new doc blocks.
+        const freeze = tr.annotation(docBlockFreezeAnnotation) !== undefined;
+        return computeMixedFoldState(
+            tr.state,
+            collapsed,
+            old.headings,
+            (position, assoc) => freeze
+                ? position
+                : tr.changes.mapPos(position, assoc),
+        );
     },
     provide: (field) =>
         EditorView.decorations.from(field, (value) => value.lineDecorations),
