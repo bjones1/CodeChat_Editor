@@ -3,8 +3,8 @@ Project 2 submission
 
 Team name: Enhanced cross-references 2
 
-Team: Pavel Shegay, Viacheslav Sokolov, Arsen Zhanserkenov. Arsen Sailau did
-not take part in this submission.
+Team: Pavel Shegay, Viacheslav Sokolov. Arsen Zhanserkenov and Arsen Sailau
+did not take part in this submission.
 
 The specification is the new and changed sections of
 [cache-spec.md](server/src/processing/cache-spec.md) which let an `<xref>`
@@ -24,7 +24,11 @@ Cross-references), the attribute rule allowing `id` on an `<xref>`, `id="*"`
 for an `<xref>`, the error rules for an invalid, duplicate, or nested `id` and
 for `ref` errors, what the Server's sanitizer and TinyMCE must allow, the
 dehydration of the backlink markup and of the `<xref>`, and the rationale for
-this design with the alternatives it rejects.
+this design with the alternatives it rejects. After the lecture: the rewritten
+Cache design layers 1-5 with the convergence argument, the bidirectional
+cross-reference entry in the state checked for differences, the new fields of
+the `Xref` struct in `cache.rs` (structure and default values only), and the
+fixes for the CodeRabbit review of the pull request.
 
 #### Build and run test
 
@@ -60,15 +64,22 @@ compile and run the project in the current git repo.` produced:
 | 6 | 2 (1 deferred to a later section, 1 rejected) | No changes; which elements carry `cc-backlinks` is decided with the backlink markup. |
 | 7 | 1 (accepted) | Rationale: the rejection of source-written backlinks now rests on the hydration model and distinguishes the user-selected `SaveOnScan` writes. |
 | 8 | 0 | No changes. |
+| 9 | 5 from the CodeRabbit review of PR #168 (5 accepted) | A change in the `IdState` of an id defined by a bidirectional cross-reference outdates its defining files and its target's file, so a duplicate created or removed in another file updates both the error and the backlink. Backlink text: visible content is tested on the cleaned text, not the markup. Backlink markup: never placed inside an `<a>`; the copied backlink text may keep the elements cleaning allows. |
+| 10 | 5 (1 accepted, 4 rejected) | After the lecture's changes (rewritten Cache design layers 1-5 with the convergence argument, a "Bidirectional cross-reference" entry in the state checked for differences, and new `Xref` fields in `cache.rs`): an `<xref>` with an invalid `id` is cached as one-way and leaves the reverse-edge diff, outdating its target's file. ~~1-4: `cache.rs` lacks the logic for the new fields, `IdState` counting, the reverse-edge diff, and the duplicate-`id` cascade~~ (implementation is out of scope for the draft; the lecture required only the `Xref` structure with default values, and the spec defines this logic). |
+| 11 | 0 | No changes. |
 
 #### Last specification review
 
-Prompting Copilot Fusion, Standard, in VS Code with `Review round 8: only the
-staged rewrite of the "Writing backlinks into the target's source" bullet in
-the "Bidirectional cross-references" subsection of
-server/src/processing/cache-spec.md. Check it against the Consumer section
-(SaveOnScan) and "Missing and duplicate ids". Do not edit files. List numbered
-findings, or say that there are none.` produced:
+Prompting Copilot Fusion, Standard, in VS Code with `Review round 11: only the
+two newest uncommitted edits. (1) In server/src/processing/cache-spec.md, the
+last sentences of the "Bidirectional cross-reference" entry in the list of
+state checked for differences (Cache design), about an <xref> whose id is
+invalid. (2) In server/src/processing/cache.rs, the doc comment of
+Xref::_own_id. Check them against the "Invalid `id`" and "Reverse edge" rules
+in the "Bidirectional cross-references" section. This is a draft
+specification: missing implementation logic in cache.rs is out of scope. Do
+not edit files. List numbered findings, or say that there are none.`
+produced:
 
 > No findings.
 
@@ -114,23 +125,3 @@ to the original xref id. Do not edit files. List numbered findings, or say
 there are none.` produced:
 
 > No findings.
-
-### Arsen Zhanserkenov
-
-GitHub userid: Zhanserkenov
-
-#### Contributions
-
-TODO (Arsen Zh.).
-
-#### Build and run test
-
-TODO (Arsen Zh.).
-
-#### Specification review rounds
-
-TODO (Arsen Zh.).
-
-#### Last specification review
-
-TODO (Arsen Zh.).
