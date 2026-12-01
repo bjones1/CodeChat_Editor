@@ -142,11 +142,12 @@ example fragment tag, after cache hydration: `<fragment id="id1"
 contenteditable="false">See <a href="path/to/gather#bar">Bazzy things</a>, <a
 href="path/to/another/gather#zap">Zappy things</a></fragment>`. A fragment's
 content by default includes the content of the current doc block and the content
-of the following code/doc block; fragments are not allowed in Markdown documents
-(in this case, the fragment content consists of an error message). Fragments may
-include the `following` attribute to enclose a specific number of the following
-code/doc blocks; for example, `<fragment id="bar" following="3"></fragment>`
-includes the current doc block along with the next 3 code/doc blocks;
+of the following code/doc block; in a Markdown document, a fragment's content is
+determined by the rules in [markdown-fragments-spec.md](markdown-fragments-spec.md).
+Fragments may include the `following` attribute to enclose a specific number of
+the following code/doc blocks; for example,
+`<fragment id="bar" following="3"></fragment>` includes the current doc block
+along with the next 3 code/doc blocks;
 `following` must be a whole number.
 
 Details:
