@@ -12,9 +12,10 @@ GitHub userid: `jacobtimmons03-cyber`
 
 #### Contributions
 
-I wrote the initial specification for backlinks to each referring occurrence,
-including how they update after reprocessing and how generated navigation stays
-out of the authored source.
+I wrote the initial specification for backlinks to individual referring
+occurrences, coordinated independent reviews of the combined team draft, and
+corrected the requirements for off-screen navigation, authored-content
+preservation, and layer-2 dependencies.
 
 #### Build and run test
 
@@ -30,10 +31,18 @@ A GET request to `http://127.0.0.1:8080/ping` returned HTTP 200 with body
 
 #### Specification review rounds
 
+Rounds 1 and 2 covered my initial specification. Rounds 3–7 covered the branch
+as team contributions were combined. Counts include only technical findings.
+
 | Round | Findings | Main changes made |
 | --- | --- | --- |
 | 1 | 0 critical, 0 major, 0 minor | None. The reviewer marked the draft READY. |
 | 2 | 0 critical, 0 major, 0 minor | No corrections. READY. |
+| 3 | 0 critical, 0 major, 0 minor | No technical corrections required. Teammate documentation was pending. |
+| 4 | 0 critical, 0 major, 3 minor | Amir resolved inconsistencies in outdating, anchor scope, and backlink labels. |
+| 5 | 0 critical, 2 major, 1 minor | Corrected off-screen navigation, authored-content preservation, and layer-2 dependencies. Also removed trailing whitespace. |
+| 6 | 0 critical, 0 major, 0 minor | Independent review verified all previous technical corrections. |
+| 7 | 0 critical, 0 major, 0 minor | Final combined technical assessment was READY. No further changes required. |
 
 #### Last specification review
 
@@ -42,55 +51,102 @@ Review model: GPT-6.2 Astra High
 **Exact review prompt**
 
 ```text
-# Enhanced Cross-References 1 — Independent Specification Review, Round 2
+# Enhanced Cross-References 1 — Final Independent Combined Branch Review, Round 7
 
-Independently review my committed final-project draft specification.
+Perform a final independent, read-only review of the complete team draft specification and submission branch.
 
-## Context
+## Repository
 
-- Project: Enhanced Cross-References 1
-- Submission: Draft
-- Repository: `C:\Users\jacob\OneDrive\Desktop\Literate Programming\CodeChat_Editor`
+- Path: `C:\Users\jacob\OneDrive\Desktop\Literate Programming\CodeChat_Editor`
 - Branch: `enhanced-cross-references-1`
-- Baseline: `061a0a1d1adec084b949bfa204ac0f67e7cc3cdb`
-- Current commit: `d42d7db`
-- Specification: `server/src/processing/cache-spec.md`
+- Instructor baseline: `061a0a1d1adec084b949bfa204ac0f67e7cc3cdb`
+- Current committed checkpoint: `581403ce757a2a6934a427155cc4361e48db6fd0`
+- Working tree: Unstaged specification corrections in `server/src/processing/cache-spec.md`
 
-Official assignment:\
-[https://github.com/bjones1/literate-programming-book/blob/main/class_notes-MSU.md#week-13](https://github.com/bjones1/literate-programming-book/blob/main/class_notes-MSU.md#week-13)
+## Official assignment
 
+- [https://github.com/bjones1/literate-programming-book/blob/main/class_notes-MSU.md#week-13](https://github.com/bjones1/literate-programming-book/blob/main/class_notes-MSU.md#week-13)
+- [https://github.com/bjones1/literate-programming-book/blob/main/project_2.md](https://github.com/bjones1/literate-programming-book/blob/main/project_2.md)
+- [https://github.com/bjones1/literate-programming-book/blob/main/project_2_submission_template.md](https://github.com/bjones1/literate-programming-book/blob/main/project_2_submission_template.md)
 
-
-The instructor requires cross-reference targets to include links back to each referring cross-reference.
-
-## Review
-
-Review only the newly added specification paragraphs against the baseline. Inspect surrounding specifications and directly relevant source code as necessary.
+The assignment requires enhancing the CodeChat Editor cross-reference system so that cross-reference targets include links back to each referring cross-reference.
 
 
+
+This is the draft specification submission, not the final implementation.
+
+## Review scope
+
+Inspect the complete working-tree diff against the instructor baseline, including all four teammates' contributions and the unstaged specification corrections.
+
+
+
+Examine directly relevant source code, existing specifications, and tests as necessary.
+
+
+
+Independently assess the combined specification rather than relying on previous review verdicts.
+
+## Technical review
 
 Evaluate:
 
-- Assignment coverage.
-- Technical correctness and feasibility.
-- Individual backlink navigation.
-- Cache and reprocessing consistency.
-- Hydration and dehydration compatibility.
-- Preservation of existing functionality and authored source.
-- Essential missing behavior or contradictions.
-- Specification simplicity and conciseness.
+- Assignment coverage and technical correctness.
+- Consistency across all four teammates' contributions.
+- One backlink per resolving authored reference occurrence.
+- Same-file, cross-file, and off-screen navigation.
+- Reference removal, modification, relocation, and retargeting.
+- Cache dependencies, occurrence records, outdating, and cache-layer consistency.
+- Anchor generation and collision handling.
+- Hydration, dehydration, and authored-content preservation.
+- Compatibility with existing cross-reference and fragment-backlink behavior.
+- Internal contradictions and essential missing behavior.
+- Implementation feasibility within the existing architecture.
+- Specification necessity, clarity, and conciseness.
+
+Verify that the previous corrections concerning outdating, anchor scope, backlink labels, off-screen navigation, authored-content preservation, and layer-2 dependencies remain intact.
+
+## Submission and repository review
+
+Separately verify:
+
+- All four members' contribution records and authored commits.
+- Individual build-and-run summaries.
+- Review history tables and last-review evidence.
+- Recorded model names and any disclosed attribution limitations.
+- Consistency with the official draft rubric.
+- Absence of unrelated or unintended repository changes.
+- Whitespace integrity across the complete baseline diff.
+
+Jacob's Rounds 3–7 have not yet been added to submission.md. This is a known pending documentation update.
+
+
+
+Amir has been notified of previously identified documentation issues. Report their current status separately.
+
+
+
+The final team pull request remains pending.
 
 ## Engineering constraints
 
-I want this work to be clean, efficient, and concise.
+The specification must remain clean, efficient, concise, and functionally and structurally safe.
 
 
 
-Prefer the smallest functionally and structurally safe solution. Avoid bloated specifications, unnecessary implementation details, speculative requirements, new abstractions, and architectural changes.
+Prefer the smallest correct solution.
 
 
 
-Report only genuine, evidence-supported defects. Distinguish actual defects from optional implementation decisions.
+Do not recommend unnecessary implementation details, architectural changes, abstractions, dependencies, speculative requirements, or specification bloat.
+
+
+
+Preserve all four teammates' legitimate contributions.
+
+
+
+Report only genuine, evidence-supported defects. Distinguish actual defects from optional improvements.
 
 
 
@@ -106,42 +162,37 @@ Do not modify files, implement code, execute builds, install dependencies, fetch
 
 
 
-Do not review unrelated existing defects or another team's specification.
+Do not review unrelated pre-existing defects or treat the absence of implementation as a defect.
 
 ## Output
 
 Return:
 
-1. Overall assessment: READY or NEEDS REVISION.
-2. Critical, Major, and Minor finding counts.
-3. Evidence and the smallest necessary correction for each genuine finding.
-4. Brief assessment of correctness, completeness, feasibility, and conciseness.
-5. Confirmation that no files or Git state were modified.
-
-If no genuine defects exist, report zero findings and READY.
-
-
-
-Keep the review concise. Stop after completing the review.
+1. Final combined technical assessment: READY or NEEDS REVISION.
+2. Critical, Major, and Minor technical finding counts.
+3. Evidence, file locations, and smallest necessary corrections for any genuine findings.
+4. Assessment of assignment coverage, technical correctness, feasibility, and conciseness.
+5. Confirmation that previous technical corrections remain intact.
+6. Separate documentation and repository findings.
+7. Individual and team submission readiness.
+8. Exact reviewed HEAD and working-tree state
+9. Confirmation that no files or Git state were modified.
+If no genuine technical defects exist, report zero findings and READY.
+Keep the response concise. Stop after completing the review.
 ```
 
 **Complete review response**
 
 ```text
-**Round 2 assessment — READY**\
-Critical findings: **0** · Major: **0** · Minor: **0**. No corrections needed.
-
-
-
-The two paragraphs added in `d42d7db` satisfy the assignment. The `guide.md` example makes individual navigation testable: two references in one paragraph produce two backlinks, each returns to its own occurrence, and removing one removes only its backlink.
-
-
-
-The strategy is feasible. The server records authored cross-references in document order, and the client can navigate to individual anchors. The draft preserves existing resolution rules, requires affected targets to update on reprocessing, and confines generated navigation to the hydrated view. It gives an implementer enough guidance while leaving anchor naming and cache bookkeeping open.
-
-
-
-I reviewed the committed specification against baseline `061a0a1`. The working tree was clean. No files or Git state were modified.
+Round 7 combined technical assessment — READY.
+Critical 0 · Major 0 · Minor 0. No further specification corrections are needed. The team submission remains pending.
+The draft meets the assignment with a testable example: two resolving <xref> elements in one paragraph produce two backlinks, each returning to its own occurrence. The per-file occurrence records also cover cross-file references, removal, relocation, and retargeting. Rendering backlinks after fragment capture keeps generated navigation out of gathered copies. The added detail is justified by these behaviors, and the strategy is feasible within the existing cache and hydration architecture.
+All six previous technical corrections remain intact. cache-spec.md:140–214 preserves authored elements with identical markup, limits anchors to resolving authored occurrences, distinguishes backlink labels from fragment labels, requires exact navigation to off-screen occurrences, and updates same-file targets in the current pass. It also requires deterministic handling of anchor collisions. Lines 357–358 include local reference order and document IDs among the layer-2 inputs.
+Individual submission readiness
+All four members have authored commits, contribution records, build-and-run summaries, review tables, and last-review prompt and response blocks.
+MemberCommitsDocumentation statusJacob2Update pending. submission.md:35–40 ends at Round 2 and records GPT-6.2 Astra High for that review. Add Rounds 3–7 and replace the last-review evidence with Round 7’s prompt, response, and confirmed model.Amir1Corrections pending. His recorded model is Claude Opus 5 (1M context). Remove the generalization about teammates’ models at line 200. Correct line 206’s deletion claim: cache.rs:880 commits empty facts when removing a file. Condense the multi-sentence summaries at lines 206–211 to the rubric’s one sentence per round, preserving the quoted review.Anuar2READY. Two rounds and Claude Sonnet 5.5 are documented.Dias2READY. Four rounds are documented. Line 459 discloses that Claude Sonnet 5.5 was inferred from the sonnet alias because the subagent did not report its resolved model ID.
+Repository and team status. Reviewed enhanced-cross-references-1 at HEAD 581403ce757a2a6934a427155cc4361e48db6fd0, including the unstaged corrections to server/src/processing/cache-spec.md. That was the only working-tree change, and nothing was staged. The complete diff against baseline 061a0a1 contains only the specification and submission.md and passes the whitespace check. The reviewed corrections still need to be committed, the two documentation updates remain open, and the draft PR to the instructor’s fork is pending.
+No files or Git state were modified during this review.
 ```
 
 ### Amir Adilov
