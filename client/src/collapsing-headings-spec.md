@@ -20,12 +20,12 @@ CodeChat Editor. If not, see
 Collapsing headings spec
 ========================
 
-Each heading in a document gets an icon beside it that collapses its section:
-all content after the heading and before the next heading of the same or a
-higher level, including subheadings, doc blocks and code blocks. The heading
-itself stays visible. The icon then changes to an expand icon, which shows the
-section again. This lets a reader fold away the parts of a long document or
-source file they aren't working on.
+Each heading in a document gets a disclosure marker (▾) before its text that
+collapses its section: all content after the heading and before the next heading
+of the same or a higher level, including subheadings, doc blocks and code
+blocks. The heading itself stays visible. The marker then changes to ▸, which
+shows the section again. This lets a reader fold away the parts of a long
+document or source file they aren't working on.
 
 Collapsing changes only what the Client shows. Document content sent to the
 Server or IDE, and the saved file, contains no collapse controls or state.
@@ -178,20 +178,22 @@ Examples
 code block. Examples whose Document cell starts with "Source file:" describe a
 source file; every other example is a Markdown document. Each example starts
 with every section shown unless its Document cell specifies otherwise. Results
-describe visible content and any observable save or synchronization behavior.
- 
-These examples show the main behavior. Unusual cases are covered by tests
-instead of being listed here; for example, the cursor move in rule 2, saves and
-dirty state in source files, new headings, undo and redo, and TinyMCE's search.
-See the Client tests in [CodeChatEditor-test.mts](CodeChatEditor-test.mts) and
-the browser tests in [overall](../../server/tests/overall/).
- 
+describe visible content and any observable save or synchronization behavior;
+`…` is CodeMirror's fold placeholder (rule 5).
+
+These examples show the main behavior. Unusual cases, such as the cursor move in
+rule 2, saves and dirty state in source files, new headings, undo and redo, and
+TinyMCE's search, aren't listed here. The implementation must add tests for
+them, and for the examples, to the Client tests in
+[CodeChatEditor-test.mts](CodeChatEditor-test.mts) or, where a test needs the
+Server, to the browser tests in [overall](../../server/tests/overall/).
+
 | # | Document | Action | Expected result |
 | -- | -- | -- | -- |
 | 1 | `H1 A`, `p1`, `H2 B`, `p2`, `H1 C`, `p3` | Collapse A | `H1 A`, `H1 C`, `p3` |
 | 2 | Same as 1 | Collapse B, collapse A, expand A | `H1 A`, `p1`, `H2 B`, `H1 C`, `p3` (B stays collapsed) |
-| 3 | Source file: doc block [`H1 A`, `p1`], `code1`, doc block [`H2 B`], `code2`, doc block [`H1 C`] | Collapse A | Doc block [`H1 A`], doc block [`H1 C`] |
-| 4 | Source file: doc block [`H2 A`, `p1`], `code1`, doc block [`p2`, `H2 B`, `p3`] | Collapse A | Doc block [`H2 A`], doc block [`H2 B`, `p3`] |
+| 3 | Source file: doc block [`H1 A`, `p1`], `code1`, doc block [`H2 B`], `code2`, doc block [`H1 C`] | Collapse A | Doc block [`H1 A`], `…`, doc block [`H1 C`] |
+| 4 | Source file: doc block [`H2 A`, `p1`], `code1`, doc block [`p2`, `H2 B`, `p3`] | Collapse A | Doc block [`H2 A`], `…`, doc block [`H2 B`, `p3`] |
 | 5 | Same as 1, initially clean | Collapse A, then expand A without editing | No document content sent; no dirty state |
 | 6 | Same as 1 | Collapse A, edit p3, wait for autosave | Outgoing document HTML and the saved file equal those from the same edit with A shown; p1, B and p2 remain in the document |
 | 7 | Same as 3, A collapsed | The IDE moves the cursor into `code1` | A opens; the cursor is in `code1` |
@@ -230,10 +232,12 @@ Implementation
   update recreates the view and its `foldState`. Restore collapsed state by
   heading key after each path (rule 9), without inserting fold state into the
   content used as the next diff's base. Then open any restored section that
-  still hides the cursor (rule 7): `foldState` clears a fold only when a
-  transaction sets the selection, so include `unfoldEffect` for that fold in
-  the same transaction; in Markdown documents, leave that section's
-  `<details>` open.
+  still hides the cursor (rule 7), and only those sections. `foldState` clears
+  a fold only when a transaction sets the selection, so include `unfoldEffect`
+  for that section's fold in the same transaction. A cursor hidden inside a
+  doc block has no fold over it: clear the heading's collapsed state, so that
+  `DocBlockWidget.eq` returns false and the block is redrawn. In Markdown
+  documents, leave that section's `<details>` open.
   Existing heading ids serve cross-references and must remain unchanged.
 * **Cursor, scroll and edits:** in source files, setting CodeMirror's
   selection to the IDE's cursor line opens the folds around it (rule 7).
