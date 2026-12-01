@@ -26,6 +26,9 @@ inside a list) belongs to its top-level block.
   inside a heading, that heading is the closest one, and it is included in the
   fragment. Skipped heading levels (a `###` directly under a `#`) make no
   difference: only the numeric levels are compared.
+* **Only top-level headings count.** A heading nested inside another block (a
+  list item or block quote) is neither the "closest heading" nor a
+  section-ending heading; it is ordinary content of its top-level block.
 * **`following="N"`.** The fragment encloses the block containing the tag plus
   the next `N` top-level blocks, regardless of headings. `N` must be a whole
   number; `following="0"` encloses only the block containing the tag. A value
@@ -107,6 +110,7 @@ names a target rather than a fragment.
 * A fragment tag in the last block of the document encloses only that block.
 * A tag inside a code block or inline code is literal text, not a fragment.
 * Nested block quotes and lists count as one top-level block.
+* A heading inside a list item or block quote never starts or ends a section.
 
 ### Why this design
 
