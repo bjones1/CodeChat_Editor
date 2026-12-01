@@ -1254,23 +1254,23 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                             // TinyMCE's own init happens to put it (its start).
                             // Anchoring on a text node instead keeps the
                             // walk -- and thus the edge placement -- intact.
-                            // The first child of a block is often a hidden
-                            // line marker (`<l-n>`); step over it, so that the
-                            // caret isn't put in hidden text.
+                            // Skip hidden line markers in the direction of
+                            // the walk, including at the end of the block.
                             // <fragment id="cc-fI5iKBnJat"></fragment>
                             let edgeNode: Node = contents;
-                            while (
-                                atEnd ? edgeNode.lastChild : edgeNode.firstChild
-                            ) {
-                                edgeNode = atEnd
-                                    ? edgeNode.lastChild!
-                                    : edgeNode.firstChild!;
-                                if (
-                                    edgeNode.nodeName === "L-N" &&
-                                    edgeNode.nextSibling
-                                ) {
-                                    edgeNode = edgeNode.nextSibling;
+                            while (true) {
+                                let child = atEnd
+                                    ? edgeNode.lastChild
+                                    : edgeNode.firstChild;
+                                while (child?.nodeName === "L-N") {
+                                    child = atEnd
+                                        ? child.previousSibling
+                                        : child.nextSibling;
                                 }
+                                if (!child) {
+                                    break;
+                                }
+                                edgeNode = child;
                             }
                             if (edgeNode.nodeType === Node.TEXT_NODE) {
                                 const offset = atEnd

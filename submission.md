@@ -591,7 +591,69 @@ Output: "I'd call the implementation ready for submission. The rust checks pass 
 
 GitHub userid: aarginbekov
 
-TBA
+#### Contributions
+
+Ran specification review round 9 and implementation review rounds 12–14,
+clarified the marker expectations, fixed caret placement at doc-block edges,
+and repaired the browser search test.
+
+#### Specification review rounds
+
+Round 9 is recorded in the draft section above. The test table now lists the
+marker numbers for code or raw HTML, display math and metadata separately.
+
+#### Last specification review
+
+Round 9 (OpenAI GPT-6 in Codex). See the prompt and output in the draft section.
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 12 | 1 confirmed caret bug | Checked the existing CodeMirror edge walk against browser DOM ranges. Changed the walk to skip consecutive markers in the direction of entry and keep its element fallback. |
+| 13 | 1 broken regression test | Added the missing Markdown and TOC fixtures, used TinyMCE's existing `get(0)` API, and checked that replacement leaves the marker in the editor DOM. |
+| 14 | 0 additional findings in the reviewed patch | Rechecked the edge offsets and marker-only fallback in Chrome and reran the browser search test. Updated the spec to describe both edge directions. |
+
+#### Last implementation review
+
+LLM: OpenAI GPT-6 (Codex).
+
+Prompt: "Re-review the CodeMirror doc-block edge walk after the line-marker
+fix. Check leading and trailing markers, consecutive markers, marker-only
+blocks and ordinary text in both edge directions. Distinguish this walk
+from re-translation selection restoration. Check whether the browser
+search regression reaches its assertions and verifies that replacement keeps
+the marker in the editor DOM. Report remaining issues in these changes."
+
+Output:
+
+> No additional finding in the edge walk. The loop now skips marker
+> siblings in the direction of traversal and stops at the existing
+> element-anchored fallback when there is no text along the edge. A
+> standalone Chrome DOM check of the range-placement code passed all
+> seven cases after the fix. Five failed before the fix: consecutive
+> leading markers, trailing markers, consecutive trailing markers and
+> both edges of a marker-only block. A single leading marker and an
+> ordinary end-of-text range passed before and after the fix.
+>
+> The browser search test now loads both fixtures and uses `tinymce.get(0)`
+> to access the editor. It checks that marker digits do not match, that a
+> phrase spans the marker, and that the marker is still in the editor DOM
+> after replacement.
+>
+> The DOM check exercises the range-placement code directly. Full
+> keyboard navigation and `restoreSelection` after re-translation
+> are outside that check. `restoreSelection` still uses child indices
+> with a one-sibling adjustment. No changes to selection serialization
+> are part of this patch.
+
+#### Verification
+
+On Windows, the final workspace run with three test threads reported 234
+passed, one failed and six ignored. The search regression passed, including
+the assertion that the marker remained in the editor DOM. The one failure,
+`test_edit_preserves_cursor_scroll_in_large_doc_block`, passed when rerun on
+its own. The separate builder test passed.
 
 ### Aslan Tasmagambetov
 

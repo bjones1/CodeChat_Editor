@@ -93,8 +93,8 @@ async fn test_search_across_line_marker_core(
     let result = driver
         .execute(
             r#"
-            const body = arguments[0];
-            const editor = window.tinymce.editors.find(e => e.getBody() === body);
+            const editor = window.tinymce.get(0);
+            const body = editor.getBody();
             const search = editor.plugins.searchreplace;
             const marker = [...body.querySelectorAll("l-n")]
                 .find(node => node.textContent === "2");
@@ -109,10 +109,10 @@ async fn test_search_across_line_marker_core(
                 markerMatches,
                 phraseMatches,
                 text: body.innerText.trim(),
-                marker: marker.textContent,
+                marker: body.contains(marker) ? marker.textContent : null,
             };
             "#,
-            vec![content.to_json()?],
+            vec![],
         )
         .await?;
     assert_eq!(

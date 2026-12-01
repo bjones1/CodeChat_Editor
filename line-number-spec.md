@@ -123,10 +123,11 @@ Client changes
 * The pnpm patch for TinyMCE 8.10.1 makes Find and Replace skip marker
   subtrees without ending a text search section. A query can span the
   marker, and marker digits are excluded from search.
-* `CodeMirror-integration.mts`: the walk which puts the caret at the start of
-  a doc block entered from above skips a marker, so the caret doesn't land in
-  hidden text. So does `restoreSelection` in `CodeChatEditor.mts` after a
-  re-translation, which can add a marker to a block made in the Client.
+* `CodeMirror-integration.mts`: the walk which puts the caret at the start or
+  end of a doc block skips line markers in the direction of the walk. There is
+  an element-anchored fallback when no text is found. `restoreSelection` in
+  `CodeChatEditor.mts` also steps over a marker with a following sibling
+  after a re-translation.
 
 Tests
 -----
@@ -137,7 +138,9 @@ In `server/src/processing/tests.rs` (exact expected HTML) and
 | Input | Expected |
 | --- | --- |
 | Markdown: two prose lines, blank line, `# Head` | Markers 1 and 2 in the `<p>`, 4 in the `<h1>` |
-| Prose on lines 1 and 7 around a fenced code block on 3-5; a metadata block on lines 1-3, then prose | Markers 1 and 7 only; same with a raw HTML block and with `$$` display math (marker on its first line); marker 5 only after the metadata block |
+| Prose on lines 1 and 7 around a fenced code or raw HTML block on lines 3-5 | Markers 1 and 7 only |
+| Prose on lines 1 and 7 around `$$` display math on lines 3-5 | Markers 1, 3 and 7 |
+| Metadata block on lines 1-3, then prose on line 5 | Marker 5 only |
 | Two JavaScript block comments with openers on their own lines, followed by a later doc block | Markers 2 and 5 inside the comments, then 8 in the later doc block |
 | Browser: find and replace a phrase across a marker, then inspect the result | The marker number is excluded from search, the phrase matches across the marker, and replacement preserves the marker |
 | Hard break (two spaces, `\`, `<br>`), list continuation, block quote | One marker per line, inside the `<p>`, `<li>` or quote |
