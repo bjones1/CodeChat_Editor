@@ -124,12 +124,25 @@ screen-reader access in round 4.
 #### Build and run test
 
 OpenAI Codex (GPT-6) checked "Verify that you can build and run the project in
-the current git repo." on Windows at 0833262 on 1 December 2026: running
-`.\bt.ps1 build` stopped at the wrapper's `cargo run` command because `cargo`
-was not found in PATH (nor at the usual user `.cargo/bin/cargo.exe` location).
-The wrapper returned exit code 0 despite that error; this is not a successful
-build. The Server could not be built or started by this check, so neither the
-build nor run is verified. No global tools were installed or `bt install` run.
+the current git repo." on Windows at 8b9e51e on 1 December 2026. After the
+initial missing-Cargo failure, installed Rust/Cargo 1.100.1 with official
+rustup, Visual C++ Build Tools 2022 and Windows SDK, and cargo-nextest 0.9.152;
+installed Client and extension dependencies with `pnpm install
+--frozen-lockfile` (pnpm 11.25.0, Node 22.14.0). Did not run `bt install`.
+
+* **Build:** `.\bt.ps1 build` compiled the workspace and exported the bindings,
+  bundled the Client and PDF viewer, generated `hashLocations.json`, and passed
+  the Client's TypeScript check. The extension's native Rust module also
+  compiled. The subsequent `@napi-rs/cli` 3.10.12 packaging step repeatedly
+  reported "Failed to clean up filesystem reconciliation metadata" and did
+  not finish; the build process was stopped and its generated temporary
+  metadata files removed. Therefore the complete build, including extension
+  packaging and its final TypeScript check, is not verified. One Rust warning
+  was reported at `server/src/webserver.rs:2023`.
+* **Run:** started the built standalone Server on port 18080 after the Client
+  assets were generated; `GET /ping` returned HTTP 200 with `pong`, then stopped
+  the test process. This verifies Server startup, not an interactive UI test.
+* Did not run the full test suite or change project source or lock files.
 
 #### Specification review rounds
 
