@@ -248,32 +248,50 @@ in `.gitignore`; I staged my two files by path so it stays out of the commit.
 
 Review model: Claude Opus 5, 1M-context variant (`claude-opus-5[1m]`), default
 effort, run as a read-only subagent of Claude Code with a fresh context each
-round. (My teammates used Claude Sonnet 5.5; I report the model I actually
-used.) Each round was told what the previous round had found and fixed, and was
-asked to judge the new wording as critically as the old.
+round. Each teammate reports the model they used in their own section. Each
+round was told what the previous round had found and fixed, and was asked to
+judge the new wording as critically as the old.
 
 | Round | Findings | Main changes made |
 | --- | --- | --- |
-| 1 | 8 (0 critical, 3 major, 5 minor) | "Labeled like a fragment backlink" was backwards — a fragment backlink's text is the gather element's inner HTML, not a file name; the record diff never outdated a same-file target, the only case non-project files have; container placement unspecified although a target may be a void element; the anchor missing from the canonical hydrated form; no collision rule; the layer-1 dependency claim unsupported; deleted files never committed, so "its new record is empty" had no mechanism; two redundancies. |
-| 2 | 7 (0, 3, 4) | Two defects my round-1 fixes introduced: the anchor stored in a `data-backlink` attribute, which a URL fragment cannot address, with a collision rule that then made no sense; and a `<div>` sibling that the HTML parser moves for inline, list and table targets. Also: the layer rationale contradicted "Cache design"; backlinks from one file were indistinguishable; the gather-list container already occupies "immediately after the target"; anchors on non-resolving references. |
-| 3 | 7 (0, 2, 5) | Both majors again in my own placement sentence: a displaced container had nothing identifying its target (two `<li>` targets share one `<ul>`), and "nearest ancestor which can accept it" read literally puts the container after `<body>`. Also: `<xref>` does have content, so the link-text rationale was wrong; the record's source ordering was load-bearing but unstated; my placement examples named the wrong elements; redundancy. |
-| 4 | 9 (0, 3, 6) | The anchor example ("the occurrence's order in the file") would shift every later anchor on one insertion, so the record diff would outdate the defining file of nearly every id referenced below the edit. Backlink order was nondeterministic — `IdEntry::dependents` is a `HashSet` and `gathers_referencing` sorts for exactly that reason. The reverse-edge section still claimed bidirectionality was unique to gather elements. Plus container wording, `data-target`'s purpose, numbering scope, redundancy, and a termination reason that ignored the now-cached record. |
-| 5 | 8 (0, 3, 5) | A target inside a fragment carried its backlink container into every gather list rendering that fragment — the exclusion list named only cached target content and saved source. My termination sentence denied the section's own indirection example. Layer 5 claimed to depend on the record "and nothing else" while labelling a lead link with layer-1 inner HTML. Also: cleaning was the wrong reason for displacement, the diff ignored duplicated and undefined ids, and the anchor's resolution path was unstated. |
-| 6 | 7 (0, 2, 5) | My round-2 claim "dehydration strips an `id` from an `<xref>` already" is false — `dehydrating_walk_node` removes only `contenteditable` and `data-content`; it is *hydration* that keeps only `ref`, so the anchor would have been saved into the source. And backlink hydration read gather-list output (a higher layer) while its `Fragment::content` exclusion had no mechanism, since the cleaner removes content by tag and cannot drop a `<div>` by class. Plus `FileEntry::xrefs` already exists and should be extended rather than duplicated, the displacement reason doesn't hold for list items, `data-target` had no consumer, and two redundancies. |
+| 1 | 8 (0 critical, 3 major, 5 minor) | Fixed a backwards analogy to fragment backlinks, a record diff which never outdated a same-file target (the only case non-project files have), container placement left unspecified although a target may be void, the anchor missing from the canonical hydrated form, a missing collision rule, an unsupported layer-1 dependency claim, ~~a deletion case with no mechanism behind it~~ (struck below), and two redundancies. |
+| 2 | 7 (0, 3, 4) | Fixed two defects my round-1 corrections had introduced — the anchor stored in a `data-backlink` attribute, which a URL fragment cannot address, and a `<div>` sibling which the HTML parser moves for inline, list and table targets — plus a layer rationale contradicting "Cache design", backlinks from one file being indistinguishable, a container claiming the position the gather list already occupies, and anchors on non-resolving references. |
+| 3 | 7 (0, 2, 5) | Rewrote my own placement sentence again, because a displaced container identified nothing (two `<li>` targets share one `<ul>`) and "nearest ancestor which can accept it" read literally puts the container after `<body>`, and corrected the link-text rationale (`<xref>` does have content), the record's unstated but load-bearing source ordering, two wrongly named elements, and a redundancy. |
+| 4 | 9 (0, 3, 6) | Derived the anchor from the occurrence's ordinal among that file's references to the same id, since "the occurrence's order in the file" would shift every anchor below an insertion and so outdate the defining file of nearly every id referenced there, and made backlink order deterministic (`IdEntry::dependents` is a `HashSet`, which is why `gathers_referencing` sorts), alongside the reverse-edge claim, container wording, `data-target`, numbering scope, a termination reason and a redundancy. |
+| 5 | 8 (0, 3, 5) | Excluded backlink containers from `Fragment::content`, since a target inside a fragment otherwise carried its container into every gather list rendering that fragment, and fixed a termination sentence which denied the section's own indirection example, layer 5's "and nothing else" dependency claim, the displacement rationale, the diff's silence on duplicated and undefined ids, and the anchor's unstated resolution path. |
+| 6 | 7 (0, 2, 5) | Removed my false round-2 claim that dehydration already strips an `<xref>`'s `id` — `dehydrating_walk_node` removes only `contenteditable` and `data-content`, so the anchor would have been saved into the author's source — renumbered backlink hydration as layer 6 so that it renders last (the cleaner removes content by tag and cannot drop a `<div>` by class), extended the existing `FileEntry::xrefs` rather than duplicating it, and dropped `data-target`, which had no consumer. |
 
-Nothing is struck through in any round: every finding was supported by quoted
-text or by the code, and I verified each one against the spec or
-`server/src/processing/` before applying it. Three of the six rounds found
-defects introduced by the previous round's corrections, which is the main thing
-I would report about this process — a single review round would have left the
-section worse than it started in at least two places.
+One finding is struck through. Round 1's minor 4 argued that the draft's
+sentence "A deleted or moved referring file is covered the same way, since its
+new record is empty" had no mechanism, because "A deleted file is never
+committed ... with no commit or diff". That premise is false:
+`Cache::remove_file` calls `commit_file(path, None, FileFacts::default())`
+(`server/src/processing/cache.rs:874-883`), which is exactly a commit with an
+empty record, so the sentence was sound as written. The wording the finding
+asked for is accurate and more explicit, and is what the spec says today, but
+the reason it gave for the change was wrong — and I repeated that wrong reason
+here until Jacob's round-7 review caught it.
+
+Every other finding was supported by quoted text or by the code, and I verified
+each one against the spec or `server/src/processing/` before applying it. Three
+of the six rounds found defects introduced by the previous round's corrections,
+which is the main thing I would report about this process — a single review
+round would have left the section worse than it started in at least two places.
 
 #### Last specification review
 
-Round 6 is the last review performed. Its seven findings were applied after it
-ran, so the text now in this branch differs from the text it read in those
-seven places; the layer list in "Cache design" was renumbered as its Major 2
-asks, with `<xref>` backlink hydration now layer 6, rendering last.
+Round 6 is the last review I ran. Its seven findings were applied after it ran,
+so the text now in this branch differs from the text it read in those seven
+places; the layer list in "Cache design" was renumbered as its Major 2 asks,
+with `<xref>` backlink hydration now layer 6, rendering last.
+
+This text was reviewed twice more as part of the combined branch, by Jacob and
+with a different model. Those rounds found three further defects in it, which he
+corrected in `3b59c7b`: off-screen backlink navigation was unspecified,
+dehydration as worded could have removed an authored element with the same
+markup as a generated container, and layer 2 omitted the local reference order
+and document ids its anchors are derived from. His section records those rounds;
+this one records mine.
 
 **Exact review prompt**
 
