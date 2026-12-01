@@ -143,11 +143,12 @@ contenteditable="false">See <a href="path/to/gather#bar">Bazzy things</a>, <a
 href="path/to/another/gather#zap">Zappy things</a></fragment>`. A fragment's
 content by default includes the content of the current doc block and the content
 of the following code/doc block; in a Markdown document, a fragment's content is
-determined by the rules in [markdown-fragments-spec.md](markdown-fragments-spec.md).
-Fragments may include the `following` attribute to enclose a specific number of
-the following code/doc blocks; for example,
-`<fragment id="bar" following="3"></fragment>` includes the current doc block
-along with the next 3 code/doc blocks;
+determined by the rules in
+[markdown-fragments-spec.md](markdown-fragments-spec.md) (in Markdown,
+`following` counts top-level blocks rather than code/doc blocks). Fragments may
+include the `following` attribute to enclose a specific number of the following
+code/doc blocks; for example, `<fragment id="bar" following="3"></fragment>`
+includes the current doc block along with the next 3 code/doc blocks;
 `following` must be a whole number.
 
 Details:
