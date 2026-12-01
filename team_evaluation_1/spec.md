@@ -1283,16 +1283,314 @@ Student responses
 Results report
 --------------
 
-*To be written by Aiym Takimbayeva.* This section covers:
+The report shows an organizer the responses of one run, grouped by team: the
+text answers and, for each rating question, the points that teammates gave
+each other, normalized, averaged, and compared with an equal share. The report
+is computed from the stored responses each time it is requested and has no
+table of its own.
 
-* the organizer's flow chart for viewing a report;
-* the report layout from the team evaluation example: a table of contents with
-  a link to each team, tables of text answers, and for each rating question a
-  grid of evaluators and evaluated teammates with averages and deltas;
-* the formulas. The example normalizes ratings with an average, while its
-  reference implementation, `team.py`, divides each rating by the total that
-  the same evaluator gave and multiplies by 100; it computes the delta as
-  (average / expected - 1) · 100 with expected = 100 / (n - 1);
-* missing responses, an evaluator whose total is 0, and teams of one or two
-  students; a summary table of averages and deltas across teams;
-* a worked example, the API contracts, the errors, and the test cases.
+### Report flow
+
+```mermaid
+flowchart TD
+    v0(["Organizer clicks View report on the run page"]) --> v1
+    v1["Frontend requests GET /api/runs/&lt;run_id&gt;/report"]
+    v1 --> v2{"Signed in?"}
+    v2 -- No --> v3[["Sign in"]] --> v1
+    v2 -- Yes --> v4{"Organizer who created this run?"}
+    v4 -- No --> v5(["Page: not found or not allowed"])
+    v4 -- Yes --> v6["Compute the report from the responses"]
+    v6 --> v7{"Run open?"}
+    v7 -- Yes --> v8["Add the note: the run is open and the report may change"]
+    rep@{ shape: doc, label: "Report: contents, one part per team, summary" }
+    v8 --> rep
+    v7 -- No --> rep
+    rep --> v9(["End"])
+```
+
+The report's path is `/organizer/runs/<run_id>/report`, the target of the
+run page's View report link (Starting an evaluation). An organizer may open the
+report of an open run; it then shows only the responses submitted so far.
+
+### Report layout
+
+The report has three parts, in this order:
+
+1. **Contents**: a list of the run's teams in roster order (`teams.position`),
+   each a link to its part of the report, followed by a link to the summary.
+   Since a team name may contain any character, the anchors are `#team-<i>`,
+   where `<i>` is the team's zero-based index in the API's `teams` array, and
+   `#summary`. When the run is open, the contents is preceded by the note
+   "This run is open. The report shows the responses submitted so far."
+2. **One part per team**, headed by the team name. Members are listed in roster
+   order (`roster_entries.position`) by their roster names. For each question
+   of the run's `questions_snapshot`, in order, the question's text is shown,
+   rendered as in Creating evaluations, followed by:
+   * a *text* question gives a table of two columns, member and answer. A
+     member who has not responded shows "No response"; a member who responded
+     with an empty answer shows an empty cell.
+   * a *rating* question gives a grid. Each row is a member being rated; each
+     column is a member who rated. A cell shows the normalized points that the
+     column's member gave the row's member. The grid ends with two more
+     columns, Average and Delta. The diagonal (a member rating themselves) is
+     empty. Below the grid, a table lists each member's explanation of their
+     points, if their answer has one (Student responses).
+3. **Summary**: one row for each student of the run, in roster order, with
+   their team and, for each rating question, their average and delta. The
+   organizer reads it to find students far from an equal share, for example a
+   delta below -30%.
+
+Text answers and explanations are shown as plain text, not as Markdown, so a
+student cannot change the report's layout.
+
+The example in `team_evaluation.md` describes the grid twice and differently:
+once with rows as evaluators, once with each row showing the ratings *for* a
+teammate. This report follows the reference implementation,
+[`team.py`](https://github.com/bjones1/BookServer/blob/lp/bookserver/internal/team.py):
+rows are the rated members and columns are the raters. The Average and Delta
+columns then belong to the row's member, who is the person the organizer is
+asking about.
+
+<h3 id="cc-1hxLD0wqZT">Formulas</h3>
+
+For one rating question and one team, let *n* be the number of students on the
+team's roster, whether or not they responded. Rating values are numbers of 0 or
+more (Student responses defines their range).
+
+A member's answer to a rating question is in one of four states:
+
+* **no response**: the member has not submitted a response. The member's
+  column is empty, marked "No response".
+* **no ratings**: the member submitted a response but left every teammate's
+  value blank. The column is empty, marked "No ratings".
+* **total zero**: at least one value was entered and all entered values are 0.
+  The column is empty, marked "Total 0".
+* **rated**: at least one entered value is above 0. A blank value counts as 0.
+
+Unlike `team.py`, which leaves a blank out of the total and shows it as "No
+data", this report counts a blank as 0 in a rated answer, so that every
+non-empty column sums to 100.
+
+The report relies on these rules of Student responses: blank values are stored
+as blank, not as 0; values may have up to two decimal places; a total of 0 is
+accepted; and a rating answer may carry an explanation. Ratings are stored as
+exact decimals (for example, as text or as integer hundredths), not as
+floating point. The report reads a value stored as text with
+`Fraction(value)` and one stored as integer hundredths with
+`Fraction(value, 100)`.
+
+1. **Normalization.** For each member *e* whose answer is rated, let *T* be
+   the sum of the points that *e* gave. Each value *p* becomes
+   *p* / *T* · 100, so *e*'s normalized points sum to 100, even when *e* gave
+   110 or 90.
+2. **Average.** For each member *s*, the average is the mean of the normalized
+   points that *s* received, over the columns that are not empty. If every
+   column of *s*'s row is empty, the average is shown as "No data".
+3. **Delta.** The expected share is *E* = 100 / (*n* - 1), the points that *s*
+   would receive if the team worked equally. The delta is
+   (average / *E* - 1) · 100, in percent. A delta of +20% means that *s*
+   received 20% more than an equal share; -30% means 30% less. If the average
+   is "No data", so is the delta. The delta is computed from the unrounded
+   average.
+
+The example in `team_evaluation.md` writes normalization as
+(1/*n*) · Σ rating. That is one number per evaluator, the mean of all their
+points, not a share for each teammate, so it cannot fill the grid and does not
+make each evaluator's points sum to 100. This specification uses the formula
+of `team.py` above, which scales each value by the evaluator's own total.
+
+The backend computes with exact fractions, such as Python's
+`fractions.Fraction`, not with floating point, and rounds only what it returns,
+to one decimal place, with halves rounded away from zero: 0.25 becomes 0.3 and
+-0.25 becomes -0.3. Python's built-in `round()` must not be used, since it
+rounds 0.25 to 0.2. The backend rounds the `Fraction` *x* itself, with no
+intermediate `Decimal` or float: q = floor(|*x*| · 10 + 1/2), and the result is
+sign(*x*) · q / 10. A value that rounds to zero is therefore returned as `0.0`,
+never `-0.0`. A delta is shown with its sign, such as "+0.9%" or "-29.1%"; zero
+is shown as "0.0%".
+
+### Special cases
+
+* **A member whose answer is no response, no ratings, or total zero** does not
+  count in the averages, but their own row is still filled from the other
+  members.
+* **A team of one** has no one to rate. Its rating questions show "Team of
+  one: no ratings" instead of a grid, and the summary shows "No data", so the
+  report never divides by *n* - 1 = 0.
+* **A team of two**: each member rates only the other, so every non-empty cell
+  is 100 and every delta that has data is 0%; the grid carries no information.
+  The report still shows the grid, with the note "Team of two: ratings are
+  always 100".
+
+### Worked example
+
+A team of four, A, B, C, and D, answers one rating question. *E* = 100 / 3 =
+33.3.
+
+* A gives B 40, C 40, D 20 (total 100).
+* B gives A 50, C 30, D 30 (total 110), normalized to 45.5, 27.3, 27.3.
+* C does not respond.
+* D gives everyone 0 (total 0), so D's column is empty.
+
+| Rated ↓ / Rater → | A    | B    | C           | D       | Average | Delta  |
+| ----------------- | ---- | ---- | ----------- | ------- | ------- | ------ |
+| A                 |      | 45.5 | No response | Total 0 | 45.5    | +36.4% |
+| B                 | 40.0 |      | No response | Total 0 | 40.0    | +20.0% |
+| C                 | 40.0 | 27.3 |             | Total 0 | 33.6    | +0.9%  |
+| D                 | 20.0 | 27.3 | No response |         | 23.6    | -29.1% |
+
+B's 30 points for C normalize to exactly 300/11 ≈ 27.27. C's average is
+(40 + 300/11) / 2 = 370/11 ≈ 33.64, and C's delta is
+((370/11) / (100/3) - 1) · 100 = 10/11 ≈ +0.9%. D gave everyone 0, but D's own
+row is still filled by A and B.
+
+### API
+
+* `GET /api/runs/<run_id>/report`: 200 with the report, for the organizer who
+  created the run. Errors: 401 `not_signed_in`, 403 `not_organizer`, and 404
+  `not_found` for a run that does not exist or that another organizer created
+  (see <xref ref="cc-JKtongfP8Q"></xref>). The endpoint has no codes of its
+  own.
+
+  Numbers are rounded as above. `null` marks an empty cell, and `reason` says
+  why: `"self"`, `"no_response"`, `"no_ratings"`, or `"total_zero"`. On the
+  diagonal, `"self"` takes precedence. `rater_id` is the `roster_entry_id` of
+  the column's member. `has_responded` is `true` for a member who submitted a
+  response. A text answer is `null` for a member who has not responded and
+  `""` for an empty answer.
+
+  For the worked example above, the endpoint returns the following, with the
+  rows of B and D left out here. `questions` and `members` are in order. The
+  keys of `text_answers` and `grids` are question ids, written as strings
+  because JSON keys are strings. A and B gave unequal points, so each wrote an
+  explanation:
+
+  ```json
+  {
+    "run_id": 12,
+    "evaluation_name": "Project 2 peer review",
+    "is_open": false,
+    "closed_at": "2026-12-01T09:30:00Z",
+    "questions": [
+      {"id": 3, "type": "text", "text": "Describe your role."},
+      {"id": 4, "type": "rating", "text": "Distribute 100 points."}
+    ],
+    "teams": [
+      {
+        "name": "Team evaluation 1",
+        "members": [
+          {"roster_entry_id": 41, "name": "A", "has_responded": true},
+          {"roster_entry_id": 42, "name": "B", "has_responded": true},
+          {"roster_entry_id": 43, "name": "C", "has_responded": false},
+          {"roster_entry_id": 44, "name": "D", "has_responded": true}
+        ],
+        "text_answers": {
+          "3": [
+            {"roster_entry_id": 41, "text": "Wrote the API section."},
+            {"roster_entry_id": 42, "text": ""},
+            {"roster_entry_id": 43, "text": null},
+            {"roster_entry_id": 44, "text": "Drew the charts."}
+          ]
+        },
+        "grids": {
+          "4": {
+            "note": null,
+            "rows": [
+              {
+                "roster_entry_id": 41,
+                "cells": [
+                  {"rater_id": 41, "value": null, "reason": "self"},
+                  {"rater_id": 42, "value": 45.5, "reason": null},
+                  {"rater_id": 43, "value": null, "reason": "no_response"},
+                  {"rater_id": 44, "value": null, "reason": "total_zero"}
+                ],
+                "average": 45.5,
+                "delta": 36.4
+              },
+              {
+                "roster_entry_id": 43,
+                "cells": [
+                  {"rater_id": 41, "value": 40.0, "reason": null},
+                  {"rater_id": 42, "value": 27.3, "reason": null},
+                  {"rater_id": 43, "value": null, "reason": "self"},
+                  {"rater_id": 44, "value": null, "reason": "total_zero"}
+                ],
+                "average": 33.6,
+                "delta": 0.9
+              }
+            ],
+            "explanations": [
+              {"roster_entry_id": 41, "text": "D joined late."},
+              {"roster_entry_id": 42, "text": "A wrote the most."}
+            ]
+          }
+        }
+      }
+    ]
+  }
+  ```
+
+  `note` is `null`, `"team_of_one"`, or `"team_of_two"`. For a team of one,
+  `rows` is `[]`. The summary is built by the frontend from `teams`, so it has
+  no field of its own.
+
+### Test cases for the results report
+
+Each test signs in as the organizer who created the run unless it says
+otherwise.
+
+1. The worked example above returns the averages 45.5, 40.0, 33.6, and 23.6
+   and the deltas 36.4, 20.0, 0.9, and -29.1. In every row, C's cell has the
+   reason `no_response` and D's has `total_zero`, except on the diagonal,
+   where the reason is `self`; C has `"has_responded": false`.
+2. A team of four, W, X, Y, and Z, in which every member gives 33.3 to the
+   first two teammates in roster order and 33.4 to the third: W receives 33.3,
+   33.3, and 33.3 (average 33.3, delta -0.1); Z receives 33.4, 33.4, and 33.4
+   (average 33.4, delta +0.2).
+3. A team of one returns its grid with `"note": "team_of_one"` and `"rows":
+   []`, and no error.
+4. A team of two in which A gives B 70 and B gives A 30 returns 100.0 in both
+   non-empty cells, deltas of 0.0, and `"note": "team_of_two"`. If B has not
+   responded, A's average and delta are `null` and B's delta is 0.0.
+5. A team in which nobody has responded returns `null` averages and deltas,
+   every text answer is `null`, and the page shows "No response" for every
+   member.
+6. An evaluator who gives B 50 and leaves C and D blank gives B 100.0 and C
+   and D 0.0 after normalization.
+7. A text answer and an explanation each containing `<b>x</b>` are returned
+   unchanged.
+8. A report requested while the run is open returns `"is_open": true`; after
+   one more response is submitted, a second request includes it.
+9. A roster whose first row is in team "Beta" and second in team "Alpha"
+   returns the teams in the order Beta, Alpha.
+10. In a team of four, W gives X 33, Y 33, Z 34; X gives W 33, Y 33.5, Z 33.5; Y
+    and Z do not respond. Y's average is exactly 33.25 and is returned as 33.3;
+    Y's delta is exactly -0.25 and is returned as -0.3.
+11. In a team of four in which only W responds, giving X 33.34, Y 33.32, and
+    Z 33.34, Y's delta is -0.04 and is returned as `0.0` and shown as "0.0%".
+12. A member who responded with every rating value blank has
+    `"has_responded": true`, the reason `no_ratings` in their column, and
+    their text answers in the text tables. A member who entered 0 for every
+    teammate has the reason `total_zero`.
+13. A run with two rating questions returns a grid for each, and the summary
+    shows an average and a delta for each question.
+14. Without a session, the endpoint returns 401 `not_signed_in`; as a student,
+    403 `not_organizer`; as another organizer, or for run id 9999, 404
+    `not_found`.
+
+Frontend tests (Vitest and React Testing Library) render the report page from
+a fixed API response:
+
+15. The worked example's response shows "+36.4%", "+20.0%", "+0.9%", and
+    "-29.1%", the labels "No response" and "Total 0" in the right cells, and a
+    summary with one row for each of A, B, C, and D.
+16. A text answer `<b>x</b>` is shown as the characters `<b>x</b>`, and the
+    page contains no `b` element.
+17. A delta of `0.0` is shown as "0.0%"; a `null` average is shown as "No
+    data"; a grid with `"note": "team_of_one"` shows "Team of one: no
+    ratings".
+18. A response with `"is_open": true` shows the open-run note; one with
+    `false` does not.
+19. Manual test: open the report of a run with three teams in a browser; check
+    that each contents link jumps to its team and that the summary lists every
+    student of the roster.
