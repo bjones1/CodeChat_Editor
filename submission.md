@@ -15,9 +15,10 @@ GitHub userid: askaroralkhan
 
 #### Contributions
 
-Wrote the first draft of the spec, ran the three spec review rounds and split
-their findings among the team, simplified rules 7 and 9 after round 2, and
-wrote this file and the pull request.
+Wrote the first draft of the spec, ran the four spec review rounds and split
+their findings among the team, simplified rules 7 and 9 after round 2, rewrote
+rules 5, 7 and 9 and the Implementation section around CodeMirror's folding
+after round 3, applied round 4, and wrote this file and the pull request.
 
 #### Build and run test
 
@@ -47,69 +48,98 @@ of the reviewed commit, so the reviewer could run `cargo`, `node` and
 | ----- | ------- | -------- | ----------------- |
 | 1     | cc05f2f | 13       | Collapse state kept out of raw saves, `innerHTML` reads and cursor paths; collapsed headings found again after updates by a heading key; an edit touching hidden content opens it first; examples added for these (applied by Daniil) |
 | 2     | d1e4650 | 14       | Simplified instead of adding rules: the IDE's cursor and scroll never open a section; rule 9 covers the Server's own re-translations; the cursor moves to the heading when its section collapses; the exact Tab order dropped; examples trimmed from 28 to 24 with a test layer each |
-| 3     | 6248335 | 11       | Not applied yet; next: take heading keys from the Client's current content, keep the cursor out of content hidden by a Client edit or a Server update, limit link-following to Markdown until source-file links work, and cover TinyMCE's search and a keyboard route to doc-block buttons |
+| 3     | 6248335 | 11       | With the instructor's advice: CodeMirror's own folding for source files; view-only `<details>` with an accessible summary (Daniil); tests moved out of the spec and examples cut to 10 (Zhan); heading keys from the Client's current content; a section opens when the cursor enters it, as CodeMirror's folds do; parts that depend on Client bugs say so |
+| 4     | 59cabf5 | 18       | Heading kept outside its `<details>`; TinyMCE's handling of clicks, keys and deletions around `<details>` described, after checking it with real key presses in headless Chrome; folds recomputed from the collapsed headings; placeholders open their own section; edges of folds and edits other than deletions covered; rules 4, 6, 7, 8 and 9 shortened; one example added |
 
 #### Last specification review
 
-Prompting Claude Opus 5.5, extra high effort (Claude Code 2.1.330), with
-`Review the spec in client/src/collapsing-headings-spec.md.` produced the
-following output. Strikethrough would mark output that we deemed incorrect or
-irrelevant; we struck none.
+Prompting Claude Opus 5.5, extra high effort (Claude Code 2.1.330), with the
+prompt below produced the output after it. Strikethrough marks output that we
+deemed incorrect or irrelevant: we keep `<details>`, as the instructor advised,
+and a placeholder opens only the outermost section, so that rule 3 holds.
 
-I found three problems that would cause wrong behaviour if the spec is implemented as written, and some areas the spec doesn't cover. The rules and examples agree with each other: examples 1–3, 6–8, 17 and 18 come out right under the section definition.
+> Review the spec in client/src/collapsing-headings-spec.md. It relies on
+> CodeMirror's own folding: read that code in
+> client/node_modules/@codemirror/language (foldState, foldEffect,
+> unfoldEffect, clearTouchedFolds, codeFolding, the fold placeholder) and the
+> Client code that the spec names, and run code to check what the spec claims
+> about them. The instructor penalises overspecification, so also say where
+> the spec can be simplified. Don't edit the spec. Give a numbered list of
+> findings, most serious first, each with its location, the problem, and a
+> suggested fix.
+
+I'm writing up the review now. I haven't edited the spec.
+
+I ran `foldState`, the height map and search's Replace All from the installed packages (language 6.13.1, view 6.43.15) in Node. Chrome and installing jsdom were refused here, so the **TinyMCE and DOM points (1 and 8) come from reading the code**. CodeMirror positions below use example 3 with doc block A at 0–3, the fold at 3–16, and C at 16.
 
 ##### Would cause wrong behaviour
 
-**1. The heading key breaks for headings edited in the Client.**
-- **The problem:** the key uses the heading text "in the HTML the Server sends". In example 11 (collapse A, edit its text, autosave), the Server's last HTML still has A's old text. If a re-translation follows, as it does in example 24, the old key won't match the new content and A expands. In source files it's worse: the active doc block's current text is held in TinyMCE, not in `DocBlockWidget.contents`, until autosave.
-- **"Text" is ambiguous:** it could mean `textContent` or the inner HTML. The Server writes attributes unquoted (`ref=foo`, `server/src/ide/vscode/tests.rs:2171`); TinyMCE doesn't, so inner HTML won't match between them.
-- **Cross-references:** an empty `<xref>` inside a heading takes its text from its target. A cross-reference re-translation, one of the cases rule 9 lists, can then change the heading's key.
-- **Fix:** take the "before" keys from the Client's current content as it would be sent (no controls, math not rendered). Compare `textContent` with whitespace and `&nbsp;` normalised. List the xref case beside the duplicate-heading limitation.
+1. **Rule 1 (66–78), rule 8, example 8: `<details>` wrappers conflict with TinyMCE 8.10.1.**
+   - **Deleting:** TinyMCE blocks Backspace across a `<details>` edge, even an open one (`tinymce.js:32831`, `:32880`). This check runs before block merging (`:32986` vs `:33002`). Backspace at the start of C therefore can't merge into p2, even with everything expanded.
+   - **Toggling:** TinyMCE cancels every click inside a `<details>` (`:35543`), so native toggling doesn't work in Markdown documents.
+   - **Saving:** raw saves strip only temporary attributes and `bogus="all"` elements (`:15154`, `:15258`), so wrappers leak into them.
+   - **Structure:** the spec never says whether the heading is inside `<summary>`. If it is, `focusin` refuses to move TinyMCE there (`CodeMirror-integration.mts:1340`), so clicking the heading can't edit it.
+   - **Example 4:** hidden p2 has no heading in its block, so its `<details>` would show the browser's default "Details" label.
+   - **Fix:** ~~specify behaviour only: a keyboard-reachable control that names the heading, exposes its state and isn't content. Suggest hiding elements with an attribute registered through `serializer.addTempAttr`, plus a `bogus="all"` button.~~
 
-**2. The cursor can end up in hidden content without anyone collapsing.** Rule 2 only moves the cursor when a section is collapsed. Two other things can hide it:
-- **Editing a different heading:** take `H1 A`, p1, `H1 C`, p3 with A collapsed and the cursor in C. Making C an `H2` or a paragraph pulls C and p3 into A's hidden section, cursor included. Example 17 only covers the reverse.
-- **Server updates:** Markdown restores the selection as a list of child indexes (`client/src/CodeChatEditor.mts:400-412`, and `client/src/CodeMirror-integration.mts:539-545`). In example 19, a cursor in C (index 4) is put back at index 4, which is now p2, and p2 is hidden.
-- **The examples avoid it:** the intro text says Server updates leave the cursor outside hidden content, so this case is never specified.
-- **Fix:** a Client edit should never hide what it's editing; expand the section that would swallow it, as rule 8 does. After a Server update, move a hidden cursor to the end of the outermost collapsed heading without opening anything, as rule 7 does.
+2. **Rule 7, example 7, Implementation (218–221, 242–243): the IDE's cursor doesn't always open the fold.**
+   - **Cause:** `clearTouchedFolds` tests strictly inside (`a < head && b > head`). A doc block's `to` is the next line's `from`, and `scrollToLine` uses `line.from`.
+   - **Run:** the cursor on the first hidden line (3) leaves the fold at 3–16; lines at 9 and 10 clear it. Example 7 fails if `code1` is one line.
+   - **End of file:** with the last section folded, a cursor at the end doesn't open it, and text typed there appears outside the fold. An anchor or secondary cursor inside also leaves it folded.
+   - **Fix:** say that `scrollToLine` opens every section containing the cursor's line, first and last lines included. Don't apply that to all selections, because position 3 also means "end of doc block A" (`selectDocBlockEdge`).
 
-**3. Following a link into a collapsed section of a source file depends on an existing bug being fixed.**
-- **Why it fails:** `followLink` finds its target with `document.querySelector` (`client/src/CodeChatEditor.mts:734`). CodeMirror only renders content near the viewport, and doesn't render replaced (folded) ranges at all. A collapsed target is never in the page, so the Client can't tell which sections to open.
-- **It's already broken:** the same-file link tests are marked `ignore` for this reason (`server/tests/overall/overall_5.rs:1290-1333`). Example 14 is Markdown only, so nothing tests the source-file case.
-- **Fix:** either limit the link part of rule 7 to Markdown, with a `TODO:` saying when that limit can go, or require looking up ids in the doc-block contents held in CodeMirror's state.
+3. **Rule 5 (99–101): clicking a placeholder can open the wrong section.**
+   - **Cause:** the click handler calls `findFold` over `lineBlockAt`, which takes the first fold in the line block. Folds that end at doc-block boundaries join consecutive collapsed sections into one line block.
+   - **Run:** with folds 1–7, 8–14 and 15–20, the line block is 0–20, and all three placeholders resolve to 1–7. The fold gutter and `unfoldCode` use the same lookup.
+   - **Fix:** require that a placeholder opens its own section, using `codeFolding({ preparePlaceholder, placeholderDOM })`. Limit the command promise to Unfold All, and add an example with two adjacent collapsed sections.
 
-##### Not covered by the spec
+4. **Rules 3 and 5: two headings can share one fold.**
+   - **Case:** with doc block [`H1 A`, `H2 B`], code, [`H1 C`], A and B have the same range. This is common: AGENTS.md's template puts `Imports` and `### Standard library` together.
+   - **Run:** `foldExists` drops the second fold, and one `unfoldEffect` removes the only one. Expanding A also reveals collapsed B's code, against rule 3. It is also unclear which section the placeholder expands.
+   - **Fix:** derive folds from the set of collapsed headings, and keep a fold while any heading needs it. ~~Clicking a placeholder opens every section hiding that content.~~
 
-**4. TinyMCE's search.** The `searchreplace` plugin is enabled (`client/src/tinymce-config.mts:92`), and it's the only in-editor search in Markdown documents. The Implementation section only names CodeMirror's search and go-to-line. TinyMCE's search needs to open sections, and its Replace All edits hidden content. The spec should also say whether the browser's own find counts.
+5. **Implementation (234–237): "include `unfoldEffect` … in the same transaction" fails on a full update.**
+   - **Run:** `foldState` adds folds after processing unfolds, so `[fold, unfold]` and `[unfold, fold]` both leave 3–16 folded. When the fold already exists (a diff), only `[fold, unfold]` opens it.
+   - **Fix:** don't restore a section that hides the cursor. That also removes most of lines 234–240.
 
-**5. Keyboard access.**
-- **Tab:** rule 1 deliberately doesn't promise a Tab order, but example 5 says "Tab to A's button". In source files, Tab indents code (`indentWithTab`, `client/src/CodeMirror-integration.mts:1846`) and doc-block contents can't be tabbed to. So there's no stated keyboard route to a doc-block heading's button.
-- **Space and Enter:** pressed on a button inside a TinyMCE editor, they also reach TinyMCE's own key handling. Example 5 should check that the content is unchanged and the document isn't marked dirty.
-- **Screen readers:** the button's only accessible name is the ▾/▸ symbol. Give it an `aria-label`, and add a collapsed heading to the fixtures used by `overall_a11y.rs`.
+6. **Implementation (231–234): a mapped fold can be stale.**
+   - **Run:** inserting a line at 3 moves the fold to 7–20, leaving the new line visible. Restoring adds 3–20 beside it, and expanding A then leaves 7–20 hidden. A Server test sends such an insert (`vscode/tests.rs:766`).
+   - **Fix:** after each update, remove all section folds and add recomputed ones.
 
-**6. Cases no example covers:**
-- **Rule 2's cursor move:** not covered in either document type.
-- **Source-file saves and dirty state:** no example covers either, yet the riskiest content-leak paths are source-file only: reading inactive blocks' `innerHTML` (`:826`), TinyMCE→div via `save()` (`:1527`), and div→TinyMCE via `resetContent(contentsDiv.innerHTML)` (`:1547`). The Tests bullet asks for save checks in both document types, but there's no example to give the source-file checks an expected result.
-- **New headings:** a heading created in the Client, by changing a paragraph or pasting, getting its button.
-- **Undo and redo:** TinyMCE undo replaces the editor's content, so the display-only buttons must be put back afterwards, as after `setContent`.
+7. **Rule 8, Implementation (218–221): "gives rules 7 and 8 for code" is too strong.**
+   - **Run:** only `delete` events clear a touched fold. With no selection change, type, paste, move, undo and redo events don't. Replace All changed hidden text to `ZZZZ1` and `ZZZZ2` with the fold still closed.
+   - **Fix:** drop the claim. Require any Client edit touching a fold to open it, for example through a transaction extender. Server diffs are exempt.
 
-**7. The Tests bullet doesn't describe how Client tests run.**
-- **Not just `test.py`:** the suite runs on any page loaded with `?test` (`client/src/CodeChatEditor-test.mts:21-24`), once per page load, and then deletes itself.
-- **Markdown fixture:** the `test_client` test in `server/tests/overall/overall_1.rs:681-746` loads `test.py` and runs the suite. A Markdown fixture placed beside it won't run until it gets its own test like that.
-- **Cheaper layer:** example 12 and the outgoing-HTML part of example 10 check Client-side behaviour (the cursor path and the raw save). They could be Client tests, which AGENTS.md prefers to the slow browser tests.
+8. **Implementation (224–226, 237–239): the `DocBlockWidget.eq` recipe isn't enough.**
+   - Moving TinyMCE between blocks doesn't use `eq`, `toDOM` or `updateDOM`; `focusin` rebuilds the DOM itself (`:1516–1551`).
+   - `updateDOM` returns early for a user-edited TinyMCE block (`:516`). Otherwise it calls `setContent`, which produces spurious `Dirty` events according to the comment at `:1540`.
+   - An unannotated `updateDocBlock` marks the file dirty (`:1649`), against rule 6.
+   - **Fix:** replace it with "redraw after a toggle and after TinyMCE moves, without marking the file dirty".
 
-##### Nits
-- **Paragraph breaks:** the second paragraph in rules 6, 8 and 9 has no blank line before it, so each renders merged into the first.
-- **Rule 6:** "Check both raw TinyMCE saves…" is test guidance that repeats the Implementation section. It belongs under Tests.
-- **"Every update":** "the IDE sends a line number with every update" isn't accurate. `cursor_position` is optional.
-- **Review notes:** `collapsing-headings-daniil-reviews.md` still says rule 7 reflects the older cursor-expansion behaviour, but rule 7 has been rewritten since.
+##### Smaller errors
 
-##### Confirmed correct
-- **Heading definition:** `.CodeChat-doc-contents` is the right container in both document types.
-- **Rust headings:** `///` is a doc-block delimiter for Rust (`server/src/lexer/supported_languages.rs:372`).
-- **Update paths:** the three update paths are as described (`setContent`; destroying and recreating the view; diff transactions).
-- **Markdown cursor:** `scrollToLine` really is a `TODO` for Markdown.
-- **Gather lists:** they're inserted after their heading, not inside it (`server/src/processing.rs:2329`), so they don't affect heading keys.
-- **Line width:** no prose line is longer than 80 characters.
+9. **Line 68:** "replaces the button" refers to an old draft. **Fix:** delete it.
+10. **Lines 235–236:** "only when a transaction sets the selection" contradicts 218–220 (deletions clear folds too). **Fix:** delete it with finding 5.
+11. **Line 247:** it says "the ignored test", but there are three. **Fix:** use the plural, as line 126 does.
+12. **Line 211:** this is true for `innerHTML` reads and cursor paths, but raw saves do strip `bogus="all"`. **Fix:** say so, or delete it.
+
+##### Where to simplify
+
+13. **Rule 7:** keep the first two sentences, the partly hidden doc block and the scroll sentence. Move the two unfixed Client cases to the Implementation TODOs, which already repeat them.
+14. **Rule 8:** delete the example 1 walkthrough (132–135); example 8 covers it.
+15. **Rule 9:** state the key rule and that unmatched headings start expanded. Cut lines 152–156 to "identical or renamed headings may lose or swap state".
+16. **Rule 6:** remove its overlap with lines 30–32, 209–214 and 234; state "never saved" once.
+17. **Rule 4:** delete it; the Section definition already says this.
+18. **Implementation:** keep the constraints found by testing (2–8) and leave the mechanism to the implementer. Out of scope can drop lines 165–168, which repeat the definitions and rule 9.
+
+##### Claims that hold
+
+- `basicSetup` includes folding and shares the Client's `@codemirror/language` instance.
+- Cursors strictly inside a fold clear it, and nested folds unfold separately.
+- The Markdown `setContent` path and the full and diff source paths match the code.
+- `scrollToLine` is a `TODO` for Markdown, and `followLink` uses `document.querySelector`.
+
+The scripts are in `/private/tmp/ch-review`; run each from the worktree root as `node <script> client/node_modules`.
 
 ### Daniil Chegodayev
 
