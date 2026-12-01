@@ -66,6 +66,67 @@ use test_utils::{cast, prep_test_dir};
 // CodeChat, plain, PDF), use hyperlinks, perform edits on code and doc blocks.
 make_test!(test_server, test_server_core);
 
+// Verify the actual TinyMCE plugin finds and replaces a phrase across a
+// generated marker and never finds the marker number itself.
+make_test!(
+    test_search_across_line_marker,
+    test_search_across_line_marker_core
+);
+
+async fn test_search_across_line_marker_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    perform_loadfile(
+        &codechat_server,
+        &test_dir,
+        "test.md",
+        Some(("First line\nsecond line\n".to_string(), 1.0)),
+        true,
+        6.0,
+    )
+    .await;
+    select_codechat_iframe(&driver).await;
+    let content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await?;
+    content.click().await?;
+    let result = driver
+        .execute(
+            r#"
+            const body = arguments[0];
+            const editor = window.tinymce.editors.find(e => e.getBody() === body);
+            const search = editor.plugins.searchreplace;
+            const marker = [...body.querySelectorAll("l-n")]
+                .find(node => node.textContent === "2");
+            if (!marker) throw new Error("Second-line marker missing");
+
+            const markerMatches = search.find("2", true, false);
+            search.done(false);
+            const phraseMatches = search.find("line second", true, false);
+            if (phraseMatches === 1) search.replace("replacement", true, true);
+            search.done(false);
+            return {
+                markerMatches,
+                phraseMatches,
+                text: body.innerText.trim(),
+                marker: marker.textContent,
+            };
+            "#,
+            vec![content.to_json()?],
+        )
+        .await?;
+    assert_eq!(
+        result.json(),
+        &serde_json::json!({
+            "markerMatches": 0,
+            "phraseMatches": 1,
+            "text": "First replacement line",
+            "marker": "2",
+        })
+    );
+    Ok(())
+}
+
 // Some of the thirtyfour calls are marked as deprecated, though they aren't
 // marked that way in the Selenium docs.
 #[allow(deprecated)]

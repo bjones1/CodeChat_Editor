@@ -38,6 +38,20 @@ fn build_doc_block(indent: &str, delimiter: &str, contents: &str) -> CodeDocBloc
     })
 }
 
+fn build_doc_block_with_line_count(
+    indent: &str,
+    delimiter: &str,
+    contents: &str,
+    lines: usize,
+) -> CodeDocBlock {
+    CodeDocBlock::DocBlock(DocBlock {
+        indent: indent.to_string(),
+        delimiter: delimiter.to_string(),
+        contents: contents.to_string(),
+        lines,
+    })
+}
+
 fn build_code_block(contents: &str) -> CodeDocBlock {
     CodeDocBlock::CodeBlock(contents.to_string())
 }
@@ -234,7 +248,18 @@ fn test_js() {
 
     // An empty block comment.
     assert_eq!(source_lexer("/* */", js), [build_doc_block("", "/*", ""),]);
-    assert_eq!(source_lexer("/*\n*/", js), [build_doc_block("", "/*", ""),]);
+    for (source, markdown, expected_lines) in [
+        ("/*\n*/", "\n", 2),
+        ("/*\nText\n*/", "\nText\n", 3),
+        ("/*\nText\n*/\n", "\nText\n\n", 3),
+    ] {
+        let blocks = source_lexer(source, js);
+        let [CodeDocBlock::DocBlock(block)] = blocks.as_slice() else {
+            panic!("Expected one doc block for {source:?}");
+        };
+        assert_eq!(block.contents, markdown);
+        assert_eq!(block.lines, expected_lines);
+    }
 
     // basic test
     assert_eq!(
@@ -324,7 +349,7 @@ fn test_js() {
         source_lexer("test_1();\n/*\nTest 2\n*/", js),
         [
             build_code_block("test_1();\n"),
-            build_doc_block("", "/*", "Test 2\n"),
+            build_doc_block_with_line_count("", "/*", "\nTest 2\n", 3),
         ]
     );
 
@@ -365,7 +390,7 @@ fn test_js() {
         ),
         [
             build_code_block("test_1();\n"),
-            build_doc_block("", "/*", "Test\n2\n"),
+            build_doc_block_with_line_count("", "/*", "Test\n2\n", 3),
         ]
     );
 
@@ -379,7 +404,7 @@ fn test_js() {
         ),
         [
             build_code_block("test_1();\n"),
-            build_doc_block("  ", "/*", "Test\n2\n"),
+            build_doc_block_with_line_count("  ", "/*", "Test\n2\n", 3),
         ]
     );
 
@@ -395,7 +420,7 @@ fn test_js() {
         ),
         [
             build_code_block("test_1();\n"),
-            build_doc_block("  ", "/*", "Test\n2\n\n3\n"),
+            build_doc_block_with_line_count("  ", "/*", "Test\n2\n\n3\n", 5),
         ]
     );
 
@@ -554,7 +579,7 @@ a = 2
             build_code_block("%{ Test 1\na = 1\n"),
             // TODO: currently, whitespace on the line containing the closing
             // block delimiter isn't captured. Fix this.
-            build_doc_block("  ", "%{", "a = 2\n"),
+            build_doc_block_with_line_count("  ", "%{", "\na = 2\n", 3),
         ]
     );
 }

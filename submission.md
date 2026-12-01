@@ -524,7 +524,33 @@ Also correct:
 
 GitHub userid: Kenzpie
 
-TBA
+#### Contributions
+
+Created initial spec and ran review rounds 1-2. Ran implementation review rounds 9-11.
+
+#### Specification review rounds
+
+Ran rounds 1-2 which are further explained in the above section. Since round 8 (courtesty of Dias), the spec changed only through the implementation reviews.
+
+#### Last specification review
+
+Round 2 (GPT-6.1 Sol Light); prompt and output are in the draft section above.
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 9 | 2 applied; 1 ignored | Confirmed lexer limitations including block comments and that hidden line numbers can affect search. |
+| 10 | 2 applied | Cover edge case when the closing delimiter line can go uncounted and patched search code to keep phraese togehter across a marker. |
+| 11 | 1 ignored | Redundant change to delimiter line edge case. |
+
+#### Last specification review
+
+LLM: GPT-6.1 Sol Light.
+
+Prompt: "Please run an additional review round."
+
+Output: "I'd call the implementation ready for submission. The rust checks pass and I can only find small alterations to be made."
 
 ### Alisher Arginbekov
 

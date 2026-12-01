@@ -1,0 +1,19 @@
+diff --git a/plugins/searchreplace/plugin.js b/plugins/searchreplace/plugin.js
+index cf2362d94c45aa7e4a318aeae0db0a08d8c7e096..d92a4590c35798c9af14995fe47dc06881db887c 100644
+--- a/plugins/searchreplace/plugin.js
++++ b/plugins/searchreplace/plugin.js
+@@ -628,6 +628,14 @@
+     const walk = (dom, walkerFn, startNode, callbacks, endNode, skipStart = true) => {
+         let next = skipStart ? walkerFn(false) : startNode;
+         while (next) {
++            // CodeChat line markers are transparent to search and replace.
++            if (next.nodeName === 'L-N') {
++                if (next === endNode) {
++                    break;
++                }
++                next = walkerFn(true);
++                continue;
++            }
+             // Walk over content editable or hidden elements
+             const isCefNode = isContentEditableFalse(dom, next);
+             if (isCefNode || isHidden(dom, next)) {

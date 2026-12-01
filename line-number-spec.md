@@ -73,7 +73,10 @@ All in `server/src/processing.rs` unless noted.
 3. Source files: the loop which builds `doc_contents` records each doc
    block's range and first line, which is 1 plus the sum of
    `code_doc_block_lines` over the blocks before it (the count
-   `render_fragment_content` uses for its gutter).
+   `render_fragment_content` uses for its gutter). The generic lexer retains
+   the newline immediately after a block-comment opener in the extracted
+   Markdown and its line count. A closing delimiter on its own line at EOF
+   counts even when that line has no Markdown text or trailing newline.
 4. `AMMONIA_OPTIONS`: add `l-n` to `add_tags`, so `minify` keeps markers.
 5. `CLEAN_LINK_CONTENT_HTML` and `CLEAN_FRAGMENT_HTML`: add `l-n` to
    `add_clean_content_tags`. Link text copied from a heading, and gathered
@@ -117,26 +120,13 @@ Client changes
   selection contents (`GetContent` with `selection` and format `html`), which
   TinyMCE puts on the clipboard on copy or cut. The plain text already leaves
   out hidden markers.
+* The pnpm patch for TinyMCE 8.10.1 makes Find and Replace skip marker
+  subtrees without ending a text search section. A query can span the
+  marker, and marker digits are excluded from search.
 * `CodeMirror-integration.mts`: the walk which puts the caret at the start of
   a doc block entered from above skips a marker, so the caret doesn't land in
   hidden text. So does `restoreSelection` in `CodeChatEditor.mts` after a
   re-translation, which can add a marker to a block made in the Client.
-
-Limitations
------------
-
-For a block comment whose text starts on the line after the opening
-delimiter (`/*⏎`), the generic lexer (every language but C, C++ and Python,
-which use pest parsers) drops that newline: `source_lexer` in `lexer.rs`
-removes the first character after the opening delimiter, a space or a
-newline, so the doc block has one line less than the comment takes in the
-file. The markers in it are one line early, and each such comment moves
-every later marker in the file one more line early. The fragment gutter
-numbers have the same offset; fixing the lexer is out of scope.
-
-TinyMCE's Find and Replace searches the text of hidden markers: a phrase
-which spans two lines isn't found, and a search for a number can find a
-marker.
 
 Tests
 -----
@@ -148,6 +138,8 @@ In `server/src/processing/tests.rs` (exact expected HTML) and
 | --- | --- |
 | Markdown: two prose lines, blank line, `# Head` | Markers 1 and 2 in the `<p>`, 4 in the `<h1>` |
 | Prose on lines 1 and 7 around a fenced code block on 3-5; a metadata block on lines 1-3, then prose | Markers 1 and 7 only; same with a raw HTML block and with `$$` display math (marker on its first line); marker 5 only after the metadata block |
+| Two JavaScript block comments with openers on their own lines, followed by a later doc block | Markers 2 and 5 inside the comments, then 8 in the later doc block |
+| Browser: find and replace a phrase across a marker, then inspect the result | The marker number is excluded from search, the phrase matches across the marker, and replacement preserves the marker |
 | Hard break (two spaces, `\`, `<br>`), list continuation, block quote | One marker per line, inside the `<p>`, `<li>` or quote |
 | Table with an empty first cell; task list | One marker per row, in its first cell with content; marker before the checkbox |
 | Image whose alt text spans two lines, or holds `<script>`; link label spanning two lines | No marker in `alt`, and the line after the image is marked; marker for the label's second line inside the link text |

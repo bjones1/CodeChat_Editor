@@ -2172,6 +2172,23 @@ fn test_hydrate_target_inner_html_math() {
     );
 }
 
+// An opening delimiter on its own line advances markers inside the comment
+// and later in the file, including when adjacent comments form one doc block.
+#[test]
+fn test_line_markers_after_block_comment_opening_newlines() {
+    let source = "/*\nFirst\n*/\n/*\nSecond\n*/\nlet a = 1;\n// Later\n";
+    let translation =
+        source_to_codechat_for_web(source, Path::new("foo.js"), 0.0, false, None).unwrap();
+    let CodeMirrorDiffable::Plain(code_mirror) = translation.source else {
+        panic!("Expected a full translation");
+    };
+    assert_eq!(code_mirror.doc_blocks.len(), 2);
+    let comments = &code_mirror.doc_blocks[0].contents;
+    assert!(comments.contains("<l-n>2</l-n>First"), "{comments}");
+    assert!(comments.contains("<l-n>5</l-n>Second"), "{comments}");
+    assert_eq!(code_mirror.doc_blocks[1].contents, "<p><l-n>8</l-n>Later");
+}
+
 // Verify that a tag, comment, or declaration left open in a doc block closes
 // where that doc block ends, leaving the code and the later doc block intact,
 // both when translated and after a save, which closes a declaration as a
