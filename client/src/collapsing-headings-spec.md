@@ -63,19 +63,19 @@ Definitions
 Rules
 -----
 
-1. **Disclosure:** use view-only `<details>` and `<summary>` elements for
-   Markdown content and the parts of a section inside doc blocks; code and
-   whole doc blocks use CodeMirror's folding (rule 5). The summary replaces
-   the button and shows ▾ when open and ▸ when closed, before the heading
-   text. These wrappers do not change which headings qualify or their section
-   boundaries.
-   The heading stays editable and retains its heading level for screen readers.
-   Visible summaries, including those in inactive doc blocks, are reachable
-   and can be left through page keyboard navigation without a mouse. Enter or
-   Space on a focused summary toggles it without editing the document. Its
-   accessible name identifies the heading, and its expanded or collapsed
-   state is exposed through the native disclosure semantics. Focusing a
-   doc-block summary leaves TinyMCE in its current block.
+1. **Disclosure:** each heading is followed by a view-only `<details>` element
+   which holds the rest of the heading's section in the same Markdown document
+   or doc block, including any subheadings and their own `<details>`. Its
+   `<summary>` holds only the marker, shown before the heading text: ▾ when
+   open, ▸ when closed. The heading itself stays outside, so it remains editable
+   and remains a heading for screen readers. In a source file, the same summary
+   also controls the rest of the section (rule 5); the part of the section that
+   starts a later doc block is hidden without a summary of its own.
+   Visible summaries, including those in inactive doc blocks, can be reached
+   and left with the keyboard; focusing one leaves TinyMCE in its current block.
+   A click, Enter or Space on a summary toggles it without editing the document.
+   Its accessible name identifies the heading, and its state is exposed through
+   the native disclosure semantics.
 2. **Collapse:** closing the disclosure hides the heading's section and shows
    the collapsed marker ▸. The heading and its summary stay visible. Before
    closing, if the Client's text cursor or either end of its selection is in
@@ -84,11 +84,9 @@ Rules
    This avoids reopening the section under rule 7. Hidden content cannot
    receive keyboard focus; an edit affecting it first reveals it (rule 8).
 3. **Expand:** activating ▸ shows the section again. A subheading that was
-   collapsed before stays collapsed, unless it must open to reveal an edit
-   (rule 8).
-4. **Markdown documents:** the section consists of the elements after the
-   heading in the document's contents, ending before the next heading of the
-   same or a higher level, or at the end of the document.
+   collapsed before stays collapsed and keeps its section hidden, including code
+   which both sections contain, unless it must open to reveal an edit (rule 8).
+4. **Markdown documents:** the whole section is in the heading's `<details>`.
 5. **Source files:** the same section boundary applies across code and doc
    blocks. A section may start and end in the same doc block. Otherwise it
    contains the rest of the heading's doc block, all intervening code and doc
@@ -97,17 +95,17 @@ Rules
    file. Hiding part of a doc block leaves its other content visible. Code in
    a collapsed section is hidden, not deleted. The code and whole doc blocks
    in a section are folded with CodeMirror's own folding, so they show as
-   CodeMirror's fold placeholder (…). Clicking the placeholder, or a CodeMirror
-   unfold command such as Unfold All, expands the section like ▸.
-6. **Never saved:** collapsing and expanding change only the Client's view;
-   they do not mark the document as edited or send document content. All
-   content, including hidden content, is kept. The generated `<details>` and
-   `<summary>` wrappers, their open state, and other collapse-only markup are
-   absent from content sent to the Server, the Markdown it produces, and the
-   saved file. Original document markup and attributes, including heading ids
-   and any author-written disclosure elements, are preserved. Cursor paths
-   and offsets describe the document without the generated controls and
-   wrappers. Moving the cursor under rule 2 may send a normal cursor update.
+   CodeMirror's fold placeholder (…). Clicking a placeholder expands the
+   outermost collapsed section that hides its content, like that section's ▸,
+   and no other section. CodeMirror's Unfold All expands every section.
+6. **Never saved:** collapsing and expanding change only the Client's view; they
+   do not mark the document as edited, send document content or add undo
+   entries. The generated `<details>` and `<summary>` elements, their state and
+   any other collapse-only markup are absent from content sent to the Server.
+   Original markup and attributes, including heading ids and any author-written
+   disclosure elements, are preserved. Cursor paths and offsets describe the
+   document without the generated elements. Moving the cursor under rule 2 may
+   send a normal cursor update.
 7. **Cursor in hidden content:** the cursor never stays in hidden content. When
    it moves there, every collapsed section hiding it opens. This is a design
    decision; the alternative was to keep the section collapsed and move the
@@ -120,19 +118,15 @@ Rules
    heading's level so that a collapsed section now holds the cursor. A line in a
    doc block that is only partly hidden points to that doc block, which is
    visible, so it opens nothing. A scroll position alone never opens a section.
-   Two of these cases need fixes in the Client first, and this spec assumes
-   they will be made: in Markdown documents the Client doesn't yet follow the
-   IDE's cursor (`scrollToLine` is a `TODO`), and same-file links don't yet
-   work in source files (their tests in `overall_5.rs` are ignored).
+   Two of these cases, the IDE's cursor in Markdown documents and same-file
+   links in source files, need fixes in the Client first; this spec assumes they
+   will be made (see Implementation).
 8. **Edits:** before a Client edit that would change hidden content, expand
    every section needed to reveal the affected content, then apply the edit
    with the same result as if that content had been shown. This includes
    Backspace or Delete merging across a collapsed section and replacing or
    deleting a selection that crosses one, in Markdown and source files. Undo
-   and redo are edits too. In example 1, with A collapsed, Backspace at the
-   start of C must reveal A's section before merging C into p2; selecting from
-   A to C and typing must reveal the affected hidden content before replacing
-   the selection.
+   and redo are edits too.
    A section follows its heading through Client edits. Editing the heading's
    text preserves its collapsed state; changing its level recomputes its end.
    Deleting a heading or turning it into ordinary text removes its collapsed
@@ -145,27 +139,19 @@ Rules
    the IDE and the re-translations the Server sends on its own (after some
    saves, or when a cross-referenced target changes). It applies to both
    incremental updates and full content replacements that rebuild the view,
-   before resolving cursor and scroll targets (rule 7). Discard keys with no
-   match; unmatched new headings start expanded, though a collapsed ancestor
-   may still hide them. Thus an IDE rename or level change normally loses that
-   heading's collapsed state.
-   Occurrence matching is deterministic, but inserting or deleting an
-   identical heading may transfer the state to another occurrence, and a
-   heading whose text comes from a cross-reference gets a new key when its
-   target's text changes; tracking identity across such changes is out of
-   scope. Opening another file, closing
-   and reopening this file, or reloading the Client starts with all sections
-   expanded. An automatic full content update of the open file is not a reload.
+   before resolving cursor and scroll targets (rule 7). Headings with no
+   matching key start expanded, though a collapsed ancestor may still hide
+   them. Identical headings may therefore swap state, and a heading which is
+   renamed, changes level or takes its text from a changed cross-reference may
+   lose it. Opening another file, closing and reopening this file, or reloading
+   the Client starts with all sections expanded. An automatic full content
+   update of the open file is not a reload.
 
 Out of scope
 ------------
 
 * Remembering collapsed sections after the file is closed or the Client reloads.
-* Commands to collapse or expand every section at once.
-* Headings inside lists, block quotes and tables, which aren't headings by the
-  definition above.
-* Tracking heading identity across updates from the Server beyond the
-  heading-key rule.
+* New commands to collapse or expand every section at once.
 * Changing CodeMirror's folding by syntax, which keeps working alongside the
   folds that collapsed sections add.
 * Finding hidden text with the browser's own find; the Client's search covers
@@ -200,55 +186,58 @@ Server, to the browser tests in [overall](../../server/tests/overall/).
 | 8 | Same as 1, A collapsed | Backspace at the start of C in the Client | A opens before C merges into p2; result equals the same edit with A shown |
 | 9 | Same as 1, A collapsed | The IDE inserts a paragraph above A | New paragraph, `H1 A`, `H1 C`, `p3`; A remains collapsed |
 | 10 | Same as 1, A collapsed | Edit p3 so that the Server's reply to the autosave changes the content (for example, a line it re-wraps), and wait for that update | The update replaces the content; A remains collapsed and p3 shows the Server's version |
+| 11 | Source file: doc block [`H1 A`], `code1`, doc block [`H1 B`], `code2`, doc block [`H1 C`]; A and B collapsed | Click the placeholder after B | Doc block [`H1 A`], `…`, doc block [`H1 B`], `code2`, doc block [`H1 C`] |
 
 Implementation
 --------------
 
-* **Markdown documents** ([CodeChatEditor.mts](CodeChatEditor.mts)): the whole
-  document is one TinyMCE editor. Keep fold state separate from document
-  content. Any display-only DOM additions must be excluded from every content
-  extraction path, including raw saves and direct `innerHTML` reads (rule 6).
-  `data-mce-bogus="all"` alone does not establish that these paths are clean.
-  Keep cursor paths consistent with the content sent to the Server. Display
-  changes must not create document edits or undo entries; user edits retain
-  the editor's normal undo behavior.
-* **Source files** ([CodeMirror-integration.mts](CodeMirror-integration.mts)):
-  fold the code and whole doc blocks of a section with the folding in
-  `@codemirror/language`, which `basicSetup` already includes. `foldEffect`
-  and `unfoldEffect` add and remove a fold, and `foldState` maps it through
-  edits. `foldState` also clears a fold that a deletion touches or that the
-  selection head moves into (`clearTouchedFolds`), which gives rules 7 and 8
-  for code. A fold starts and ends at doc-block boundaries, so it never
-  partly overlaps a doc block's own `Decoration.replace` widget; the parts of
-  the first and last doc blocks that belong to the section are hidden inside
-  those blocks (rule 1). `DocBlockWidget.eq` must compare that state, so that
-  `toDOM` and `updateDOM` redraw the block, including when TinyMCE moves into
-  or out of it. See the CodeMirror
-  [folding reference](https://codemirror.net/docs/ref/#language.foldEffect).
-* **Updates from the Server:** Markdown content is reset with `setContent`; a
-  full source update destroys and recreates the CodeMirror view, while a
-  source diff uses transactions. Re-translations (`is_re_translation`) take
-  the same paths. A diff maps CodeMirror's folds through its changes; a full
-  update recreates the view and its `foldState`. Restore collapsed state by
-  heading key after each path (rule 9), without inserting fold state into the
-  content used as the next diff's base. Then open any restored section that
-  still hides the cursor (rule 7), and only those sections. `foldState` clears
-  a fold only when a transaction sets the selection, so include `unfoldEffect`
-  for that section's fold in the same transaction. A cursor hidden inside a
-  doc block has no fold over it: clear the heading's collapsed state, so that
-  `DocBlockWidget.eq` returns false and the block is redrawn. In Markdown
-  documents, leave that section's `<details>` open.
-  Existing heading ids serve cross-references and must remain unchanged.
-* **Cursor, scroll and edits:** in source files, setting CodeMirror's
-  selection to the IDE's cursor line opens the folds around it (rule 7).
-  TODO: apply rule 7 to the IDE's cursor in Markdown documents once the Client
-  follows it there (`scrollToLine` in [CodeChatEditor.mts](CodeChatEditor.mts)
-  is a `TODO`). TODO: once same-file links work in source files (the ignored
-  test in [overall_5.rs](../../server/tests/overall/overall_5.rs)), find a
-  link's target in the doc-block contents held in CodeMirror's state, since
-  `followLink`'s `document.querySelector` can't see folded content, and open
-  the sections hiding it. In Markdown documents, `followLink` and TinyMCE's
-  `searchreplace` must open the sections hiding their target, and its Replace
-  All is an edit (rule 8). Reveal hidden content before an edit affects it
-  (rule 8), including edits crossing doc-block boundaries.
+These constraints come from reading the Client and from running CodeMirror
+(`@codemirror/language` 6.13.1) and TinyMCE 8.10.1.
 
+* **`<details>` in TinyMCE** ([CodeChatEditor.mts](CodeChatEditor.mts) for
+  Markdown documents; doc blocks behave the same):
+  * TinyMCE cancels every click inside a `<details>`, and treats Enter or Space
+    in a `<summary>` as typing. The Client must handle these events on its own
+    summaries before TinyMCE does, and set `open` itself.
+  * TinyMCE doesn't let Backspace or Delete cross the edge of a `<details>`,
+    even an open one. Before such an edit, remove the generated elements,
+    keeping the content; add them again afterwards (rule 8).
+  * Raw saves and `innerHTML` reads both include the generated elements, so
+    remove them from each copy of the content the Client extracts (rule 6).
+  * TinyMCE's `searchreplace` selects text in a closed `<details>` without
+    opening it. Open the section (rule 7); its Replace All is an edit (rule 8).
+* **Folds in source files**
+  ([CodeMirror-integration.mts](CodeMirror-integration.mts)): use the folding in
+  `@codemirror/language`, which `basicSetup` already includes; see its
+  [reference](https://codemirror.net/docs/ref/#language.foldEffect). A fold
+  covers code and whole doc blocks only.
+  * Compute the folds from the set of collapsed headings. Two headings can need
+    the same fold, which `foldState` stores once, and a fold mapped through a
+    diff can go stale. So after a toggle or an update, remove all section folds
+    with `unfoldEffect`, then add the recomputed ones with `foldEffect`.
+  * The default placeholder opens the first fold in its line block, and adjacent
+    sections share a line block. Give each placeholder its own section, using
+    `codeFolding`'s `preparePlaceholder` and `placeholderDOM` (rule 5).
+  * `foldState` opens a fold when the selection's head moves strictly inside it.
+    It doesn't for the fold's first position, which is where `scrollToLine` puts
+    the cursor for the first hidden line, or for the end of a file whose last
+    section is collapsed; the Client must open the section there (rule 7).
+  * `foldState` opens a touched fold for deletions only. Open it for every other
+    Client edit too, including typing, paste, undo, redo and Replace All
+    (rule 8). Updates from the Server are exempt.
+* **Hidden parts of doc blocks:** redraw a doc block after a toggle and after
+  TinyMCE moves into or out of it, without marking the file dirty (an
+  unannotated `updateDocBlock` effect does).
+* **Updates from the Server:** Markdown content is reset with `setContent`; a
+  full source update recreates the CodeMirror view; a source diff uses
+  transactions. Re-translations (`is_re_translation`) take the same paths.
+  After each one, restore collapsed state by heading key (rule 9), leaving out
+  every section that would hide the cursor (rule 7).
+* **Links and the IDE's cursor:** TODO: apply rule 7 to the IDE's cursor in
+  Markdown documents once the Client follows it there (`scrollToLine` in
+  [CodeChatEditor.mts](CodeChatEditor.mts) is a `TODO`). TODO: once same-file
+  links work in source files (the ignored tests in
+  [overall_5.rs](../../server/tests/overall/overall_5.rs)), find a link's target
+  in the doc-block contents held in CodeMirror's state, since `followLink`'s
+  `document.querySelector` can't see folded content, and open the sections
+  hiding it. In Markdown documents, `followLink` must open them too.
