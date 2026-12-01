@@ -523,3 +523,67 @@ A further implementation review should be performed after resolving or verifying
 **Repository:** https://github.com/egazizuly/CodeChat_Editor
 
 **Working branch:** `collapsing-headings-2`
+
+## Post-Review Follow-up — CodeRabbit
+
+**Review date:** December 1, 2026
+
+**Reviewer:** CodeRabbit AI
+
+**Pull Request:** https://github.com/bjones1/CodeChat_Editor/pull/174
+
+### Implementation Review Round 4
+
+A full CodeRabbit review identified four functional correctness findings.
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| Headings inside blockquotes and list items lack collapse controls | Minor | Extended heading discovery to include nested Markdown headings and handle container boundaries. |
+| Controls for hidden nested headings remain visible | Minor | Improved visibility detection to hide controls when their headings have no rendered layout. |
+| Duplicate heading counts do not guarantee identity continuity | Minor | Improved ambiguous duplicate-heading matching to prevent incorrect state transfers. |
+| Positional matching takes priority over unique heading labels | Minor | Changed the matching priority to use explicit identity and unique labels before positional fallback. |
+
+### Changes Made
+
+The issues were addressed in the following files:
+
+- `client/src/collapsible-headings.mts`
+- `client/src/mixed-heading-ranges.mts`
+- `client/src/tests/collapsible-headings-nested.test.mjs`
+- `client/src/tests/mixed-heading-state.test.mjs`
+
+**Git commit:** `2f785ae` — Address CodeRabbit review findings for collapsible headings.
+
+### Verification Results
+
+The complete automated test suite was executed using:
+
+`node --experimental-strip-types --test .\client\src\tests\*.test.mjs`
+
+**Results:**
+
+- Tests executed: 35
+- Passed: 35
+- Failed: 0
+- Cancelled: 0
+- Skipped: 0
+
+The CodeChat Editor build was also completed successfully using `.\bt build`.
+
+The build included 13 successful Rust server tests, with 196 skipped.
+
+### Review Follow-up Status
+
+The corrected implementation was pushed to the existing Pull Request #174.
+
+The previous CodeRabbit inline comments were marked as outdated after the changes.
+
+A subsequent full CodeRabbit review was requested, but the included review limit had been reached. Therefore, an independent CodeRabbit approval of the latest changes has not yet been confirmed.
+
+The pull request remains in Draft status. Two GitHub workflows are awaiting maintainer approval.
+
+### Conclusion
+
+All four reported issues have been addressed in the implementation, and the updated automated test suite passes.
+
+The changes have been verified through local automated tests and a successful build. Further maintainer review and any required integration checks remain pending.
