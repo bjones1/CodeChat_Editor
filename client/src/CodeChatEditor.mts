@@ -80,6 +80,7 @@ import {
     rand,
 } from "./shared.mjs";
 import { showToast } from "./show_toast.mjs";
+import { installCollapsibleHeadings } from "./collapsible-headings.mjs";
 
 // ### CSS
 import "./css/CodeChatEditor.css";
@@ -395,6 +396,8 @@ const _openLp = async (
                         );
                     },
                 });
+                // Doc-only collapsing UI lives outside TinyMCE's saved HTML.
+                installCollapsibleHeadings(tinymceInstance()!);
                 tinymceInstance()!.focus();
             } else {
                 // Save the cursor location before the update, then restore it
