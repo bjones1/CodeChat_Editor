@@ -43,8 +43,8 @@ teammate's share of the work; they do not count toward grades.
 
 * **Organizer**: a signed-in user whose email is on the server's organizer list
   (see <xref ref="cc-gZxlVpwMby"></xref>). An organizer creates evaluations,
-  starts them, closes runs, and views reports, only for the evaluations and
-  runs that they created.
+  starts them, closes and reopens runs, and views reports, only for the
+  evaluations and runs that they created.
 * **Student**: a signed-in user who matches an entry of a run's roster (see
   <xref ref="cc-z2KeOOCT73"></xref>). A student sees the runs whose rosters list
   them and only their own answers.
@@ -120,6 +120,11 @@ flowchart LR
 else; an organizer reaches the student home from a link on the organizer home.
 Each section defines the paths of its screens.
 
+Every screen except the sign-in prompt and the sign-in error page shows the
+signed-in user's name, or their email when the name is empty, and a "Sign out"
+button. The button calls `POST /api/auth/logout` and then reloads the page, so
+that the frontend shows the sign-in prompt.
+
 ### User flow
 
 The flow charts in this specification, this one and those of each section, use
@@ -162,14 +167,17 @@ flowchart TD
 
 <h3 id="cc-gRiUQAkoBS">Data model overview</h3>
 
-The diagram fixes the entities and their relationships; each section defines
-the fields of the entities it owns.
+The diagram shows the entities and their relationships; each section defines
+the fields of the entities it owns. A section that needs another entity or a
+different relationship updates the diagram and the table below it. A run keeps
+a copy of its questions in `runs.questions_snapshot` (see
+<xref ref="cc-4WpN6vKjQx"></xref>), and answers still refer to `QUESTION`.
 
 ```mermaid
 erDiagram
     USER ||--o{ SESSION : "signs in with"
     USER ||--o{ EVALUATION : "creates"
-    EVALUATION ||--|{ QUESTION : "contains"
+    EVALUATION ||--o{ QUESTION : "contains"
     EVALUATION ||--o{ RUN : "is started as"
     USER ||--o{ RUN : "starts"
     RUN ||--|{ TEAM : "has"
@@ -207,14 +215,18 @@ Every table has an integer primary key `id`. Timestamps are stored in UTC.
   8601 strings in UTC with a `Z` suffix, such as `"2026-12-01T09:30:00Z"`.
 * A successful request returns 200 with a body, 201 with the created object, or
   204 with no body after a deletion; the two sign-in endpoints answer with 302,
-  and `POST /api/auth/logout` always answers 204.
+  and `POST /api/auth/logout` answers 204 even without a valid session.
 * A failed request returns a body of the form `{"error": {"code": "...",
   "message": "..."}}`, where `code` is a fixed `snake_case` string that the
   frontend can test and `message` is an English sentence that it can display. A
   validation error (422) adds a `fields` list, such as `[{"field":
   "questions.2.text", "message": "Enter the question text."}]`. FastAPI's
-  default 422 body must be replaced with this format, and a body that is not
-  valid JSON gets 400 `bad_request` instead.
+  default error responses must be replaced with this format: the 422 body, the
+  404 for an unknown path, the 405 for a known path called with another method
+  (which keeps its `Allow` header), and the plain-text 500. A body that is not
+  valid JSON gets 400 `bad_request` instead of 422. An unknown path under
+  `/api/` gets 404 `not_found` with any method, never `index.html` or 405, so
+  the route that serves the frontend must not match paths under `/api/`.
 * Codes used by more than one section:
 
   | Status | Code            | Meaning                                                                                |
@@ -224,9 +236,11 @@ Every table has an integer primary key `id`. Timestamps are stored in UTC.
   | 403    | `not_organizer` | An organizer endpoint was called by a user who is not an organizer.                    |
   | 403    | `not_on_roster` | A student endpoint was called by a user who is not on the run's roster.                |
   | 403    | `bad_origin`    | See the next item.                                                                     |
-  | 404    | `not_found`     | The object does not exist or belongs to another organizer.                             |
+  | 404    | `not_found`     | The path or the object does not exist, or the object belongs to another organizer.     |
+  | 405    | `bad_method`    | The path exists, but not with this method.                                             |
   | 413    | `too_large`     | An upload exceeds its limit.                                                           |
   | 422    | `invalid`       | A field is missing, has the wrong type, or breaks a rule of the section; see `fields`. |
+  | 500    | `unexpected`    | An unexpected error. The message is generic and gives no details of the exception.     |
 
   Each section lists its own codes.
 * The backend must reject a `POST`, `PUT`, `PATCH`, or `DELETE` request with 403
@@ -251,7 +265,13 @@ The app is registered in Entra (App registrations, New registration) with:
 
 * Supported account types: accounts in this organizational directory only.
 * Platform: Web, with the redirect URI `<TE_BASE_URL>/api/auth/callback`; for
-  local development, `http://localhost:8000/api/auth/callback`.
+  local development, `http://localhost:8000/api/auth/callback`. During frontend
+  development, Vite's dev server must forward paths starting with `/api/` to the
+  backend unchanged: `server.proxy` in `vite.config.ts` has the entry `"/api":
+  "http://localhost:8000"` and no `rewrite`. `TE_BASE_URL` is then the dev
+  server's origin, such as `http://localhost:5173`, so that requests pass the
+  `Origin` check and sign-in returns to the dev server. No second redirect URI
+  is needed, because Entra ignores the port of a `localhost` redirect URI.
 * A client secret.
 
 The backend reads its configuration from environment variables:
@@ -267,7 +287,11 @@ The backend reads its configuration from environment variables:
 
 When one of the first four variables is missing or empty, the backend must not
 start; it prints a message that names the variable and exits with a nonzero
-code. The client secret must not appear in logs or in any response.
+code. The same holds when `TE_BASE_URL` is not an origin in the form that
+browsers send in the `Origin` header: `http://` or `https://`, a lowercase host,
+and an optional port, with nothing after them, not even `/`. The port must not
+be the scheme's default, 80 for `http://` or 443 for `https://`. The client
+secret must not appear in logs or in any response.
 
 ### Sign-in flow
 
@@ -282,12 +306,11 @@ flowchart TD
     p6 --> p7["Microsoft sign-in page: the user signs in with the Teams account"]
     p7 --> cb["Microsoft redirects to GET /api/auth/callback"]
     cb --> f1{"Flow found?"}
-    errpage@{ shape: doc, label: "Sign-in error page" }
+    errpage(["Sign-in error page"])
     f1 -- No --> errpage
     f1 -- Yes --> p8{"Code returned?"}
     p8 -- No --> e1[/"Error from Microsoft"/]
     e1 --> errpage
-    errpage --> p9(["End"])
     p8 -- Yes --> p10["Backend redeems the code"]
     p10 --> p11{"Token and tenant valid?"}
     p11 -- No --> errpage
@@ -299,10 +322,11 @@ flowchart TD
 ```
 
 1. On every page load except the sign-in error page, the frontend requests `GET
-   /api/me`. On 401, it shows the sign-in prompt, whose "Sign in with Microsoft"
-   button opens `/api/auth/login?next=<path>`, where `<path>` is the path and
-   query of the page the user opened, percent-encoded. A student who opens a run
-   link while signed out therefore returns to that link after signing in.
+   /api/me`. On a 401 from this or any later API request, it shows the sign-in
+   prompt, whose "Sign in with Microsoft" button opens
+   `/api/auth/login?next=<path>`, where `<path>` is the path and query of the
+   current page, percent-encoded. A student who opens a run link while signed
+   out therefore returns to that link after signing in.
 2. `GET /api/auth/login` starts the authorization code flow with PKCE through
    MSAL's `ConfidentialClientApplication`, created with the authority
    `https://login.microsoftonline.com/<TE_TENANT_ID>` and
@@ -325,11 +349,9 @@ flowchart TD
 3. After the user signs in, Microsoft redirects to `GET /api/auth/callback`
    with `code` and `state`, or with `error` and `error_description`.
 4. The callback finds the flow by the `te_signin` cookie and deletes it, so a
-   flow is used at most once; a sign-in started in another tab replaces an
-   unfinished one, which then fails the state check. The callback then handles
-   the following cases in order, redirecting to `/signin-error?reason=<reason>`
-   in each failing case, with `&next=<next>` (percent-encoded) added when the
-   flow was found:
+   flow is used at most once. It then handles the following cases in order,
+   redirecting to `/signin-error?reason=<reason>` in each failing case, with
+   `&next=<next>` (percent-encoded) added when the flow was found:
 
    | Case                                                                                                                  | `reason`    |
    | --------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -352,6 +374,12 @@ flowchart TD
    backend checks `aud` and, in place of `iss`, `tid`, as in the table. Failures
    are logged with Microsoft's error code or the exception's message, and
    without the code or any token.
+
+   A sign-in started in another tab sets `te_signin` to its own flow, replacing
+   the unfinished one. If the newer sign-in returns first, it succeeds, and the
+   older one then gets `expired`. If the older one returns first, it deletes the
+   newer flow and gets `failed` from the state check, and the newer one then
+   gets `expired`.
 5. From the ID token claims, which MSAL's result holds under `id_token_claims`,
    the backend takes `tid`, `oid`, `name`, and the email: the `email` claim, or
    `preferred_username` when `email` is missing. It creates the user with this
@@ -368,13 +396,13 @@ The sign-in error page shows a message for its `reason` and a "Try again"
 button that opens `/api/auth/login`, with `?next=<next>` when the page's
 address has `next`, so a student who retries returns to the run link:
 
-| `reason`    | Message                                                                                                                                           |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cancelled` | Sign-in was cancelled.                                                                                                                            |
-| `consent`   | This app is not approved for your account. If you asked an administrator to approve it, try again after they do; otherwise contact the organizer. |
-| `tenant`    | Sign in with your university account.                                                                                                             |
-| `expired`   | Sign-in took too long or was started in another browser. Try again.                                                                               |
-| `failed`    | Sign-in failed. Try again.                                                                                                                        |
+| `reason`    | Message                                                                                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cancelled` | Sign-in was cancelled.                                                                                                                                         |
+| `consent`   | Try again and accept the app's permission request. If Microsoft says an administrator must approve the app, try again after they do, or contact the organizer. |
+| `tenant`    | Sign in with your university account.                                                                                                                          |
+| `expired`   | Sign-in took too long or was started in another tab or browser. Try again.                                                                                     |
+| `failed`    | Sign-in failed. Try again.                                                                                                                                     |
 
 Any other or missing `reason` shows the `failed` message.
 
@@ -435,7 +463,9 @@ database does not give access to sessions.
 A session is valid for 12 hours after its last request and for at most 7 days
 after sign-in. Each request with a valid session updates `last_used_at`. A
 request with an expired session is handled as a request without a session, and
-the backend deletes the expired session.
+the backend deletes the expired session. A browser may never send the cookie
+again, for example after it is closed, so `GET /api/auth/login` also deletes
+all expired sessions.
 
 Table `signin_flows`:
 
@@ -451,7 +481,12 @@ that it finds; `GET /api/auth/login` deletes flows older than 10 minutes.
 
 `POST /api/auth/logout` deletes the session and clears the cookie. It does not
 sign the user out of Microsoft, so the next sign-in may complete without a
-password prompt.
+password prompt. On a shared computer, the next person can therefore choose the
+previous user's account in Microsoft's account picker and sign in as that user.
+The app accepts this, because signing out of Microsoft would end the user's
+Microsoft session in the whole browser, not only in this app. To reduce the
+risk, the sign-in prompt says: "On a shared computer, sign in from a private
+window and close all private windows when you are done."
 
 <h3 id="cc-JKtongfP8Q">Access rules</h3>
 
@@ -544,8 +579,8 @@ claims of X, with `aud` equal to `TE_CLIENT_ID`. Each test sets
    "A_Student@kbtu.kz"}` with `next=/r/abc` redirects to `/r/abc`, sets
    `te_session` with `HttpOnly`, `SameSite=Lax`, and `Secure`, and clears
    `te_signin`. `GET /api/me` then returns that name and email and
-   `"is_organizer": false`. Sending the same callback request again redirects
-   to `/signin-error?reason=expired`.
+   `"is_organizer": false`. Sending the same callback request again, with the
+   original `te_signin` cookie, redirects to `/signin-error?reason=expired`.
 4. `GET /api/auth/login` with each `next` value below (decoded), followed by a
    successful callback, redirects to the given path:
 
@@ -585,8 +620,10 @@ claims of X, with `aud` equal to `TE_CLIENT_ID`. Each test sets
 10. A session used 11 hours after its last request stays valid; one used 12
     hours and 1 minute after its last request gets 401, and its row is deleted.
     A session used every 11 hours gets 401 on its first request 7 days and 1
-    minute after sign-in. The tests move the clock through a dependency instead
-    of waiting.
+    minute after sign-in. `GET /api/auth/login` deletes the row of a session
+    last used 12 hours and 1 minute before and keeps the row of one last used 11
+    hours before. The tests move the clock through a dependency instead of
+    waiting.
 11. `POST /api/auth/logout` returns 204 and clears the cookie; `GET /api/me`
     with the old token then returns 401. A second logout returns 204.
 12. `POST /api/auth/logout` with `Origin: https://evil.test` returns 403
@@ -600,8 +637,23 @@ claims of X, with `aud` equal to `TE_CLIENT_ID`. Each test sets
     `a_student@kbtu.kz` gets 403 `not_on_roster`, as does a user with an email
     that is not on the roster.
 14. Starting the backend without `TE_CLIENT_SECRET` prints a message naming
-    `TE_CLIENT_SECRET` and exits with a nonzero code.
-15. Manual test: with a real app registration and `TE_BASE_URL` set to
+    `TE_CLIENT_SECRET` and exits with a nonzero code. Starting it with
+    `TE_BASE_URL` set to `https://te.test/`, `https://te.test:443`, or
+    `https://TE.test` likewise prints a message naming `TE_BASE_URL` and exits
+    with a nonzero code.
+15. Signed in as any user, `GET /api/nope` and `POST /api/nope` return 404
+    `not_found` in the error format, not `index.html` or 405, and `POST /api/me`
+    returns 405 `bad_method` with an `Allow` header.
+16. Unlike the other tests, this test calls the dependency that creates the MSAL
+    client directly. It replaces `ConfidentialClientApplication` with a fake
+    class that records its arguments, because the real class contacts Microsoft
+    when it is created. The fake receives the values of `TE_CLIENT_ID` and
+    `TE_CLIENT_SECRET`, the authority `https://login.microsoftonline.com/T`, and
+    `exclude_scopes=["offline_access"]`.
+17. With `TE_BASE_URL=http://te.test` and requests sent to `http://te.test`,
+    `GET /api/auth/login` sets `te_signin` without `Secure`, and signing in sets
+    `te_session` without `Secure`.
+18. Manual test: with a real app registration and `TE_BASE_URL` set to
     `http://localhost:8000`, sign in with a KBTU Teams account and check that
     `GET /api/me` returns that account's name and email.
 
