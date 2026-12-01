@@ -239,8 +239,8 @@ interrupted the agent several times.
 
 * **Build:** the first `./bt build` failed at `export_bindings` ("no such
   command: nextest"). After the agent ran `./bt install` (installs tools
-  globally; I allowed it), the second `./bt build` <finished without an Error
-  line>.
+  globally; I allowed it), the second `./bt build` finished without an Error
+  line.
 * **Tests:** `./bt test` stopped after the `test_vscode_ide_websocket*` tests
   failed (190 of 221 not run). I did not investigate.
 * **Run:** it started the standalone Server on port 18080, `GET /ping` returned
