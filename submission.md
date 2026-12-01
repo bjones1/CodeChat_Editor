@@ -114,7 +114,7 @@ The additional section addressed the following considerations:
 - Differences in heading discovery inside lists and blockquotes.
 - Verification of content restoration, scrolling, and cursor movement.
 
-The section was refined through two LLM-assisted review rounds. Small
+The section was refined through three LLM-assisted review rounds. Small
 clarifications made the strategy, expected verification outcomes, and the
 distinction between section boundaries and folding mechanisms explicit without
 changing the teammate's existing requirements.
@@ -138,6 +138,7 @@ the review scope.
 | ----- | -------- | ----------------- |
 | 1 | 2 findings | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
 | 2 | 1 minor finding | Clarified that the existing heading hierarchy determines section boundaries independently of the chosen folding mechanism. |
+| 3 | 1 minor finding | Simplified the boundary clarification to keep the visibility mechanism an implementation choice. |
 
 ## Last Specification Review
 
@@ -146,9 +147,9 @@ the review scope.
 **Review prompt (recorded review objective):**
 
 > Review only "8. Additional findings and implementation considerations" again
-> for relevant findings and small clarifications. Avoid significant changes or
-> overspecification. Refer to the MDN details element documentation and the
-> CodeMirror language-data reference.
+> for relevant severe, medium, or minor findings and small clarifications.
+> Avoid significant changes or overspecification. Refer to the MDN details
+> element documentation and the CodeMirror language-data reference.
 
 References: [MDN details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
 and [CodeMirror language-data](https://codemirror.net/docs/ref/#language-data),
@@ -157,23 +158,21 @@ with folding behavior documented under
 
 ### LLM Review Output (Summarized)
 
-**Finding — Minor clarification: section boundaries and folding mechanisms:**
+**Finding — Minor wording issue: preserve implementation choice:**
 
-The section listed implementation options without explicitly distinguishing
-how section boundaries are determined from how content is hidden. HTML
-`<details>` hides enclosed content, while CodeMirror's `foldService` accepts a
-function that supplies a foldable range. The existing heading hierarchy still
-determines which content belongs to a section.
+The statement that HTML disclosure elements or CodeMirror folding support
+"provide the visibility mechanism" sounded like a required implementation
+choice, despite the section's intent to leave implementation choices open.
 
 **Recommendation:**
 
-Use the existing heading-boundary rule to determine the content to hide; HTML
-disclosure elements or CodeMirror folding support provide the visibility
-mechanism.
+Use the existing heading-boundary rule to determine the content to hide,
+independently of the chosen visibility mechanism.
 
-The finding was addressed with one sentence added to Section 8. No further
-substantive findings emerged in Round 2. This review does not establish
-successful build/run verification.
+The finding was addressed by simplifying the existing sentence in Section 8.
+No severe or medium findings were identified in Round 3. This is a wording
+improvement, not a demonstrated functional defect; the review does not
+establish successful build/run verification.
 
 ---
 
