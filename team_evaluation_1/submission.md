@@ -288,16 +288,106 @@ GitHub userid: Aiym-Takimbayeva
 
 #### Contributions
 
-(To be added.)
+Wrote the Results report section of the specification: the report flow and
+layout, the normalization, average, and delta formulas (following `team.py`
+rather than the example's formula, with the reasons), the special cases, a
+worked example, the API, and the test cases.
 
 #### Build and run test
 
-(To be added.)
+The project builds and runs. Claude Opus 5.5, in a Linux cloud workspace (Rust
+1.97, Node 22, pnpm), cloned this branch and ran `./bt install`, which first
+failed because `rsync` was missing; after installing `rsync`, it failed only
+on `cargo-outdated`, a maintenance tool that the build does not need, while
+`cargo-nextest` installed. `./bt build` then succeeded in about 7 minutes. The
+run command in `docs/design.md` (`cargo run` in `server/`) is out of date,
+since `server/` has no binary; `cargo run -- serve` in `extensions/standalone`
+started the server on 127.0.0.1:8080, which served `README.md` (HTTP 200).
 
 #### Specification review rounds
 
-(To be added.)
+Each round used a new Claude chat (Claude Opus 5.5, medium effort) with the
+whole `spec.md` attached and the prompt `Review the section titled "Results
+report" in the attached spec.md.`
+
+| Round | Findings | Main changes made                                                                                                                                                       |
+| ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 17       | JSON example rebuilt from the worked example; explanations shown as plain text; team-of-one and team-of-two rules made exact; `has_responded`; ratings must be 0 or more |
+| 2     | 12       | Rounding with exact fractions and half away from zero, never `-0.0`; blank, all-zero, and rated answers defined; formula comparison with the example corrected; tests 10-13 |
+| 3     | 8        | Separate `no_ratings` reason; ratings stored as exact decimals; rules required from Student responses listed; frontend tests; open-run note; blanks differ from `team.py` |
+| 4     | 11       | "Four states" wording; rounding done on the `Fraction` itself; exact values in the worked example; worked example moved before the API; test 10 fully specified        |
+| 5     | 11       | Integer hundredths read as `Fraction(value, 100)`; 404 rule linked to Access rules                                                                                      |
+
+Rejected findings: a `rater_count` column (beyond a minimum viable report;
+`team.py` has none), a `userid` column in the report (duplicate roster names
+belong to the roster rules in Starting an evaluation), and an id for the test
+heading (nothing refers to it).
 
 #### Last specification review
 
-(To be added.)
+Prompting Claude Opus 5.5 (medium effort, new chat, whole `spec.md` attached)
+with `Review the section titled "Results report" in the attached spec.md.`
+produced the following output; strikethrough indicates output that I deemed
+incorrect or irrelevant.
+
+> The section is in good shape. I recomputed every number in it with exact
+> fractions, and they all match: the worked example (45.5/+36.4, 40.0/+20.0,
+> 33.6/+0.9, 23.6/−29.1) and test cases 2, 4, 6, 10 and 11. The rounding rule
+> also works as written: 0.25 → 0.3, −0.25 → −0.3, and −0.04 → 0.0, never
+> −0.0. Nothing below is a math error. These are gaps and unclear spots, most
+> important first.
+>
+> **Worth fixing**
+>
+> 1. **A reopened run shows two states at once.** Starting an evaluation says
+>    reopening keeps `closed_at`. So a reopened run returns `"is_open": true`
+>    together with a non-null `closed_at`. Say what the page shows in that
+>    case, for example: show "Closed at …" only when `is_open` is false. Add a
+>    frontend test for it.
+> 2. ~~**The summary hides how many people rated each student.** An average
+>    built from one teammate's ratings looks the same as one built from three.
+>    That matters because the summary is meant for spotting students "below
+>    −30%". You could add a `rater_count` to each row (the number of non-empty
+>    cells), show it in the summary, or at least say this is a known
+>    limitation.~~ Beyond a minimum viable report; `team.py` has no such
+>    column.
+> 3. ~~**Two students with the same name can't be told apart.** Report members
+>    have only `roster_entry_id` and `name`, and two students on a roster can
+>    share a name. Add `userid` to the report's members, as the run page does,
+>    and show it in the summary.~~ Duplicate roster names belong to the roster
+>    rules in Starting an evaluation.
+> 4. **Team of one: the summary has nothing to read.** The summary is built
+>    from `rows`, but a team of one returns `rows: []`. Say directly that a
+>    member with no row shows "No data". Also say what `explanations` is in
+>    that case; `[]` would do.
+> 5. **Rating storage isn't decided.** "As text or as integer hundredths"
+>    leaves the choice open, and the report code depends on it. Agree on one
+>    with Madina before she writes Student responses, and name it in both
+>    sections.
+>
+> **Smaller points**
+>
+> 6. **Two wordings of the open-run note.** The flowchart says "the run is
+>    open and the report may change", but the layout text is "This run is
+>    open. The report shows the responses submitted so far." Make the
+>    flowchart match, or say it only paraphrases.
+> 7. **"Roster order" is unclear for the summary.** `roster_entries.position`
+>    counts within a team. For the summary, write "by `teams.position`, then
+>    `roster_entries.position`", which gives CSV order.
+> 8. **Explanations from excluded answers.** An answer marked no ratings or
+>    total zero can still carry an explanation. Say whether it appears in the
+>    explanations table. Probably yes, since it explains the zeros.
+> 9. **Rounded cells don't add up to the average.** C's row shows 40.0 and
+>    27.3, which averages to 33.65, yet the average shown is 33.6. Your text
+>    already explains 370/11, but one sentence saying "averages are computed
+>    from unrounded cells, so they may differ from the rounded cells by 0.1"
+>    would stop a reader reporting it as a bug.
+> 10. **Possible extra tests:**
+>     - a run with only text questions (`grids: {}`, and a summary with only
+>       team columns);
+>     - a reopened run (see point 1);
+>     - ~~two members with the same name (see point 3)~~.
+>
+> The parts that work well: the four answer states, the reason codes, choosing
+> the `team.py` grid orientation with the reasons given, and the exact-fraction
+> rounding rule.
