@@ -63,16 +63,26 @@ Definitions
 Rules
 -----
 
-1. **Icon:** each heading shows a button before its text: ▾ when its section
-   is shown, ▸ when collapsed. The button is always visible unless its heading
-   is hidden by a collapsed ancestor. It can be reached and activated with the
-   keyboard and reports its state with `aria-expanded`. The heading text stays
-   editable as before.
-2. **Collapse:** activating ▾ hides the heading's section and shows ▸ instead.
-   The heading itself stays visible. If the Client's cursor or either end of
-   its selection is in the section being hidden, move the cursor to the end
-   of the heading and clear the selection. Hidden content cannot receive
-   keyboard focus; an edit affecting it first reveals it (rule 8).
+1. **Disclosure:** use view-only `<details>` and `<summary>` elements for
+   Markdown content and the parts of a section inside doc blocks; code and
+   whole doc blocks use CodeMirror's folding (rule 5). The summary replaces
+   the button and shows ▾ when open and ▸ when closed, before the heading
+   text. These wrappers do not change which headings qualify or their section
+   boundaries.
+   The heading stays editable and retains its heading level for screen readers.
+   Visible summaries, including those in inactive doc blocks, are reachable
+   and can be left through page keyboard navigation without a mouse. Enter or
+   Space on a focused summary toggles it without editing the document. Its
+   accessible name identifies the heading, and its expanded or collapsed
+   state is exposed through the native disclosure semantics. Focusing a
+   doc-block summary leaves TinyMCE in its current block.
+2. **Collapse:** closing the disclosure hides the heading's section and shows
+   the collapsed marker ▸. The heading and its summary stay visible. Before
+   closing, if the Client's text cursor or either end of its selection is in
+   the section being hidden, move that cursor to the end of the heading and
+   clear the selection, without taking focus from the activating summary.
+   This avoids reopening the section under rule 7. Hidden content cannot
+   receive keyboard focus; an edit affecting it first reveals it (rule 8).
 3. **Expand:** activating ▸ shows the section again. A subheading that was
    collapsed before stays collapsed, unless it must open to reveal an edit
    (rule 8).
@@ -89,17 +99,15 @@ Rules
    in a section are folded with CodeMirror's own folding, so they show as
    CodeMirror's fold placeholder (…). Clicking the placeholder, or a CodeMirror
    unfold command such as Unfold All, expands the section like ▸.
-6. **Never saved:** collapsing and expanding do not mark the document as edited
-   or send document content. All content, including hidden content, is kept;
-   collapse controls and state are absent from HTML sent to the Server, the
-   Markdown the Server produces, and the saved file. Existing document
-   attributes, including heading ids, are preserved. Cursor paths and offsets
-   describe the document without collapse controls. Moving the cursor under
-   rule 2 may still send a normal cursor update.
-   Check both raw TinyMCE saves and direct `innerHTML` reads: after the same
-   visible edit, outgoing content and the saved file must match those with all
-   sections shown. Toggling alone sends no document content; a cursor in visible
-   text maps to the same text with sections collapsed or shown.
+6. **Never saved:** collapsing and expanding change only the Client's view;
+   they do not mark the document as edited or send document content. All
+   content, including hidden content, is kept. The generated `<details>` and
+   `<summary>` wrappers, their open state, and other collapse-only markup are
+   absent from content sent to the Server, the Markdown it produces, and the
+   saved file. Original document markup and attributes, including heading ids
+   and any author-written disclosure elements, are preserved. Cursor paths
+   and offsets describe the document without the generated controls and
+   wrappers. Moving the cursor under rule 2 may send a normal cursor update.
 7. **Cursor in hidden content:** the cursor never stays in hidden content. When
    it moves there, every collapsed section hiding it opens. This is a design
    decision; the alternative was to keep the section collapsed and move the

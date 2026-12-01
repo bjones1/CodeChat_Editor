@@ -117,19 +117,24 @@ GitHub userid: Daniil-Chegodayev
 
 #### Contributions
 
-Applied the round 1 findings across the whole spec with OpenAI Codex, then
-simplified his rules (1–4 and 6) after round 2: where the cursor goes when a
-section collapses, keyboard access without a fixed Tab order, and a shorter
-"never saved" rule.
+Applied review fixes with OpenAI Codex, simplified rules 1–4 and 6 after round
+2, and rewrote rules 1, 2 and 6 for view-only disclosures and keyboard and
+screen-reader access in round 4.
 
 #### Build and run test
 
-(Daniil: add a short summary of your LLM's answer to "Verify that you can build
-and run the project in the current git repo.", and which LLM you used.)
+OpenAI Codex (GPT-6) checked "Verify that you can build and run the project in
+the current git repo." on Windows at 0833262 on 1 December 2026: running
+`.\bt.ps1 build` stopped at the wrapper's `cargo run` command because `cargo`
+was not found in PATH (nor at the usual user `.cargo/bin/cargo.exe` location).
+The wrapper returned exit code 0 despite that error; this is not a successful
+build. The Server could not be built or started by this check, so neither the
+build nor run is verified. No global tools were installed or `bt install` run.
 
 #### Specification review rounds
 
-OpenAI Codex reviews of Daniil's changes, run before and after Askar's round 2:
+OpenAI Codex reviews of Daniil's changes; finding counts below are local review
+counts, separate from Askar's full-spec rounds.
 
 | Round | Reviewed version | Findings | Main changes made |
 | ----- | ---------------- | -------- | ----------------- |
@@ -137,17 +142,33 @@ OpenAI Codex reviews of Daniil's changes, run before and after Askar's round 2:
 | Follow-up 1 | d1e4650 | 0 blocking | Text checks only, not a build or feasibility check; Askar's round 2 then found 14 issues |
 | 2 (rules 1–4 and 6) | Changes after round 2 | 3, plus 2 consistency issues | Cursor and selection moved to the heading on collapse; exact keyboard navigation promises removed; "left" replaced by "before"; rule 3's cursor-driven expansion removed; rule 6 allows a normal cursor update (applied in bb34d61) |
 | Follow-up 2 | bb34d61 | 0 | Wording and cross-references checked |
+| 4 (rules 1, 2 and 6) | 0833262 plus Daniil's working changes | 3 | Replace the button contract with an accessible native disclosure; relocate the text cursor before closing so rule 7 does not immediately reopen it; exclude generated disclosure wrappers and state from saved content and remove test instructions from rule 6 |
+| Follow-up 4 (same scope) | Round 4 working changes | 0 | Checked against rules 3, 5 and 7, the doc-block focus handler, and MDN's disclosure reference; implementation and runtime accessibility remain unverified |
 
 #### Last specification review
 
-(Daniil: add the Codex model and the prompt you used.)
+OpenAI Codex (GPT-6), 1 December 2026. Review prompt: "Review rules 1, 2 and 6
+against the round 4 advice, round 3 finding 5, the current Client code and the
+native details/summary behaviour. Check consistency with rules 3, 5 and 7;
+report remaining issues only in Daniil's scope." Earlier local reviews' exact
+prompts and model variants were not retained.
 
-Rules 1–4 and 6: no further findings after the current corrections. Keyboard
-access is required without promising an exact Tab order. Collapsing relocates
-a cursor or selection endpoint from hidden content to the heading. Rule 3 no
-longer promises cursor-driven expansion. Rule 6 allows normal cursor updates
-while forbidding content updates caused solely by toggling. No findings were
-rejected.
+No remaining findings in this scope after the corrections. Rule 1 uses native
+view-only disclosures, identifies each summary by its heading, exposes its
+state, and requires keyboard access in inactive doc blocks without moving
+TinyMCE. It preserves heading semantics rather than assuming that nesting a
+heading inside a summary guarantees screen-reader heading navigation. Rule 2
+moves a hidden text selection before closing without stealing summary focus,
+consistent with rule 7. Rule 6 removes generated wrappers from outgoing and
+saved content while preserving original markup and cursor mapping. Test
+instructions were removed from rule 6. No findings were rejected, so no review
+items are struck through. This is a specification review, not a claim that the
+feature has been implemented or tested with a screen reader.
+
+References: MDN's [details reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
+and [summary reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/summary),
+and the `focusin` handler in
+[CodeMirror-integration.mts](client/src/CodeMirror-integration.mts).
 
 ### Zhan Dzholdybayev
 
