@@ -48,3 +48,15 @@ test('preserves a renamed heading at the identical mapped block and child index'
     const after = [heading('18:2', 18, 2, 'New name')];
     assert.deepEqual([...remap(before, after, ['15:2'], (pos) => pos + 3)], ['18:2']);
 });
+
+test('deleted duplicate heading cannot transfer its collapse state to remaining twin', () => {
+    const before = [heading('10:1', 10, 1, 'Overview'), heading('80:1', 80, 1, 'Overview')];
+    const after = [heading('80:1', 80, 1, 'Overview')];
+    assert.deepEqual([...remap(before, after, ['10:1'])], []);
+});
+
+test('inserting another equal heading resets ambiguous matching rather than folding a new sibling', () => {
+    const before = [heading('10:1', 10, 1, 'Overview'), heading('80:1', 80, 1, 'Overview')];
+    const after = [heading('10:1', 10, 1, 'Overview'), heading('45:1', 45, 1, 'Overview'), heading('80:1', 80, 1, 'Overview')];
+    assert.deepEqual([...remap(before, after, ['10:1'])], []);
+});

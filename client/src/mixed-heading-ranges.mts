@@ -107,18 +107,38 @@ export function remapMixedCollapsedKeys(
         const available = after.filter((candidate) =>
             candidate.level === old.level && !claimed.has(candidate.key),
         );
-        const byId = old.id
+        // IDs may be used only when they uniquely identify one heading on
+        // both sides of the transaction. A repeated ID is not an identity.
+        const oldIdCount = old.id ? before.filter((h) => h.id === old.id).length : 0;
+        const newIdCount = old.id ? after.filter((h) => h.id === old.id).length : 0;
+        const byId = old.id && oldIdCount === 1 && newIdCount === 1
             ? available.filter((candidate) => candidate.id === old.id)
             : [];
-        const byLabel = old.label
+        const beforeSameLabel = old.label
+            ? before.filter((h) => h.label === old.label && h.level === old.level)
+            : [];
+        const afterSameLabel = old.label
+            ? after.filter((h) => h.label === old.label && h.level === old.level)
+            : [];
+        const labelIsUnique = beforeSameLabel.length === 1 && afterSameLabel.length === 1;
+        // If one of several equal headings is deleted/added, the nearest
+        // remaining equal heading is NOT necessarily the same heading. In
+        // that ambiguous case, deliberately discard the collapsed state.
+        const ambiguousDuplicateChange = beforeSameLabel.length > 1 &&
+            beforeSameLabel.length !== afterSameLabel.length;
+        if (ambiguousDuplicateChange && byId.length === 0) continue;
+        const byLabel = labelIsUnique
             ? available.filter((candidate) => candidate.label === old.label)
             : [];
         const byPosition = available.filter((candidate) =>
             (candidate.blockFrom === mappedLeft || candidate.blockFrom === mappedRight) &&
-            candidate.childIndex === old.childIndex,
+            candidate.childIndex === old.childIndex &&
+            // Same-name duplicates should be matched only by their mapped
+            // position; don't fall back to an unrelated renamed heading.
+            (!old.label || candidate.label === old.label || beforeSameLabel.length === 1),
         );
         const candidates = byId.length > 0 ? byId
-            : byLabel.length > 0 ? byLabel : byPosition;
+            : byPosition.length > 0 ? byPosition : byLabel;
         if (candidates.length === 0) continue;
         const distance = (candidate: MixedHeading) =>
             Math.min(

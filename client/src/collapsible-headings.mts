@@ -17,7 +17,9 @@ interface HeadingEditor {
 
 type HeadingInfo = {
     element: HTMLElement;
-    key: string | null;
+    key: string;
+    label: string;
+    id: string;
     level: number;
     childIndex: number;
 };
@@ -30,34 +32,63 @@ const HEADING_SELECTOR = "h1,h2,h3,h4,h5,h6";
 const getHeadingLevel = (heading: HTMLElement): number =>
     Number(heading.tagName.substring(1));
 
-function collectHeadings(root: HTMLElement): HeadingInfo[] {
+let headingKeyCounter = 0;
+
+/**
+ * Assign an independent UI identity to every heading (including duplicates).
+ * Reuse a key for an unchanged DOM element, an unambiguous explicit ID, or a
+ * globally unique label. If duplicate nodes are recreated without an ID, do
+ * not guess: reset their fold state rather than transferring it incorrectly.
+ * UI keys exist only in memory and are never serialized into source HTML.
+ */
+export function collectHeadings(root: HTMLElement, previous: readonly HeadingInfo[]): HeadingInfo[] {
     const elements = Array.from(root.children);
-    const headings = elements.filter(
+    const nodes = elements.filter(
         (element): element is HTMLElement =>
             element instanceof HTMLElement && element.matches(HEADING_SELECTOR),
     );
-    const labels = headings.map(
-        (heading) =>
-            `${heading.tagName}:${heading.textContent?.trim().replace(/\s+/g, " ") ?? ""}`,
-    );
-    const counts = new Map<string, number>();
-    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+    const current = nodes.map((element) => ({
+        element,
+        label: `${element.tagName}:${element.textContent?.trim().replace(/\s+/g, " ") ?? ""}`,
+        id: element.id,
+        level: getHeadingLevel(element),
+        childIndex: elements.indexOf(element) + 1,
+        key: "",
+    }));
+    const seenKeys = new Set<string>();
+    const count = <T extends { id: string; label: string }>(
+        entries: readonly T[], property: "id" | "label", value: string,
+    ) => entries.filter((entry) => entry[property] === value).length;
 
-    return headings.map((element, index) => {
-        const label = labels[index];
-        // Repeated identical headings cannot be matched unambiguously after an edit.
-        const key = element.id
-            ? `id:${element.id}`
-            : counts.get(label) === 1
-              ? `label:${label}`
-              : null;
-        return {
-            element,
-            key,
-            level: getHeadingLevel(element),
-            childIndex: elements.indexOf(element) + 1,
-        };
-    });
+    // Prefer exact element identity. Editing its text or its position must not
+    // accidentally transfer state to another heading.
+    for (const item of current) {
+        const old = previous.find((heading) => heading.element === item.element);
+        if (old && !seenKeys.has(old.key)) {
+            item.key = old.key;
+            seenKeys.add(old.key);
+        }
+    }
+    for (const item of current) {
+        if (item.key) continue;
+        let candidate: HeadingInfo | undefined;
+        if (item.id && count(current, "id", item.id) === 1 &&
+            count(previous, "id", item.id) === 1) {
+            candidate = previous.find((old) => old.id === item.id && old.level === item.level);
+        }
+        if (!candidate && count(current, "label", item.label) === 1 &&
+            count(previous, "label", item.label) === 1) {
+            candidate = previous.find((old) => old.label === item.label);
+        }
+        if (candidate && !seenKeys.has(candidate.key)) {
+            item.key = candidate.key;
+            seenKeys.add(candidate.key);
+        } else {
+            item.key = `heading:${++headingKeyCounter}`;
+            seenKeys.add(item.key);
+        }
+    }
+    return current;
 }
 
 /** Return the direct-child boundaries covered by a heading (exclusive start). */
@@ -129,7 +160,7 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
         const directChildCount = root.children.length;
         const selectors: string[] = [];
         headings.forEach((heading, index) => {
-            if (heading.key === null || !collapsed.has(heading.key)) return;
+            if (!collapsed.has(heading.key)) return;
             const end = sectionEnd(headings, index, directChildCount);
             if (end <= heading.childIndex) return;
             const start = heading.childIndex + 1;
@@ -141,7 +172,7 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
             ? `${selectors.join(",\n")} { display: none !important; }`
             : "";
         headings.forEach((heading, index) => {
-            const isCollapsed = heading.key !== null && collapsed.has(heading.key);
+            const isCollapsed = collapsed.has(heading.key);
             buttons[index].textContent = isCollapsed ? "▸" : "▾";
             buttons[index].setAttribute("aria-expanded", String(!isCollapsed));
             buttons[index].setAttribute(
@@ -154,7 +185,9 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
 
     const update = () => {
         if (destroyed) return;
-        headings = collectHeadings(root);
+        headings = collectHeadings(root, headings);
+        const validKeys = new Set(headings.map((heading) => heading.key));
+        for (const key of collapsed) if (!validKeys.has(key)) collapsed.delete(key);
         buttonLayer.replaceChildren();
         buttons = headings.map((heading) => {
             const button = documentForEditor.createElement("button");
@@ -164,10 +197,8 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
                 "position:fixed;pointer-events:auto;border:0;border-radius:3px;" +
                 "background:transparent;cursor:pointer;padding:0 4px;" +
                 "font:inherit;line-height:1.5;color:inherit;";
-            button.disabled = heading.key === null;
             button.addEventListener("mousedown", (event) => event.preventDefault());
             button.addEventListener("click", () => {
-                if (heading.key === null) return;
                 if (collapsed.has(heading.key)) collapsed.delete(heading.key);
                 else collapsed.add(heading.key);
                 applyVisibility();
