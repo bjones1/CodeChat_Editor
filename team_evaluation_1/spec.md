@@ -608,31 +608,609 @@ claims of X, with `aud` equal to `TE_CLIENT_ID`. Each test sets
 Creating evaluations
 --------------------
 
-*To be written by Aknur Seidazym.* This section covers:
+The organizer home at `/organizer` lists the organizer's evaluations in name
+order. Each row has **Edit**, **Start**, and **Delete** controls and links to
+the evaluation's runs, newest first. **New evaluation** opens the editor at
+`/organizer/evaluations/new`; an existing evaluation opens at
+`/organizer/evaluations/<evaluation_id>`. Evaluation names need only be unique
+for the same organizer, compared without case and surrounding spaces.
 
-* the organizer's flow chart for listing, creating, renaming, and deleting
-  evaluations and for adding, editing, deleting, and reordering questions;
-* the two question types; how question Markdown is rendered and sanitized
-  before it is shown;
-* the fields of `EVALUATION` and `QUESTION`;
-* what happens to the runs of an evaluation when its questions change or the
-  evaluation is deleted;
-* the API contracts, the errors, and the test cases.
+### Organizer flow
+
+```mermaid
+flowchart TD
+    a0(["Organizer opens /organizer"]) --> a1[/"List of evaluations and runs"/]
+    a1 --> choice{"Action?"}
+    choice -- "New" --> create["Enter an evaluation name"]
+    create --> editor[["Edit its questions"]]
+    choice -- "Rename" --> rename["Enter a new name"]
+    rename --> validname{"Name valid and unused?"}
+    validname -- No --> rename
+    validname -- Yes --> a1
+    choice -- "Delete" --> confirm{"Confirm deletion?"}
+    confirm -- No --> a1
+    confirm -- Yes --> remove["Remove it from the list"] --> a1
+    choice -- "Edit questions" --> editor
+    editor --> qaction{"Question action?"}
+    qaction -- Add --> add["Choose type and enter Markdown"] --> editor
+    qaction -- Edit --> edit["Change the Markdown or type"] --> editor
+    qaction -- Delete --> del["Delete the question"] --> editor
+    qaction -- Reorder --> move["Move the question up or down"] --> editor
+    qaction -- Done --> a1
+    choice -- Start --> start[["Start the evaluation"]]
+```
+
+Creating an evaluation requires a name and from 1 through 100 questions. The
+editor keeps changes locally until **Save** is selected, then sends the complete
+ordered question list in one request. This makes reordering atomic: another
+request must not observe duplicate or missing positions. Leaving with unsaved
+changes displays a confirmation.
+
+### Questions and Markdown
+
+A question has one of two types:
+
+* `text` displays the question followed by a multiline free-text field.
+* `rating` displays the question followed by one numeric field for every other
+  member of the student's team. The response rules are defined under Student
+  responses.
+
+The question's `text` is CommonMark Markdown. The frontend renders it with a
+Markdown library configured to disallow raw HTML, then sanitizes the generated
+HTML with DOMPurify before inserting it into the DOM. Sanitization allows `p`,
+`br`, `em`, `strong`, `del`, `blockquote`, `ul`, `ol`, `li`, `h1` through `h6`,
+`hr`, `pre`, `code`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, and `a`. Only
+`href`, `title`, and the generated `rel` are allowed attributes. A fixed
+DOMPurify URI policy rejects dangerous schemes after browser-compatible URL
+normalization, including encoded and mixed-case forms. It allows `http`,
+`https`, and `mailto` schemes and relative links. External links receive
+`rel="noopener noreferrer"`. Both steps are required: the server stores and
+returns the original Markdown, while every screen that displays it uses this
+same rendering component and must not insert the Markdown itself as HTML.
+
+### Evaluation and question data
+
+Table `evaluations`:
+
+| Field          | Type                | Value                              |
+| -------------- | ------------------- | ---------------------------------- |
+| `id`           | integer             | Primary key.                       |
+| `organizer_id` | integer             | Creator; references `users`.       |
+| `name`         | text, not null      | Trimmed name, length 1--120.       |
+| `created_at`   | timestamp           | Creation time.                     |
+| `updated_at`   | timestamp           | Latest change time.                |
+| `version`      | integer             | Starts at 1; increments on change. |
+| `deleted_at`   | timestamp, nullable | Soft-deletion time.                |
+
+For rows whose `deleted_at` is `null`, (`organizer_id`, case-folded trimmed
+`name`) is unique.
+
+Table `questions`:
+
+| Field           | Type                | Value                         |
+| --------------- | ------------------- | ----------------------------- |
+| `id`            | integer             | Primary key.                  |
+| `evaluation_id` | integer             | References `evaluations`.     |
+| `position`      | integer             | Zero-based active order.      |
+| `type`          | text                | `text` or `rating`.           |
+| `text`          | text                | Trimmed Markdown, max 10,000. |
+| `deleted_at`    | timestamp, nullable | Soft-deletion time.           |
+
+The pair (`evaluation_id`, `position`) is unique among active questions and
+active positions are contiguous from zero. A saved edit updates questions that
+retain their `id`, creates questions without an `id`, and soft-deletes omitted
+questions.
+
+`PUT` checks all submitted question ids and writes the complete edit in one
+transaction. `questions.evaluation_id` uses `ON DELETE CASCADE`, although the
+API soft-deletes evaluations. SQLite partial unique indexes enforce active
+evaluation names and active question positions. A stored `normalized_name`
+contains the trimmed, Unicode-case-folded name used by the first index.
+
+### Changes after a run has started
+
+Starting a run copies the active questions, in order, into the run's
+`questions_snapshot` (<xref ref="cc-4WpN6vKjQx"></xref>). Thus editing,
+reordering, or deleting questions affects only runs started later. Existing
+response forms and reports keep exactly the text, type, and order with which
+they started. Answers still reference the original question ids, so questions
+used by a run are soft-deleted rather than physically removed.
+
+Deleting an evaluation requires confirmation. It sets `deleted_at`, hides the
+evaluation from the list, and prevents new runs, but does not delete or close
+existing runs: their organizer pages, student links, responses, and reports
+continue to work. The server always soft-deletes the evaluation and its active
+questions, even when it has no runs. A new active evaluation may reuse its name.
+No API restores a deleted evaluation in this version.
+
+### API
+
+All endpoints in this subsection are organizer endpoints and apply the access
+rules in <xref ref="cc-JKtongfP8Q"></xref>.
+
+* `GET /api/evaluations`: 200 with active evaluations owned by the caller. Each
+  item contains `id`, `name`, `created_at`, `updated_at`, `version`,
+  `question_count`, and `run_count`; results are ordered by name.
+* `POST /api/evaluations`: accepts `{"name": "Evaluation 1", "questions":
+  [{"type": "text", "text": "What was your **role**?"}]}` and returns 201 with
+  the complete evaluation.
+* `GET /api/evaluations/<evaluation_id>`: 200 with `id`, `name`, timestamps, and
+  the active `questions`, ordered by `position`.
+* `PUT /api/evaluations/<evaluation_id>`: accepts the complete name, ordered
+  question list, and `version` returned by `GET`. Existing questions include
+  their `id`; new questions omit it. Returns 200 with the saved evaluation and
+  incremented version. A foreign, deleted, or repeated question id is invalid.
+* `DELETE /api/evaluations/<evaluation_id>`: 204 after applying the deletion
+  rules above. Repeating it returns 404 `not_found`.
+
+For example, creation sends:
+
+```json
+{
+  "name": "Evaluation 1",
+  "questions": [
+    {"type": "text", "text": "What was your **role**?"},
+    {"type": "rating", "text": "Distribute 100 points."}
+  ]
+}
+```
+
+The 201 response, and the 200 response from `GET /api/evaluations/17`, is:
+
+```json
+{
+  "id": 17,
+  "name": "Evaluation 1",
+  "created_at": "2026-12-01T09:30:00Z",
+  "updated_at": "2026-12-01T09:30:00Z",
+  "version": 1,
+  "questions": [
+    {
+      "id": 41,
+      "position": 0,
+      "type": "text",
+      "text": "What was your **role**?"
+    },
+    {
+      "id": 42,
+      "position": 1,
+      "type": "rating",
+      "text": "Distribute 100 points."
+    }
+  ]
+}
+```
+
+A `PUT` sends the same shape without the evaluation id and timestamps, and with
+the loaded `version`. It includes `id` in an existing question and omits it from
+a new one:
+
+```json
+{
+  "name": "Evaluation 1 revised",
+  "version": 1,
+  "questions": [
+    {"id": 42, "type": "rating", "text": "Share 100 points."},
+    {"type": "text", "text": "What should change?"}
+  ]
+}
+```
+
+Its 200 response uses the full object above with version 2, question 42 at
+position 0, and the new question at position 1. The list response uses this
+compact shape:
+
+```json
+[
+  {
+    "id": 17,
+    "name": "Evaluation 1",
+    "created_at": "2026-12-01T09:30:00Z",
+    "updated_at": "2026-12-01T09:30:00Z",
+    "version": 1,
+    "question_count": 2,
+    "run_count": 1
+  }
+]
+```
+
+Section-specific errors:
+
+| Status | Code               | Meaning                                      |
+| ------ | ------------------ | -------------------------------------------- |
+| 409    | `name_in_use`      | This organizer already uses the active name. |
+| 409    | `stale_evaluation` | The loaded version is no longer current.     |
+
+All malformed names, question types, text, ids, question counts, and orders
+return 422 `invalid`. A missing, deleted, or foreign evaluation returns 404
+`not_found`.
+
+<h3 id="cc-pA7rL2mQ9x">Test cases for creating evaluations</h3>
+
+1. An organizer creates an evaluation with one text and one rating question; the
+   response is 201, positions are 0 and 1, and the list reports two questions. A
+   non-organizer receives 403 `not_organizer`.
+2. Empty and 121-character names, an empty question list, empty and
+   10,001-character question text, 101 questions, and a type other than `text`
+   or `rating` each return 422 `invalid` with the corresponding field.
+3. The same organizer cannot create `" Review "` after `"review"`; the second
+   request returns 409 `name_in_use`. Another organizer may use that name and
+   cannot see or modify the first organizer's evaluation.
+4. A `PUT` changes the name, edits one question, deletes another, adds a third,
+   and reorders them. A following `GET` returns precisely the submitted active
+   questions with contiguous positions. Duplicate, foreign, or deleted ids
+   return 422 and leave the evaluation unchanged.
+5. Two editors load version 1. The first `PUT` returns version 2; the second
+   returns 409 `stale_evaluation` and does not overwrite the first edit.
+6. Render `<script>x()</script> **safe** [bad](jav%61script:alert(1))`. The
+   script and link are absent, while the output contains
+   `<strong>safe</strong>`.
+7. Start a run, then edit, reorder, and delete its evaluation's questions. The
+   old run returns its original snapshot; a new run receives the edited list.
+8. Delete an evaluation with a run. It disappears from `GET /api/evaluations`,
+   starting it returns 404, and the existing run page, student form, and report
+   still work. Deleting it again returns 404.
 
 Starting an evaluation
 ----------------------
 
-*To be written by Aknur Seidazym.* This section covers:
+The evaluation editor's **Start** control and each evaluation on the organizer
+home open `/organizer/evaluations/<evaluation_id>/start`. Starting creates an
+independent run; uploading the same roster twice therefore creates two runs.
 
-* the organizer's flow chart from choosing an evaluation and uploading a roster
-  to the run's link;
-* the roster CSV format, which should accept the output of the project group
-  creation tool, and its validation: errors that reject the file, such as a
-  duplicate userid, and warnings that do not, such as a team with one student;
-* the fields of `RUN`, `TEAM`, and `ROSTER_ENTRY`;
-* the run link's format and the organizer's run page, which shows who has
-  responded;
-* the API contracts, the errors, and the test cases.
+### Start flow
+
+```mermaid
+flowchart TD
+    s0(["Organizer selects Start"]) --> pick["Choose an evaluation"]
+    pick --> upload[/"Choose a roster CSV file"/]
+    upload --> check["Upload and validate the file"]
+    check --> valid{"Errors?"}
+    valid -- Yes --> errors[/"Show row and file errors"/] --> upload
+    valid -- No --> warn{"Warnings?"}
+    warn -- Yes --> preview["Show teams, students, and warnings"]
+    warn -- No --> preview
+    preview --> proceed{"Start this run?"}
+    proceed -- No --> upload
+    proceed -- Yes --> create["Create run from roster and questions"]
+    create --> link@{ shape: doc, label: "Run link /r/&lt;public_id&gt;" }
+    link --> page["Organizer run page shows response status"]
+    page --> done(["End"])
+```
+
+Validation and creation are separate requests. Validation creates no database
+rows and returns a normalized preview plus warnings. **Start this run** sends
+the file again; the server repeats validation instead of trusting the preview,
+then creates the whole run in one transaction. A warning must not block the
+button.
+
+### Roster CSV
+
+The upload is an RFC 4180 CSV file encoded as UTF-8, optionally beginning with a
+UTF-8 BOM. Its first record must be exactly these three columns, in this order,
+after trimming spaces and comparing without case:
+
+```text
+User id,user name,team name
+```
+
+This canonical header, after that normalization, is both the header of the old
+team-evaluation system and the CSV export contract of the project 7
+group-creation tool. Quoting permits commas and newlines in a user or team name.
+Blank physical lines are ignored. Every other record has exactly three fields:
+
+| Column      | Rule                                        |
+| ----------- | ------------------------------------------- |
+| `User id`   | Required; max 320; case-insensitive.        |
+| `user name` | Required; max 200; name shown in reports.   |
+| `team name` | Required; max 200; exact text groups rows.  |
+
+The original spelling of each value, after trimming surrounding whitespace, is
+stored. Team names are compared case-sensitively, so `Team A` and `team a` are
+distinct and the preview makes that visible. Userids are unique across the
+entire run, not merely within a team.
+
+The maximum `roster` part is 1 MiB and 10,000 data records. The file is rejected
+and no run is created for any of these errors:
+
+* bytes that are not valid UTF-8;
+* a missing, extra, reordered, or unrecognized header or a record with other
+  than three fields;
+* no data records, a blank userid, user name, or team name, or a value over its
+  length limit;
+* the same normalized userid on two rows;
+* a file over either limit or malformed CSV, including an unclosed quote.
+
+Errors name a file-level field or a one-based CSV record, for example `{"field":
+"roster.rows.4.user_id", "message": "This user id also appears on row 2."}`. The
+validator reports all errors it can find safely in one response, up to 100;
+after that it adds a message that more errors exist.
+
+A valid file can also produce warnings. Warnings use the same field/message
+shape, appear in the validation response, and do not reject creation:
+
+* a team has one student, so a rating question has nobody to rate;
+* a userid is not syntactically an email address and therefore cannot match a
+  Microsoft account under <xref ref="cc-z2KeOOCT73"></xref>;
+* two team names differ only by case or surrounding internal whitespace, which
+  often indicates a typo.
+
+### Run, team, and roster data
+
+<h3 id="cc-4WpN6vKjQx">Runs and question snapshots</h3>
+
+Table `runs`:
+
+| Field                | Type                | Value                         |
+| -------------------- | ------------------- | ----------------------------- |
+| `id`                 | integer             | Primary key.                  |
+| `public_id`          | text, unique        | Unpadded base64url, 128 bits. |
+| `evaluation_id`      | integer             | References `evaluations`.     |
+| `organizer_id`       | integer             | References `users`.           |
+| `evaluation_name`    | text                | Name copied at start.         |
+| `questions_snapshot` | JSON text           | Ordered question copies.      |
+| `is_open`            | boolean             | `true` at start.              |
+| `created_at`         | timestamp           | Start time.                   |
+| `closed_at`          | timestamp, nullable | Latest close time.            |
+
+Copying the evaluation name and questions makes a run a stable record even if
+the source evaluation is renamed, edited, or deleted. A run always belongs to
+the organizer who started it, which is also the evaluation's owner.
+
+Table `teams`:
+
+| Field      | Type    | Value                           |
+| ---------- | ------- | ------------------------------- |
+| `id`       | integer | Primary key.                    |
+| `run_id`   | integer | Run; references `runs`.         |
+| `name`     | text    | Trimmed team name from the CSV. |
+| `position` | integer | Order of first appearance.      |
+
+(`run_id`, `name`) and (`run_id`, `position`) are unique. Positions are
+contiguous in order of each team's first CSV appearance.
+
+Table `roster_entries`:
+
+| Field      | Type              | Value                          |
+| ---------- | ----------------- | ------------------------------ |
+| `id`       | integer           | Primary key.                   |
+| `team_id`  | integer           | References `teams`.            |
+| `user_id`  | integer, nullable | Matched user id or `null`.      |
+| `userid`   | text              | Trimmed CSV `User id`.         |
+| `name`     | text              | Trimmed CSV `user name`.       |
+| `position` | integer           | Zero-based team order.         |
+
+The normalized userid is unique within the run. (`team_id`, `position`) is
+unique and preserves roster order. `user_id` is assigned by the matching rules
+in <xref ref="cc-z2KeOOCT73"></xref>.
+
+### Links and organizer run page
+
+The shareable link is `<TE_BASE_URL>/r/<public_id>`. The public id is an opaque,
+unguessable identifier rather than the integer database id. Generation retries
+after the extremely unlikely unique-index collision. Opening it shows the
+student response form after sign-in; possession of the link does not bypass the
+roster check.
+
+The organizer page is `/organizer/runs/<run_id>`. It shows the copied evaluation
+name, open or closed state, creation time, shareable link with a copy button,
+and teams in CSV order. For each roster entry it shows the roster name, userid,
+and **Responded** with the response's latest submission time or **Not
+responded**. It shows totals (`responded / roster size`) and updates when the
+organizer refreshes. It must not show answer contents; those belong on the
+report page. A **View report** link opens `/organizer/runs/<run_id>/report`.
+Report team and student names come from `teams.name` and `roster_entries.name`,
+not from `users.name`. Close and reopen controls are specified under Student
+responses. Reopening retains `closed_at` as the latest close time.
+
+### API
+
+All endpoints except the student run lookup are organizer endpoints.
+
+* `POST /api/evaluations/<evaluation_id>/roster-validation`: a
+  `multipart/form-data` request with one part named `roster`. A valid roster
+  returns 200 with `teams` (each containing its normalized roster entries),
+  `student_count`, and `warnings`. Invalid content returns 422 `invalid`, or 413
+  `too_large`, and creates nothing.
+* `POST /api/evaluations/<evaluation_id>/runs`: the same upload format. It
+  repeats validation and returns 201 with `id`, `public_id`, `url`,
+  `evaluation_name`, `is_open`, `created_at`, teams, and warnings.
+* `GET /api/runs/<run_id>`: returns 200 with the organizer run-page data,
+  including each roster entry's `responded_at`, or 404 `not_found`.
+* `GET /api/runs/<run_id>/roster`: returns the same teams and response status;
+  it exists separately so the page can refresh only the roster table.
+* `GET /api/student/runs/<public_id>`: after applying roster matching, returns
+  the run's copied name, questions, open state, the caller's team, and whether
+  the caller has responded. It returns 403 `not_on_roster` for a signed-in user
+  absent from the roster and 404 `not_found` for an unknown public id.
+
+For example, validation of this upload:
+
+```csv
+User id,user name,team name
+a@kbtu.kz,A Student,Blue
+b@kbtu.kz,B Student,Blue
+solo@kbtu.kz,Solo Student,Green
+```
+
+returns 200:
+
+```json
+{
+  "student_count": 3,
+  "teams": [
+    {
+      "name": "Blue",
+      "members": [
+        {"userid": "a@kbtu.kz", "name": "A Student"},
+        {"userid": "b@kbtu.kz", "name": "B Student"}
+      ]
+    },
+    {
+      "name": "Green",
+      "members": [
+        {"userid": "solo@kbtu.kz", "name": "Solo Student"}
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "field": "roster.teams.Green",
+      "message": "This team has only one student."
+    }
+  ]
+}
+```
+
+Sending the same file to `POST /api/evaluations/17/runs` returns 201. The
+response includes the same `teams` and `warnings` and these run fields:
+
+```json
+{
+  "id": 23,
+  "public_id": "6R0fKQx8b2YvN1pLm3TaZw",
+  "url": "https://te.example.edu/r/6R0fKQx8b2YvN1pLm3TaZw",
+  "evaluation_name": "Evaluation 1",
+  "is_open": true,
+  "created_at": "2026-12-01T10:00:00Z"
+}
+```
+
+`GET /api/runs/23` returns the run fields, `responded_count`, `student_count`,
+and teams whose members include response status:
+
+```json
+{
+  "id": 23,
+  "public_id": "6R0fKQx8b2YvN1pLm3TaZw",
+  "url": "https://te.example.edu/r/6R0fKQx8b2YvN1pLm3TaZw",
+  "evaluation_name": "Evaluation 1",
+  "is_open": true,
+  "created_at": "2026-12-01T10:00:00Z",
+  "closed_at": null,
+  "responded_count": 1,
+  "student_count": 3,
+  "teams": [
+    {
+      "id": 31,
+      "name": "Blue",
+      "members": [
+        {
+          "id": 51,
+          "userid": "a@kbtu.kz",
+          "name": "A Student",
+          "responded_at": "2026-12-01T10:15:00Z"
+        },
+        {
+          "id": 52,
+          "userid": "b@kbtu.kz",
+          "name": "B Student",
+          "responded_at": null
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Green",
+      "members": [
+        {
+          "id": 53,
+          "userid": "solo@kbtu.kz",
+          "name": "Solo Student",
+          "responded_at": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+The roster refresh returns `teams`, `responded_count`, and `student_count` from
+that body. For rostered `a@kbtu.kz`, `GET
+/api/student/runs/6R0fKQx8b2YvN1pLm3TaZw` returns:
+
+```json
+{
+  "public_id": "6R0fKQx8b2YvN1pLm3TaZw",
+  "evaluation_name": "Evaluation 1",
+  "is_open": true,
+  "has_responded": true,
+  "team": {
+    "name": "Blue",
+    "members": [
+      {"id": 51, "name": "A Student", "is_self": true},
+      {"id": 52, "name": "B Student", "is_self": false}
+    ]
+  },
+  "questions": [
+    {"id": 41, "position": 0, "type": "text", "text": "Your role?"}
+  ]
+}
+```
+
+CSV content errors use 422 `invalid`; an upload over 1 MiB uses 413 `too_large`.
+A missing, deleted, or foreign evaluation and a missing or foreign integer run
+id use 404 `not_found`.
+
+| Status | Code             | Meaning                              |
+| ------ | ---------------- | ------------------------------------ |
+| 401    | `not_signed_in`  | No valid session.                    |
+| 403    | `not_organizer`  | Organizer endpoint used by student. |
+| 403    | `not_on_roster`  | Caller is absent from this roster.   |
+| 404    | `not_found`      | Evaluation or run is unavailable.   |
+| 413    | `too_large`      | Roster part exceeds 1 MiB.           |
+| 422    | `invalid`        | CSV content is invalid.              |
+
+For duplicate normalized userids on CSV records 2 and 4, the response is:
+
+```json
+{
+  "error": {
+    "code": "invalid",
+    "message": "The roster contains invalid rows.",
+    "fields": [
+      {
+        "field": "roster.rows.4.user_id",
+        "message": "This user id also appears on row 2."
+      }
+    ]
+  }
+}
+```
+
+<h3 id="cc-V8tN3bR6sK">Test cases for starting an evaluation</h3>
+
+1. Upload a UTF-8 CSV with the exact old-system header, quoted commas, and two
+   teams. Validation returns the normalized preview without creating a run;
+   creation returns 201, an open run, the same teams in order, and a
+   22-character base64url public id.
+2. A project 7 export is accepted without editing. A UTF-8 BOM and blank
+   physical lines are accepted.
+3. Invalid UTF-8, the wrong or reordered header, an extra column, malformed
+   quoting, no records, a blank value, 10,001 records, and a file over 1 MiB are
+   rejected. Content failures use 422 `invalid`; size uses 413 `too_large`.
+   None creates any run, team, or roster-entry row.
+4. Userids `Student@kbtu.kz` and `student@kbtu.kz` in one file produce a
+   duplicate-userid field error naming both rows. The same normalized userid
+   cannot appear in two different teams.
+5. A one-person team, a non-email userid, and team names `Team A` and `team a`
+   produce warnings but still allow creation. The two spellings create two
+   teams.
+6. Delete the evaluation after a successful validation but before creation;
+   creation returns 404 `not_found` and creates no partial rows.
+7. Edit an evaluation after validation but before creation. The created run
+   snapshots the questions present at creation, not at validation. Later edits
+   do not change its `GET /api/student/runs/<public_id>` response.
+8. The organizer page reports `0 / n`, then shows the submitting student's
+   latest submission time after a response. It contains no answers and links
+   to `/organizer/runs/<run_id>/report`. A different organizer receives 404
+   `not_found`.
+9. A signed-out visitor to the public link receives 401 and returns to that link
+   after sign-in. A rostered student receives the copied questions; a signed-in
+   user absent from the roster receives 403 `not_on_roster`; a random public id
+   receives 404.
+10. Two creations from the same evaluation and CSV produce distinct public ids
+    and independent runs.
 
 Student responses
 -----------------
