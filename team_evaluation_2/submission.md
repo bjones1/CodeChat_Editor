@@ -1,0 +1,386 @@
+Project 2 submission
+====================
+
+Team name: Team evaluation 2
+
+The specification consists of the file [spec.md](spec.md).
+
+Draft submission
+----------------
+
+### Yuri
+
+GitHub userid: kim0111
+
+#### Contributions
+
+Wrote the initial draft of the whole specification in [spec.md](spec.md) and
+own sections 7 (Data model) and 8 (Scoring and reports).
+
+#### Build and run test
+
+LLM: Claude Opus 5.5 (`claude-opus-5-5`), in Claude Code, run in a fresh
+clone of the team's fork on Windows.
+
+Prompt: "Verify that you can build and run the project in the current git
+repo."
+
+Result: the build and run worked. The LLM found Rust and Node already
+installed and ran `./bt install`, which installed pnpm and the JavaScript and
+Rust dependencies. Its last step (installing cargo-binstall) failed because
+PowerShell 7 (`pwsh`) is not installed, but nothing the build needs depends on
+that step. After installing cargo-nextest by hand, `./bt build` exited with
+code 0: the Rust code compiled with no errors, the 13 `export_bindings` tests
+passed, and the client and VS Code extension bundled with no TypeScript
+errors. It then started the standalone server
+(`codechat-editor-standalone --port 18080 serve`) and checked it with `curl`:
+`/ping` returned `pong`, the file browser and the editor page for `README.md`
+loaded, the JavaScript bundle and MathJax were served, and `/stop` shut the
+server down cleanly with no errors in its log. Not done: linting
+(`./bt flint`) needs tools from the failed `pwsh` step, and the full test
+suite (`./bt test`) was not run. The team-evaluation app itself has no
+implementation yet; it is part of the final submission.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 12 (2 major, 10 minor) | Required plain-text display of answers in the report, made `status` the only open/closed switch with a recorded `closed_at`, added missing integrity, rounding and sorting rules, and clarified the note on `team_evaluation.md`. |
+| 2     | 5 (0 major, 5 minor) | Defined exactly when the automatic close takes effect and that it does not override a manual close, tied a run's owner to its evaluation's owner, and fixed the member order (with a tie-break) in report tables and the rating grid. |
+
+#### Last specification review
+
+LLM: Claude Opus 5.5 (`claude-opus-5-5`), in Claude Code
+
+Prompt:
+
+```
+Review sections 7 "Data model" and 8 "Scoring and reports" in spec.md, writing findings to review.md.
+
+Review only those sections. Read the rest of spec.md only to check that they are consistent with it. Look for:
+- ambiguities: places where two reasonable implementers could build different things;
+- contradictions with other sections, the requirement IDs, or the acceptance examples in section 10;
+- missing cases an implementer would need decided (edge cases, empty or invalid data);
+- errors in the formulas or the worked example (recompute the numbers).
+
+Rules:
+- The spec must stay technology-neutral: do not suggest languages, frameworks, databases or hosting.
+- Do not suggest new features or anything beyond the scope of these sections.
+- Do not edit spec.md and do not rewrite the sections.
+
+In review.md, number the findings. For each one give: the requirement ID or subsection, a severity (major or minor), the problem in one or two sentences, and a short suggested fix. End with the total number of findings. If there are no real problems, say so; do not invent findings to fill the list.
+```
+
+Output (review.md; headings shown in bold here so that they do not break the
+structure of this file):
+
+**Review of spec.md sections 7 "Data model" and 8 "Scoring and reports"**
+
+Scope: sections 7 and 8 only. The rest of spec.md was read only to check
+consistency.
+
+What was checked and is correct:
+
+* All numbers in the 8.3 worked example were recomputed at full precision.
+  The normalized cells (45.5, 27.3), averages (37.73, 35.00, 33.64, 29.09 →
+  37.7, 35.0, 33.6, 29.1) and deltas (13.18, 5.00, 0.91, −12.73 → 13.2, 5.0,
+  0.9, −12.7) are all correct. "No data" sits in D's column and the diagonal
+  is blank. TC-3, TC-25 and TC-26 agree with section 8.
+* `REP-3`–`REP-5` are consistent with each other and with `VAL-4` (sum never
+  0) and `CSV-6` (N ≥ 2, so 100 / (N − 1) is always defined; with N = 2 every
+  normalized rating is 100 % and the delta is 0 %).
+* The round-1 fixes are consistent with the rest of the spec: plain-text
+  answers, `status` as the only open/closed switch, `closed_at` (used by the
+  9.1 message), the description snapshot, lower-case `user_id` in
+  RosterEntry, the extended `DATA-1`, `DATA-4`, `REP-6`, the justification
+  table, "No data" sorting, and the note on team\_evaluation.md.
+
+**Findings**
+
+1. **Run entity: automatic closing (`RUN-4`)**, minor.
+   The Notes say "only `status` decides" and "reaching `closes_at` sets it to
+   closed", but not when that change takes effect. If an implementation
+   updates `status` some time after `closes_at` (for example on a periodic
+   check), a submission received after the deadline is accepted, while
+   `RUN-4` says the run closes "at that moment".
+   *Fix:* State that a run whose `closes_at` has passed is treated as closed
+   from exactly that time, even if `status` has not yet been updated.
+
+2. **Run entity: `closes_at` after a manual close**, minor.
+   Only reopening clears `closes_at`. If the organizer closes a run by hand
+   before its `closes_at`, the later automatic close may or may not overwrite
+   `closed_at`, so the 9.1 message "This evaluation closed at (time)" can
+   show either time. The "reopening clears `closes_at`" rule also appears
+   only in this table, not in `RUN-4`, so an organizer following section 4
+   would not expect the closing date to disappear.
+   *Fix:* Say that the automatic close applies only to an open run (or that a
+   manual close also clears `closes_at`), and mention the clearing rule in
+   `RUN-4`.
+
+3. **Run entity: `owner`**, minor.
+   Run has its own `owner` → Person, and so does its Evaluation, but no rule
+   says they must be the same. Ownership checks (`ROLE-3`, `ACC-3`) could
+   then use either field, and the two could give different answers.
+   *Fix:* State that `Run.owner` is always the owner of `Run.evaluation`
+   (or remove the field and derive it).
+
+4. **8.2 grid order (`REP-2`)**, minor.
+   `REP-2` sorts members "within a team" by display name, but section 8.2 does
+   not say that the grid's rows and columns use this order, and no tie-break
+   is given for two members with the same display name. Two implementations
+   could then put the grid rows in a different order.
+   *Fix:* State that grid rows and columns (and every per-member table) use
+   the `REP-2` order, with ties broken by user ID.
+
+5. ~~**`REP-6` "full precision"**, minor.
+   "Full precision" does not say that the arithmetic must be exact, and ties
+   on the half are common because raw points have two decimals. For example,
+   7.25 points out of a sum of 100 is exactly 7.25 → 7.3 %, but computed in
+   binary floating point it becomes 7.2499… → 7.2 %. Two correct-looking
+   implementations would then show different values.
+   *Fix:* State that the displayed value must equal the exact decimal result
+   rounded half away from zero (e.g. 7.25 of 100 shows 7.3 %).~~
+
+   *(Not fixed: judged irrelevant. A 0.1 % difference in a displayed value
+   does not change what the report shows about a team, and requiring exact
+   arithmetic would over-specify the implementation.)*
+
+Total: 5 findings (0 major, 5 minor).
+
+### Alibek
+
+GitHub userid: alibekbtu
+
+#### Contributions
+
+Reviewed and refined sections 1–3 and 6 of [spec.md](spec.md), clarifying
+combined organizer/student permissions, Microsoft identity binding,
+per-question rating validation, normalized-rating equality and consistent
+sum warnings, and recorded two review rounds and an attempted build/run
+verification.
+
+#### Build and run test
+
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session).
+
+Prompt: "Verify that you can build and run the project in the current git
+repo."
+
+Result: the repository contains the CodeChat application, but the separate
+team-evaluation app currently has no implementation. Both the standalone
+build and startup were attempted and exited with code 127 because `cargo`
+is unavailable. Node.js v22.22.2 is available; the Rust toolchain is not.
+The application did not start, so no runtime or browser checks were run.
+The commands were attempted from the repository root:
+
+```text
+$ cargo build --locked -p codechat-editor-standalone
+zsh:1: command not found: cargo
+Exit code: 127
+
+$ cargo run --locked -p codechat-editor-standalone -- --port 8097 serve
+zsh:1: command not found: cargo
+Exit code: 127
+
+$ node --version
+v22.22.2
+Exit code: 0
+```
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 5 (5 P2) | Fixed organizer access and combined roles, bound sign-in names to immutable Microsoft identities, applied rating validation per answered question, compared normalized percentages for justification, and aligned live sum warnings with the accepted tolerance. |
+| 2 | 0 | Rechecked the five fixes against the other sections and acceptance examples; no additional relevant correctness findings remained. |
+
+#### Last specification review
+
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session); both rounds used the same session's model.
+
+Prompt (exact text):
+
+```text
+Review sections 1–3 and 6 of team_evaluation_2/spec.md in /Users/alibekbaisholanov/code/Software Par/CodeChat_Editor-team-evaluation-2.
+
+These are Alibek's owned sections. Read the remaining sections only to check consistency. Do not edit the specification. Look for substantive ambiguities, contradictions with requirements or acceptance examples, missing validation cases, and defects in authorization or identity binding. Check the fixes for normalized-rating equality (including raw 0,0,1), per-question rating validation with optional unanswered questions, combined organizer/student permissions, immutable Microsoft identity checks, and the live sum warning tolerance.
+
+Keep the specification technology-neutral. Do not introduce new features, infrastructure choices, speculative threats or stylistic findings. If there are no relevant correctness findings, say so; do not invent findings. Number each real finding, state its severity, requirement and impact, suggest a concise fix, and give the total count.
+
+Write the exact English review output to /tmp/team-evaluation-alibek-review-round-2.md. This message is the exact review prompt for the submission record.
+```
+
+Output (verbatim):
+
+```text
+# Alibek specification review — round 2
+
+Scope: sections 1–3 and 6 of `team_evaluation_2/spec.md`. The remaining sections were read only for consistency. The specification was not edited.
+
+No relevant correctness findings remain in the reviewed sections.
+
+The five round-1 findings are addressed:
+
+- `VAL-6` now compares full-precision normalized percentages. Raw ratings `0, 0, 1` normalize to `0%, 0%, 100%`, are unequal, and require a non-whitespace justification when a justification prompt exists. The explicit one-percentage-point tolerance remains consistent with the `33, 33, 34` acceptance example.
+- `VAL-7` now applies separately to each answered rating question, permits an optional rating question to remain unanswered, and rejects duplicate, self, unknown, and out-of-team evaluatees. Text answers and other questions are validated independently.
+- Section 2 explicitly combines permissions when one account is both organizer and student. The owning organizer can read responses from their own run, while student permissions alone do not reveal other students' answers. `STU-9` states the same distinction.
+- `AUTH-3` requires the normalized sign-in name and immutable Microsoft object ID to match the same stored Person in the allowed tenant. Mismatches and missing identity claims fail closed; account-name changes require operator reconciliation rather than automatic transfer of data or ownership.
+- `STU-3` uses the same tolerance as `VAL-5` for the live sum warning. A sum of 99.9 therefore produces no warning, consistently with `TC-2`, and an entirely unanswered optional rating question produces no sum warning.
+
+The reviewed fixes remain technology-neutral and do not prescribe infrastructure or introduce new features. This was a specification review, not an execution test of an implementation.
+
+Findings count: **0**.
+```
+
+### Kamila
+
+GitHub userid: bagdatkamilla
+
+#### Contributions
+
+Reviewed and refined sections 4 (Organizer workflow) and 5 (Roster CSV
+format) of [spec.md](spec.md). Clarified evaluation and question management,
+run creation and closing, roster replacement, CSV validation, and error
+handling. Checked consistency with the data model, student workflow, access
+control, and acceptance examples while keeping the specification
+technology-neutral.
+
+#### Build and run test
+
+LLM: GPT-6.2, in ChatGPT.
+
+Prompt: "Verify that you can build and run the project in the current git repo."
+
+Result: the existing CodeChat Editor project built successfully and the
+standalone server started and ran without errors during the reported runtime
+checks. No blocking issues were identified. The team-evaluation app itself
+has not been implemented yet; its implementation is part of the final
+submission.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 10 groups | Clarified evaluation title validation, duplication, modification timestamps, justification requirements, question type changes, Markdown safety, run snapshots, automatic closing, concurrent roster replacement, and run deletion. |
+| 2     | 5 groups | Clarified run creation validation, CSV error reporting, duplicate column headers, empty and malformed records, user ID format, and display name priority. |
+| 3     | 0 additional relevant findings | No changes. Verified consistency with the remaining sections of the specification. |
+
+#### Last specification review
+
+LLM: GPT-6.2, in ChatGPT
+
+Prompt (reconstructed from the original review instructions):
+
+```
+Review sections 4 "Organizer workflow" and 5 "Roster CSV format"
+of spec.md.
+
+Review only these sections. Read the remaining sections solely
+to check consistency.
+
+Look for:
+- ambiguous or incomplete requirements;
+- contradictions with other sections and acceptance examples;
+- missing validation rules and edge cases;
+- problems with evaluation management, question editing,
+  run creation, closing, reopening, and deletion;
+- problems with CSV parsing and roster replacement.
+
+Keep the specification technology-neutral.
+Do not introduce new features or unnecessary requirements.
+Do not modify sections belonging to other team members.
+
+Report only relevant correctness findings.
+If no additional relevant findings remain, state this clearly.
+```
+
+Output (summary of the final verification, not a verbatim historical log):
+
+**Review of spec.md sections 4 "Organizer workflow" and 5 "Roster CSV format"**
+
+Scope: sections 4 and 5 only. The remaining sections were reviewed solely to
+check consistency.
+
+What was checked:
+
+* `ORG-1`–`ORG-4`: Evaluation creation, editing, duplication, deletion,
+  title validation, and modification timestamps are clearly defined.
+* `Q-1`–`Q-6`: Question types, required fields, justification prompts,
+  question ordering, and Markdown rendering are consistent with the student
+  workflow and validation requirements.
+* `RUN-1`–`RUN-3`: Run creation includes server-side validation, roster
+  confirmation, and an independent snapshot of the evaluation description
+  and questions.
+* `RUN-4`: Automatic closing takes effect at the specified deadline, even
+  if the stored status has not yet been updated. Manual closing and reopening
+  are consistent with the data model in section 7.
+* `RUN-6`: Roster replacement is atomic and cannot bypass the restriction
+  against modifying a roster after the first response.
+* `RUN-7`: Run deletion removes associated run data and invalidates the
+  student link, consistently with `DATA-3`.
+* `CSV-1`–`CSV-7`: CSV encoding, required columns, duplicate recognized
+  headers, malformed records, empty records, user ID validation, team
+  membership, and display name selection are defined.
+* The revised requirements were checked against the relevant acceptance
+  examples, including `TC-10`–`TC-15` and `TC-22`–`TC-24`.
+
+Section 9.2 does not provide individual example messages for every newly
+clarified CSV validation case. Section 5 identifies the table as a list of
+common errors, and additional messages are covered by `ERR-1`. Section 9
+was left unchanged because it is jointly owned.
+
+The specification remains technology-neutral. No new features or
+implementation-specific requirements were introduced.
+
+**Findings**
+
+No additional relevant correctness findings requiring changes to sections 4
+or 5 were identified in the final review.
+
+Total: 0 additional relevant findings.
+
+Final submission
+----------------
+
+### Yuri
+
+GitHub userid: kim0111
+
+#### Contributions
+
+(Yuri's contributions)
+
+#### Specification review rounds
+
+(Table showing spec review rounds)
+
+#### Last specification review
+
+(LLM and prompt used)
+
+(LLM output, possibly with strikethrough)
+
+#### Implementation review rounds
+
+(Table showing implementation review rounds)
+
+#### Last implementation review
+
+(LLM and prompt used)
+
+(LLM output, possibly with strikethrough)
+
+### Alibek
+
+GitHub userid: alibekbtu
+
+The draft contribution and review results are recorded above. Final-stage
+implementation and reviews have not been performed yet.
+
+### Kamila
+
+GitHub userid: bagdatkamilla
+
+(Same sections as Yuri)
