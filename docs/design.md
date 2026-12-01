@@ -219,6 +219,36 @@ The implementation shall be verified using the following scenarios:
 7. Verify that the controls can be activated using a keyboard.
 8. Edit a document's heading structure and verify that subsequent collapse operations use the updated section boundaries.
 
+#### 8. Additional findings and implementation considerations
+
+These notes supplement the existing requirements and leave implementation
+choices open.
+
+Extend the existing heading-collapse implementation, using the specified
+section boundaries to coordinate visibility across documentation and code
+blocks.
+
+* HTML [`<details>` and `<summary>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)
+  provide a useful disclosure model: the label remains visible while the
+  contents are hidden. If used, the initial `open` state must match the
+  expanded-by-default requirement. A shared `name` creates an exclusive
+  accordion, which would conflict with independent sections. Any generated
+  disclosure markup must preserve the existing source-preservation requirement.
+* CodeMirror's [language-data](https://codemirror.net/docs/ref/#language-data)
+  package lists available language descriptions; folding support is documented
+  under [`codeFolding`](https://codemirror.net/docs/ref/#language.codeFolding)
+  and [`foldService`](https://codemirror.net/docs/ref/#language.foldService).
+  These are options to evaluate for mixed code/documentation sections, whose
+  heading boundaries may span several editor blocks.
+* The current implementation discovers headings inside lists and blockquotes
+  in Markdown-only mode, but only direct-child headings in mixed mode. Check
+  these cases against the existing heading requirements. Browser verification
+  should also cover scrolling and cursor movement across large collapsed
+  sections: the current mixed-mode implementation hides code lines with CSS,
+  and the focused tests do not establish correct editor layout behavior.
+  Verify that expanding a section restores its content and that scrolling
+  and cursor movement remain usable across folded regions.
+
 ### <a id="specification-code-blocks-and-doc-blocks"></a>Code blocks and doc blocks
 
 Comments in most programming languages are either inline comments (which are

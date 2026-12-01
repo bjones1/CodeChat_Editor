@@ -41,7 +41,7 @@ The specification was refined through three LLM-assisted review rounds. The revi
 ### Other Team Members
 
 - **Koshkinbayeva Aidana:** Individual draft contribution and commit identifier pending confirmation.
-- **Kuanyshbekov Madi:** Individual draft contribution and commit identifier pending confirmation.
+- **Kuanyshbekov Madi:** See the individual draft contribution and review below.
 - **Shyngysuly Sanzhar:** Individual draft contribution and commit identifier pending confirmation.
 
 ## Compiler / Build-and-Run Test
@@ -92,6 +92,56 @@ Consolidate the duplicated requirements while retaining the following behavior:
 - If a heading cannot be matched unambiguously, it should default to expanded.
 
 No other substantive contradictions were identified within the reviewed scope.
+
+---
+
+## Kuanyshbekov Madi — additional specification section
+
+GitHub userid: `makuanyshbekov`
+
+### Contributions
+
+Added a concise implementation strategy, reference findings, and verification
+considerations to [Section 8 of the specification](docs/design.md#8-additional-findings-and-implementation-considerations).
+
+### Build and run test
+
+Not performed for this documentation contribution. The prompt "Verify that
+you can build and run the project in the current git repo." has not yet been
+executed for this contribution; the teammate's results elsewhere in this
+document are separate evidence.
+
+### Specification review rounds
+
+Only the added Section 8 was reviewed; the existing requirements were outside
+the review scope.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 2 | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
+
+### Last specification review
+
+LLM: GPT-6 (Codex).
+
+Review prompt recorded for Round 1:
+
+> Review only "8. Additional findings and implementation considerations" for
+> clarity, consistency with the existing collapsible-heading requirements, and
+> whether it explains a practical implementation strategy. Report only
+> substantive findings. Do not rewrite the section or introduce additional
+> features.
+
+Summarized LLM output:
+
+1. The implementation strategy was not explicit enough: state that the
+   existing implementation will be extended using the specified section
+   boundaries to coordinate code and documentation visibility.
+2. The verification outcome was unclear: state that expanding restores content
+   and that scrolling and cursor movement remain usable across folded regions.
+
+Both findings were addressed with small additions to Section 8. No additional
+review round or successful build/run verification is claimed.
 
 ---
 
