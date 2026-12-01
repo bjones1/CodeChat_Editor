@@ -3590,8 +3590,8 @@ fn test_markdown_fragment_following_counts_only_elements() {
 }
 
 // Verify which comments a fragment's content holds: one after the last
-// enclosed block comes along, while one before the first enclosed block
-// doesn't.
+// enclosed block comes along, up to the next block outside the fragment, while
+// one before the first enclosed block doesn't.
 #[test]
 fn test_markdown_fragment_comments_at_edges() {
     assert_eq!(
@@ -3602,6 +3602,8 @@ fn test_markdown_fragment_comments_at_edges() {
             <fragment id=\"frag\" following=\"0\"></fragment>Start.
 
             <!-- After. -->
+
+            Excluded.
             "
         )),
         "<p>Start.</p>\n<!-- After. -->\n"
