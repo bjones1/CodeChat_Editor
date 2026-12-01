@@ -3589,6 +3589,25 @@ fn test_markdown_fragment_following_counts_only_elements() {
     );
 }
 
+// Verify which comments a fragment's content holds: one after the last
+// enclosed block comes along, while one before the first enclosed block
+// doesn't.
+#[test]
+fn test_markdown_fragment_comments_at_edges() {
+    assert_eq!(
+        markdown_fragment_content(indoc!(
+            "
+            <!-- Before. -->
+
+            <fragment id=\"frag\" following=\"0\"></fragment>Start.
+
+            <!-- After. -->
+            "
+        )),
+        "<p>Start.</p>\n<!-- After. -->\n"
+    );
+}
+
 // Verify how a Markdown fragment's `following` attribute parses: surrounding
 // whitespace is accepted, while a word, a negative or fractional count, or an
 // empty value produces the same error as in a source file.

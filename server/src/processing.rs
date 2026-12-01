@@ -1018,9 +1018,9 @@ pub fn source_to_codechat_for_web(
         },
         version,
         source: if lexer.language_lexer.lexer_name.as_str() == MARKDOWN_MODE {
-            // Document-only files are easy: just encode the contents. Fragments
-            // aren't supported in Markdown documents; `hydrate_html` reports
-            // them as errors.
+            // Document-only files are easy: just encode the contents.
+            // `hydrate_html` hydrates them, including any fragments; see
+            // `markdown_fragment_range`.
             let dry_html = markdown_to_html(file_contents);
             let html = hydrate_html(&dry_html, file_path, &cache)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
@@ -2358,8 +2358,8 @@ fn markdown_fragment_range(
             .map_or(top_level.len(), |(index, _)| index);
         return Some(start..end);
     }
-    // A heading of this level or lower closes the fragment's section. Before
-    // the first heading, every heading does.
+    // A heading of this level or a higher one (`#` is higher than `##`) closes
+    // the fragment's section. Before the first heading, every heading does.
     let section_level = top_level[..=start]
         .iter()
         .rev()
