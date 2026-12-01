@@ -268,9 +268,9 @@ document order, cleaned as for any fragment (see
 <xref ref="cc-2dkkF9YJnL"></xref>). The comments and whitespace between
 enclosed blocks come along, as do those following the last one, up to the next
 block outside the fragment; those preceding the first enclosed block don't. The
-result is the document's own HTML, not a reproduction of its source:
-it has none of the `cc-fragment-*` wrappers, line numbers, or indents of a
-source file's fragment.
+result is the document's own HTML, not a reproduction of its source: it has
+none of the `cc-fragment-*` wrappers, line numbers, or indents of a source
+file's fragment.
 
 A heading therefore keeps its level: a `##` section gathered under an `<h4>`
 still shows an `<h2>`. The gathered copy is a quotation of the original, so its
