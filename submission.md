@@ -95,36 +95,53 @@ No other substantive contradictions were identified within the reviewed scope.
 
 ---
 
-## Kuanyshbekov Madi — additional specification section
+# Draft Submission — Kuanyshbekov Madi
 
-GitHub userid: `makuanyshbekov`
+## Contributions
 
-### Contributions
+### Kuanyshbekov Madi
+
+**GitHub userid:** `makuanyshbekov`
 
 Added a concise implementation strategy, reference findings, and verification
 considerations to [Section 8 of the specification](docs/design.md#8-additional-findings-and-implementation-considerations).
 
-### Build and run test
+The additional section addressed the following considerations:
 
-Not performed for this documentation contribution. The prompt "Verify that
+- Extending the existing implementation using the specified heading boundaries.
+- HTML disclosure behavior and preservation of independent section states.
+- CodeMirror folding references for mixed code/documentation sections.
+- Differences in heading discovery inside lists and blockquotes.
+- Verification of content restoration, scrolling, and cursor movement.
+
+The section was refined through one LLM-assisted review round. Two small
+clarifications made the strategy and expected verification outcomes explicit
+without changing the teammate's existing requirements.
+
+## Compiler / Build-and-Run Test
+
+**Draft-stage status:** Build and run verification has not been performed for
+this documentation contribution.
+
+The prompt "Verify that
 you can build and run the project in the current git repo." has not yet been
 executed for this contribution; the teammate's results elsewhere in this
 document are separate evidence.
 
-### Specification review rounds
+## Specification Review Rounds
 
 Only the added Section 8 was reviewed; the existing requirements were outside
 the review scope.
 
-| Round | Findings | Main changes made |
+| Round | Findings | Main Changes Made |
 | ----- | -------- | ----------------- |
-| 1 | 2 | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
+| 1 | 2 findings | Clarified the strategy of extending the existing implementation and the expected outcome of mixed-mode scrolling and cursor checks. |
 
-### Last specification review
+## Last Specification Review
 
-LLM: GPT-6 (Codex).
+**LLM:** GPT-6 (Codex)
 
-Review prompt recorded for Round 1:
+**Review prompt (recorded review objective):**
 
 > Review only "8. Additional findings and implementation considerations" for
 > clarity, consistency with the existing collapsible-heading requirements, and
@@ -132,13 +149,28 @@ Review prompt recorded for Round 1:
 > substantive findings. Do not rewrite the section or introduce additional
 > features.
 
-Summarized LLM output:
+### LLM Review Output (Summarized)
 
-1. The implementation strategy was not explicit enough: state that the
-   existing implementation will be extended using the specified section
-   boundaries to coordinate code and documentation visibility.
-2. The verification outcome was unclear: state that expanding restores content
-   and that scrolling and cursor movement remain usable across folded regions.
+**Finding 1 — Implementation strategy:**
+
+The section described references and possible approaches without explicitly
+stating how the contribution would extend the existing implementation.
+
+**Recommendation:**
+
+State that the existing heading-collapse implementation will be extended using
+the specified section boundaries to coordinate code and documentation
+visibility.
+
+**Finding 2 — Verification outcome:**
+
+The section identified scrolling and cursor risks without stating the expected
+result of verification.
+
+**Recommendation:**
+
+State that expanding restores content and that scrolling and cursor movement
+remain usable across folded regions.
 
 Both findings were addressed with small additions to Section 8. No additional
 review round or successful build/run verification is claimed.
