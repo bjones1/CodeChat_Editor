@@ -153,13 +153,32 @@ screen-reader access in round 4.
 
 #### Build and run test
 
-OpenAI Codex (GPT-6) checked "Verify that you can build and run the project in
-the current git repo." on Windows at 0833262 on 1 December 2026: running
-`.\bt.ps1 build` stopped at the wrapper's `cargo run` command because `cargo`
-was not found in PATH (nor at the usual user `.cargo/bin/cargo.exe` location).
-The wrapper returned exit code 0 despite that error; this is not a successful
-build. The Server could not be built or started by this check, so neither the
-build nor run is verified. No global tools were installed or `bt install` run.
+OpenAI Codex (GPT-6), prompted with "Verify that you can build and run the
+project in the current git repo.", verified a complete build and Server startup
+on Windows at ef09677 on 1 December 2026.
+
+* **Environment:** Rust/Cargo 1.100.1 installed with official rustup, Visual C++
+  Build Tools 2022 and Windows SDK, cargo-nextest 0.9.152, pnpm 11.25.0, Node
+  26.14.0 and the existing npm/npx 11.6.2. Client and extension dependencies
+  were installed with `pnpm install --frozen-lockfile`; no source or lock files
+  were changed. The build shell's PATH included the portable Node 26 binary
+  directory (`%TEMP%\codechat-node-bin`) and `%USERPROFILE%\.cargo\bin`.
+* **Build:** `.\bt.ps1 build` completed with exit code **0**. It built the Rust
+  workspace, exported bindings (13/13 selected tests passed), bundled the
+  Client and PDF viewer, generated `hashLocations.json`, built and packaged the
+  VSCode native module and extension, and passed both TypeScript checks.
+  Compiler/manifest warnings remained, including the unreachable-code warning
+  at `server/src/webserver.rs:2023`; they did not fail the build.
+* **Run:** started `target\debug\codechat-editor-standalone.exe --port 18080
+  serve`; `GET http://127.0.0.1:18080/ping` returned HTTP **200** with **pong**.
+  The test Server was then stopped. This is a startup smoke test; the full test
+  suite and an interactive UI test were not run.
+
+The initial missing-Cargo result is superseded by this verified build. A later
+attempt with Node 22.14.0 stalled during NAPI packaging because its file-handle
+and path stat calls returned different device ids; the same probe with Node
+26.14.0 returned matching ids, and the complete build succeeded using Node 26
+with the existing npm. No `bt install` or project-code workaround was needed.
 
 #### Specification review rounds
 
