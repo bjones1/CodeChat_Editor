@@ -599,3 +599,219 @@ applied; edge-case finding 4 is a follow-up for the code's authors.
 >   lower *number*, which is a higher level. That contradicts the spec's "same or
 >   a higher level". This is code, outside this review's scope, but worth a
 >   one-word fix.
+
+
+Final submission
+----------------
+
+### Nurlybek Orynbassar
+
+GitHub userid: noxfurry
+
+#### Contributions
+
+Reviewed the implementation of Markdown fragments in the Server over two LLM
+review rounds, fixing two misleading comments and adding a test for the
+comments a fragment's content holds, and brought the trimmed "Rendering a
+fragment's content" subsection through two more specification review rounds.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 5 | 2 | No errors; every claim of the trimmed subsection confirmed against the code; a short line reflowed to 80 columns; a missing row in the "Testing" table left to that subsection's author |
+| 6 | 0 | No findings; the round 5 fix confirmed, and the subsection judged accurate and cohesive with the surrounding sections |
+
+#### Last specification review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context)
+with `Review only the section named "Rendering a fragment's content" under
+"Fragments in Markdown documents" in server/src/processing/cache-spec.md,
+writing findings to review.md in the repo root.` produced the following output.
+The prompt went on to say that this is round 6, that the section had been cut
+down after instructor feedback and the removed material shouldn't be asked for
+again, that round 5's finding on the "Testing" table belongs to that
+subsection's author, to check each claim against the code with throwaway tests
+and the section's cohesion with the surrounding sections and `AGENTS.md`, to
+report only findings which would mislead a reader or an implementer and label
+smaller ones trivial, and to give the format of the review. It had no findings,
+so nothing is struck through.
+
+> Review: "Rendering a fragment's content" (round 6)
+> =================================================
+>
+> Scope
+> -----
+>
+> The subsection "Rendering a fragment's content" (lines 264-277) under
+> "Fragments in Markdown documents" in `server/src/processing/cache-spec.md`, on
+> branch `markdown-fragments` at commit `ab49071`. Each claim was checked against
+> `render_markdown_fragment_content`, `markdown_fragment_range`,
+> `node_outer_html`, `CLEAN_FRAGMENT_HTML`, and the source-file path through
+> `store_fragment_contents` / `render_fragment_content` in
+> `server/src/processing.rs`, and against the Markdown fragment tests in
+> `server/src/processing/tests.rs`. The section's fit with the rest of "Fragments
+> in Markdown documents", with "Fragments and gather elements", with "HTML
+> cleaning", and with `AGENTS.md` was also checked. Material removed after
+> instructor feedback is not requested back, and the "Testing" table (round 5's
+> finding 1) is left to the teammate who owns that subsection.
+>
+> Summary
+> -------
+>
+> The section is accurate, keeps only what is specific to Markdown, and now
+> wraps cleanly at 80 columns. Every claim holds in the code and in a throwaway
+> test. No findings remain.
+>
+> Round 5 follow-up
+> -----------------
+>
+> | # | Finding | Status |
+> | - | ------- | ------ |
+> | 1 | The "Testing" table lists no test for this section's rules | Outside this section; passed to the owner of "Testing" |
+> | 2 | Line 271 wrapped short | Fixed by `ab49071`: lines 266-273 are reflowed, each line is filled, and none exceeds 80 columns |
+>
+> Findings
+> --------
+>
+> None.
+>
+> Claims verified:
+>
+> * Content is the outer HTML (`node_outer_html`) of each enclosed top-level
+>   node, in document order, passed through `CLEAN_FRAGMENT_HTML` -- the same
+>   cleaner `render_fragment_content` applies to a source file's doc blocks, so
+>   "cleaned as for any fragment" and the link to "HTML cleaning" are correct.
+> * Comments and whitespace between and after the enclosed blocks are kept, up
+>   to the next block outside the fragment; those before the first enclosed
+>   block are not. `markdown_fragment_range` starts at the node holding the tag
+>   and ends at the next element (`following`) or closing heading (section), and
+>   `CLEAN_FRAGMENT_HTML` sets `strip_comments(false)`. A throwaway test (run
+>   with `CARGO_TARGET_DIR` outside the repo, then removed; the tree is clean)
+>   stored `<h2>A </h2>\n<p>Text.</p>\n<!-- mid -->\n<h3>Sub</h3>\n<p>P</p>\n<!--
+>   tail -->\n` for a section preceded by `<!-- pre -->` and ended by `## B`, and
+>   kept a comment at the document's end. `_comments_at_edges` covers the
+>   `following` mode.
+> * No `cc-fragment-*` wrappers, line numbers, or indents are emitted; those come
+>   only from `render_fragment_content`. This agrees with the "Details" list,
+>   which excepts the rule on reproducing a source file's layout.
+> * A `##` section gathered under an `<h4>` shows an `<h2>`: in the throwaway
+>   test, the gather list read `...:<h2>S</h2><p>T.</div>`.
+> * Style: Markdown headings and lists follow the surrounding sections, and every
+>   line of the section is within 80 columns.
+>
+> Verdict
+> -------
+>
+> Accurate, cohesive with the surrounding sections, and compliant with
+> `AGENTS.md`. Ready for sign-off.
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 4 | No errors; a stale comment which called Markdown fragments an error rewritten; "this level or lower" corrected to "this level or a higher one"; a test added for comments before the first and after the last enclosed block; a tag written over two lines left as its own block, which the spec allows |
+| 2 | 2 | No errors; the round 1 fixes confirmed; the new test given a block after its trailing comment |
+
+#### Last implementation review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context)
+with `Review the implementation of the "Fragments in Markdown documents" section
+of server/src/processing/cache-spec.md in server/src/processing.rs, writing
+findings to impl-review-round2.md in the repo root.` produced the following
+output. The prompt also named the functions and tests under review, and went on
+to say that this is round 2, to check the fixes for round 1, to check the code
+against the section and `AGENTS.md`, to verify each finding with throwaway
+tests and edit no other file, to report only findings which would change
+behavior, make a test pass or fail wrongly, or mislead a reader and label
+smaller ones trivial, and to give the format of the review. Strikethrough marks
+Trivial 1, which I deemed irrelevant here: the table it names belongs to the
+"Testing" subsection, which its author maintains. Trivial 2 was applied.
+
+> Implementation review, round 2: Markdown fragments
+> ==================================================
+>
+> Scope
+> -----
+>
+> The implementation of "Fragments in Markdown documents" (`cc-ZszaFgeYb4`,
+> including "Rendering a fragment's content") in `server/src/processing.rs`:
+> `enum FragmentSource` and its Markdown branch in `store_fragment_contents`,
+> `render_markdown_fragment_content`, `markdown_fragment_range`,
+> `heading_level`, `contains_node`, `node_outer_html`, and the call in
+> `hydrate_html`; plus the tests `test_markdown_fragment_*` and
+> `test_hydrate_fragment_in_markdown` in `server/src/processing/tests.rs`.
+> Checked against the spec and `AGENTS.md` (comment style, parameter and return
+> comments, 80-column wrapping), and the round 1 fixes in commit 7485d30.
+>
+> Summary
+> -------
+>
+> The code still does what the section specifies, and the round 1 fixes are
+> correct. All 24 tests pass (`cargo test --lib -- markdown_fragment
+> test_hydrate_fragment_in_markdown test_hydrate_html`), `cargo fmt --check` is
+> clean, and no comment line added on the branch exceeds 80 columns. A throwaway
+> probe test (appended to `tests.rs`, run, then removed; `git status` clean)
+> confirmed: a comment just before the heading that ends a section is kept; with
+> `following="0"`, a comment before the next block is kept and that block isn't;
+> cleaning strips explicit and `id="*"` ids from the stored content; a
+> cross-reference in a Markdown fragment is re-hydrated to lead from the gathering
+> file (`c.md#tgt` stored in `sub/b.md`, `sub/c.md#tgt` in `a.md`); duplicate ids
+> store the first fragment; `<h7>` and a heading inside `<hgroup>` bound nothing.
+> The only findings are two small gaps around the new test.
+>
+> Round 1 follow-up
+> -----------------
+>
+> | Round 1 finding | Status |
+> | --- | --- |
+> | Omission 1: stale comment at the `hydrate_html` call site | Fixed. The comment now says `hydrate_html` hydrates fragments and points to `markdown_fragment_range`; accurate, under 80 columns. |
+> | Omission 2: "this level or lower" in `markdown_fragment_range` | Fixed. Now "this level or a higher one (`#` is higher than `##`)", matching the spec, the doc comment, and `level <= section_level`. |
+> | Trivial 1: comments at the fragment's edges untested | Partly fixed. `test_markdown_fragment_comments_at_edges` added and passes; the spec's test table wasn't updated (Trivial 1 below). |
+> | Trivial 2: a two-line tag is its own block | Left on purpose; not raised again. |
+>
+> Errors
+> ------
+>
+> None.
+>
+> Omissions and inaccuracies
+> --------------------------
+>
+> None.
+>
+> Trivial
+> -------
+>
+> 1. ~~**The spec's test table omits the new test.**
+>    *Where:* `cache-spec.md`, "Testing" under `cc-ZszaFgeYb4`, the table
+>    introduced by "The tests for each rule are:".
+>    *What:* `test_markdown_fragment_comments_at_edges` is in no row, and no row
+>    covers "Rendering a fragment's content". The table claims to map every rule
+>    to its tests and says a rule change needs a matching test change, so a reader
+>    can't find this rule's test from it. Round 1 suggested adding the row.
+>    *Verified:* Read the table; `grep` finds the test name only in `tests.rs`.
+>    *Fix:* Add a row such as "Rendering a fragment's content |
+>    `_comments_at_edges`, `_following_counts_only_elements`".~~
+>
+> 2. **The new test doesn't exercise "up to the next block outside the
+>    fragment".**
+>    *Where:* `test_markdown_fragment_comments_at_edges`.
+>    *What:* The trailing comment is the last thing in the document, so the test
+>    can't tell "up to the next block" from "to the end of the document" for a
+>    fragment with `following`. The code is right: the probe
+>    `<fragment id="frag" following="0"></fragment>Start.` / `<!-- c -->` /
+>    `Next.` stores `<p>Start.</p>\n<!-- c -->\n`.
+>    *Fix:* Append a block such as `Excluded.` after `<!-- After. -->` in the
+>    test's source; the expected string is unchanged.
+>
+> Verdict
+> -------
+>
+> The implementation matches the spec, and commit 7485d30 applied the round 1
+> findings correctly without introducing new problems: both rewritten comments are
+> accurate and wrapped, and the new test passes for the right reason. Section
+> bounds, `following` counting and clamping, top-level-only blocks and headings,
+> gather-element detection, comment and whitespace handling at the edges, and
+> cleaning and cross-reference re-hydration of the stored content all behave as
+> specified. The two trivial items are optional polish; the code is ready.
