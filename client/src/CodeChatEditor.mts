@@ -82,6 +82,10 @@ import {
 import { showToast } from "./show_toast.mjs";
 import { installCollapsibleHeadings } from "./collapsible-headings.mjs";
 
+// TinyMCE collapse controls are external to the editable DOM and must be
+// disposed when the editor is replaced or a mixed source file is loaded.
+let disposeDocOnlyHeadings: (() => void) | undefined;
+
 // ### CSS
 import "./css/CodeChatEditor.css";
 import { CursorPosition } from "./rust-types/CursorPosition.js";
@@ -330,6 +334,10 @@ const _openLp = async (
         const source = codechatForWeb["source"];
         const codechatBody = document.getElementById("CodeChat-body");
         assert(codechatBody instanceof HTMLDivElement);
+        if (!isDocOnly()) {
+            disposeDocOnlyHeadings?.();
+            disposeDocOnlyHeadings = undefined;
+        }
         if (getIsDirty() && "Diff" in source) {
             // Send an `OutOfSync` response, so that the IDE will send the full
             // text to overwrite these changes with.
@@ -397,7 +405,8 @@ const _openLp = async (
                     },
                 });
                 // Doc-only collapsing UI lives outside TinyMCE's saved HTML.
-                installCollapsibleHeadings(tinymceInstance()!);
+                disposeDocOnlyHeadings?.();
+                disposeDocOnlyHeadings = installCollapsibleHeadings(tinymceInstance()!);
                 tinymceInstance()!.focus();
             } else {
                 // Save the cursor location before the update, then restore it

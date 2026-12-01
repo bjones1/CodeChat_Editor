@@ -12,6 +12,7 @@
 interface HeadingEditor {
     getElement(): Element;
     on(name: string, callback: () => void): void;
+    off(name: string, callback: () => void): void;
 }
 
 type HeadingInfo = {
@@ -22,6 +23,8 @@ type HeadingInfo = {
 };
 
 let instanceCounter = 0;
+// Only one control layer and set of listeners may be active per TinyMCE editor.
+const activeInstallations = new WeakMap<HeadingEditor, () => void>();
 const HEADING_SELECTOR = "h1,h2,h3,h4,h5,h6";
 
 const getHeadingLevel = (heading: HTMLElement): number =>
@@ -75,6 +78,8 @@ export function sectionEnd(
  * Call only after TinyMCE is initialized. No changes are made to source HTML.
  */
 export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
+    // Reinstallation must not leave the previous observer, listeners, or UI behind.
+    activeInstallations.get(editor)?.();
     const root = editor.getElement();
     if (!(root instanceof HTMLElement)) return () => undefined;
     const documentForEditor = root.ownerDocument;
@@ -106,6 +111,7 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
     let buttons: HTMLButtonElement[] = [];
     let destroyed = false;
     let scheduled = false;
+    let scheduledFrame: number | undefined;
 
     const positionButtons = () => {
         if (destroyed) return;
@@ -175,7 +181,8 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
     const scheduleUpdate = () => {
         if (destroyed || scheduled) return;
         scheduled = true;
-        requestAnimationFrame(() => {
+        scheduledFrame = requestAnimationFrame(() => {
+            scheduledFrame = undefined;
             scheduled = false;
             update();
         });
@@ -187,15 +194,31 @@ export function installCollapsibleHeadings(editor: HeadingEditor): () => void {
     window.addEventListener("resize", positionButtons);
     editor.on("SetContent", scheduleUpdate);
     editor.on("input", scheduleUpdate);
-    update();
 
-    return () => {
+    // TinyMCE fires "remove" when an editor is disposed. Dispose the outside
+    // controls before the editor's DOM can be detached or replaced.
+    const onRemove = () => dispose();
+    const dispose = () => {
+        if (destroyed) return;
         destroyed = true;
+        if (scheduledFrame !== undefined) cancelAnimationFrame(scheduledFrame);
+        scheduledFrame = undefined;
+        scheduled = false;
         observer.disconnect();
         documentForEditor.removeEventListener("scroll", positionButtons, true);
         window.removeEventListener("resize", positionButtons);
+        editor.off("SetContent", scheduleUpdate);
+        editor.off("input", scheduleUpdate);
+        editor.off("remove", onRemove);
         buttonLayer.remove();
         style.remove();
         root.removeAttribute("data-cc-collapse-host");
+        if (activeInstallations.get(editor) === dispose) {
+            activeInstallations.delete(editor);
+        }
     };
+    editor.on("remove", onRemove);
+    activeInstallations.set(editor, dispose);
+    update();
+    return dispose;
 }
