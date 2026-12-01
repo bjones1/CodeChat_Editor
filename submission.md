@@ -243,19 +243,54 @@ GitHub userid: aarginbekov
 
 #### Contributions
 
-TBA
+Reviewed the line-marker specification against the Server tests and verified
+the build on Windows.
 
 #### Build and run test
 
-TBA
+Prompt: "Verify that you can build and run the project in the current git
+repo."
+
+- Environment: Windows 11 x64 (build 26200), rustc 1.100.0
+  (`0ef1bc386`, 2026-11-09), cargo 1.100.0, Node.js 24.14.0, npm 11.9.0,
+  pnpm 12.25.1 and cargo-nextest 0.9.152.
+- `cargo build --locked` and `.\bt.ps1 build` both succeeded. The
+  standalone server returned HTTP 200 with `pong` on `/ping`.
+- During review, `cargo test --locked --workspace --no-fail-fast` reported
+  234 passed, 1 failed and 6 ignored. The failure was the new TinyMCE search
+  integration test and was addressed during implementation review. The
+  separate builder test passed.
+- With Cargo's Windows test executable layout, the tests needed local
+  junctions from `target/debug/build` to the workspace's `client` and
+  `server` directories. Chrome and ChromeDriver were both 158.0.8127.88.
+  The driver was cached manually after the metadata request timed out.
 
 #### Specification review rounds
 
-TBA
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 9 | 1 documentation finding | Split the shared test row to give separate expected markers for code or raw HTML, display math and metadata. |
 
 #### Last specification review
 
-TBA
+LLM: OpenAI GPT-6 (Codex), with the spec, implementation and test assertions
+from commit `3f55c30`.
+
+Prompt: "Review line-number-spec.md against the current line-marker tests.
+Check the exact expected marker numbers for code, raw HTML, display math and
+metadata. Report concrete mismatches and the smallest wording correction."
+
+Output:
+
+> The shared test row says "Markers 1 and 7 only" and includes display math
+> in the same expectation, then adds a parenthetical about a marker on its
+> first line. The assertions in
+> `server/src/processing/tests.rs::test_line_markers_skipped_lines`
+> expect markers 1 and 7 for fenced code and raw HTML, 1, 3 and 7 for
+> display math, and only 5 in the separate metadata example. Give each
+> case its own row with the exact result. The placement rule itself
+> already treats `DisplayMath` as an inline event. No Server change
+> follows from this finding.
 
 ### Aslan Tasmagambetov
 
