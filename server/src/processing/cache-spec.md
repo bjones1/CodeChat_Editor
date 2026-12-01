@@ -148,7 +148,8 @@ fragment, since it renders backlinks computed from the references which name it.
 The core rules are:
 
 * **Identity.** The `<xref>`'s `id` belongs to the project's single id
-  namespace, so it must be a valid CSS identifier and unique in the project (see
+  namespace, so it must be a valid CSS identifier and unique across every file
+  in the project, not merely within its own file (see
   <xref ref="cc-P-g5o100jN"></xref>, "Missing and duplicate ids"); it is also
   the anchor the backlink links to. It counts as a definition of its id exactly
   as a target or fragment does, so an `IdEntry` whose id is defined by both a
@@ -455,15 +456,28 @@ re-created after deserialization.
 Cached state always converges by design. Each layer depends only on
 lower-numbered layers:
 
-1. `Target::inner_html` (including a gather element's) and `Target::gather_ids`
-   are pure functions of the source (pre-hydration) -- they depend on nothing.
-2. `<xref>` hydration depends on layer 1 and its optional content only.
+1. `Target::inner_html` (including a gather element's), `Target::gather_ids`,
+   and the backlink data of each bidirectional cross-reference (its containing
+   file, `id`, `ref`, and backlink text; see
+   <xref ref="cc-iTel6hXYKI"></xref>) are pure functions of the source
+   (pre-hydration) -- they depend on nothing. The `IdState` of each id is a
+   function of which files define it, so it too is fixed by the sources alone.
+2. `<xref>` hydration depends on layer 1 and its optional content only. A
+   one-way cross-reference reads its target's inner HTML and the `IdState` of
+   its `ref`; a bidirectional cross-reference also reads the `IdState` of its
+   own `id`, to render the duplicate-id error. Neither reads its target's
+   backlinks (layer 4).
 3. `Fragment::content` depends on the source plus layer 2.
-4. `<fragment>` backlink hydration depends on layer 1 only: it renders, for each
-   gather element which lists this fragment, that element's containing file,
-   `id`, and inner HTML. Critically, this output is *excluded* from
-   `Fragment::content` (layer 3); were it included, a gather element and each
-   fragment it lists would outdate one another forever.
+4. Backlink hydration depends on layer 1 only. A `<fragment>` renders, for each
+   gather element which lists it, that element's containing file, `id`, and
+   inner HTML; a target renders, for each bidirectional cross-reference which
+   names it, that cross-reference's backlink data, omitting those whose `id`
+   or `ref` is in error. Critically, this output is *excluded* from
+   `Fragment::content` (layer 3), and target backlinks are also excluded from
+   `Target::inner_html` (layer 1); were it included, a gather element and each
+   fragment it lists, or a bidirectional cross-reference and its target, would
+   outdate one another forever. A gathered copy of a target therefore shows no
+   backlinks.
 5. Gather-list hydration depends on layers 1 and 3. It also re-hydrates each
    `<xref>` within a fragment's content (layer 2) which hydrated to a link, so
    that it links from the gathering file. That needs no dependency of its own:
@@ -473,7 +487,15 @@ lower-numbered layers:
 
 Only layers 1 and 3 are cached, and layer 3 depends only on layer 1 through
 layer 2. So a change travels at most two steps (C → B → A), which matches the
-indirection example, ensuring that propagation terminates.
+indirection example, ensuring that propagation terminates. Bidirectional
+cross-references add no step to this chain. Editing one in file A changes A's
+layer 1, which outdates its target's file T through the reverse edge (see
+<xref ref="cc-iTel6hXYKI"></xref>). Rebuilding T re-renders only layer 4, so
+T's layers 1 and 3 are unchanged and T's commit outdates nothing. Likewise,
+editing T's inner HTML outdates A (a dependent of T's id), but A's backlink
+data never reads that HTML, so A's commit doesn't outdate T in turn. This
+holds even when A and T reference each other bidirectionally: each commit
+outdates the other file only when its own source changed.
 
 Supporting cross-references, fragments, and gather elements requires the cache
 to track dependents of an id, so that files containing these dependencies can be
@@ -495,6 +517,16 @@ differences is:
   that HTML changes, for simplicity.)
 * Fragment: type (a fragment), path of the containing file, id, IdState, and
   content.
+* Bidirectional cross-reference: type (a bidirectional cross-reference), path
+  of the containing file, id, IdState, `ref`, and backlink text. A change to
+  its type or IdState outdates its id's dependents, as for the other two kinds,
+  since a reference to it renders an error; any change also outdates its
+  target's file, as specified by the **Reverse edge** and **Duplicate `id`**
+  rules in <xref ref="cc-iTel6hXYKI"></xref>. An `<xref>` whose `id` is
+  invalid defines no id, so for caching it is a one-way cross-reference: it has
+  no entry in this diff, and its error is rendered from its own file's source.
+  An `id` becoming invalid therefore removes the cross-reference from the diff,
+  which outdates its target's file like a deletion.
 
 A gather element's `gather_ids` are absent from this list because no dependent
 reads them: a cross-reference to a gather element renders only its inner HTML.
