@@ -226,7 +226,14 @@ independently of its `ref`, and the backlink exists only when both are valid:
   `IdState` is `Multiple`, the `<xref>` renders an error message naming the
   duplicate and produces no backlink. Every bidirectional cross-reference which
   produces a backlink therefore has a unique `id`, so matching old and new ones
-  by `id` when committing a file is unambiguous.
+  by `id` when committing a file is unambiguous. A duplicate can appear or
+  disappear through a commit of another file, which changes neither the
+  `<xref>`'s file nor its `id`, `ref`, or backlink text, so neither the
+  dependents of the id nor the diff under **Reverse edge** detects it.
+  Therefore, whenever the `IdState` of an id defined by a bidirectional
+  cross-reference changes, the commit also outdates every file defining that id
+  and the file of each such cross-reference's target; this adds or removes both
+  the error message and the backlink.
 * **`ref` errors.** When the `ref` is missing, invalid, not found, duplicated,
   or names a fragment or a bidirectional cross-reference (including the
   `<xref>` itself, as in `<xref ref="x" id="x">`), the `<xref>` renders the
@@ -270,26 +277,33 @@ restored from `data-content`.
 
 The backlink text comes from the source `<xref>`, not from the target:
 
-* If the `<xref>` has optional content whose cleaned HTML contains a
-  non-whitespace character, use that content, cleaned and hydrated as for the
-  `<xref>`'s own link.
+* If the `<xref>`'s optional content, after cleaning, has visible content -- a
+  text character other than whitespace (counting the non-breaking space as
+  whitespace) or an element such as `<img>` -- use that content, cleaned and
+  hydrated as for the `<xref>`'s own link. Content such as `<em></em>` or a
+  lone `&nbsp;` is not visible.
 * Otherwise, use the literal value of the `<xref>`'s `ref` attribute. In
   particular, do not use the target's inner HTML as a fallback.
 
 Place the backlinks immediately after their target. For an inline target, use
 an inline `<span>`; for a block target, use a `<div>`. A gather element is a
 block target: place its backlinks after its `cc-gather-items` list, beside that
-list rather than inside the gather element or its list. Put the backlink links
-in the order of their containing file and then their `id`, matching fragment
-backlink order.
+list rather than inside the gather element or its list. Backlink markup never
+sits inside an `<a>`, since HTML forbids nested links and the parser would
+close the outer link early: when the target is inside an `<a>`, place its
+backlinks immediately after the outermost enclosing `<a>` instead, as an inline
+`<span>`. Put the backlink links in the order of their containing file and then
+their `id`, matching fragment backlink order.
 
 Each backlink group contains the text `Referenced by` followed by its backlink
 links. The group is a `<span>` for an inline target and a `<div>` for a block
-target. Every element in the backlink markup, including the group and each
-`<a>`, carries both `class="cc-backlinks"` and
-`contenteditable="false"`; the markup uses no other elements. The Server
-sanitizer must therefore allow `cc-backlinks` on `<span>`, `<div>`, and `<a>`.
-For example:
+target. Every element the backlink markup adds, including the group and each
+`<a>`, carries both `class="cc-backlinks"` and `contenteditable="false"`; apart
+from the backlink text copied from an `<xref>`'s optional content, which keeps
+the elements that cleaning allows, the markup uses no other elements. The
+Server sanitizer must therefore allow `cc-backlinks` on `<span>`, `<div>`, and
+`<a>`; the copied text needs nothing new, since the `<xref>`'s own link already
+contains it. For example:
 
 ```html
 <span class="cc-backlinks" contenteditable="false">Referenced by
