@@ -41,18 +41,23 @@ Terms
 Markdown to HTML
 ----------------
 
-pulldown-cmark does all the parsing. `markdown_to_html` already enables
-`ENABLE_YAML_STYLE_METADATA_BLOCKS` through `Options::all()`, so no custom YAML
-parsing or delimiter handling is needed.
+pulldown-cmark does all the parsing with its
+`ENABLE_YAML_STYLE_METADATA_BLOCKS` option, so no custom YAML parsing or
+delimiter handling is needed.
 
-Walk pulldown-cmark's event stream and rewrite only the metadata events. Replace
-the metadata block with one raw HTML event containing a YAML script element.
-Do not emit the payload as a normal text event, which would escape its
-characters. Remove the final line ending from the metadata event's text; retain
-the rest of the payload as-is. Every other event passes through to normal HTML
-output unchanged. Do not write a parser.
+For a Markdown document (`MARKDOWN_MODE`, in `markdown_document_to_html`), only
+a metadata block that pulldown-cmark reports as the first event is front
+matter. Output it as a YAML script element before the rest of the document's
+HTML; the server adds this element after sanitization, since Ammonia removes
+every `<script>`. Do not emit the payload as a normal text event, which would
+escape its characters. Remove the final line ending from the metadata event's
+text; retain the rest of the payload as-is. Render the remaining Markdown with
+`ENABLE_YAML_STYLE_METADATA_BLOCKS` removed, so a later `---` block renders as
+ordinary Markdown. Do not write a parser.
 
-Payload characters, including `<`, are emitted without escaping.
+Payload characters, including `<`, are emitted without escaping (see
+[Preservation and error cases](#preservation-and-error-cases) for `</script`,
+`<!--`, and NUL).
 
 HTML to Markdown
 ----------------
@@ -60,8 +65,9 @@ HTML to Markdown
 1. A matching element is a YAML element (see [Terms](#terms)). Extra attributes
    are allowed.
 2. Recognize a matching element only at the start of the document. Comments,
-   doctype declarations, ASCII whitespace, and a leading BOM may precede it;
-   other preceding content means it is not at the start.
+   doctype declarations, ASCII whitespace (TAB, LF, FF, CR, SPACE), and a
+   leading BOM may precede it; other preceding content means it is not at the
+   start.
 3. A matching element in any other position, including any matching element in
    a doc block of a source file, and a second matching element, are explicit
    conversion errors. Never select or discard one silently.
@@ -102,25 +108,30 @@ Preservation and error cases
   comments, blank lines, non-ASCII text, and ampersands. Line endings follow
   the editor's existing handling (`eol_convert` in
   `server/src/translation.rs`); reconstructed delimiter lines use LF.
-* An HTML payload whose first line is blank, including one starting with a line
-  ending, is an explicit conversion error. An empty payload read from HTML is
+* An HTML payload whose first line is blank (empty or only spaces and tabs),
+  including one starting with a line ending, is an explicit conversion error. An empty payload read from HTML is
   also an explicit conversion error.
 * The payload cannot contain a complete line consisting of `---` or `...`,
   optionally followed by spaces. Both forms are closing delimiters; reconstructed
-  Markdown always uses the canonical `---` closing delimiter.
-* A payload containing the case-insensitive HTML script end-tag sequence
-  `</script>` is unsupported because HTML parsing would end the script element
-  early. Do not escape it or claim it round-trips.
+  Markdown always uses the canonical `---` closing delimiter. A payload read
+  from HTML that contains such a line is an explicit conversion error.
+* A front matter payload containing the case-insensitive sequence `</script`,
+  the sequence `<!--`, or a NUL character cannot be represented in a script
+  element: HTML parsing would end the element early, fail to end it, or replace
+  NUL with U+FFFD. Markdown to HTML reports an
+  explicit error through `SourceToCodeChatForWebError` instead of rendering the
+  document, so the file is never saved without its front matter.
 * HTML parsing of `type="application/yaml"` is exact and case-sensitive.
 * Do not reject a payload because it is invalid YAML. YAML validation is out of
   scope.
 * Sanitization and minification (`minify` in `server/src/processing.rs`: Ammonia
-  and minify-html) and the client editor (TinyMCE,
-  `client/src/tinymce-config.mts`) must keep the YAML element, its `type`
+  and minify-html) and the Client must keep the YAML element, its `type`
   attribute, and its content unchanged, including across undo/redo and
-  copy/paste. The element must not be visible. All other `script` elements are
-  still removed, as today.
-* Report every explicit conversion error through
+  copy/paste. The Client keeps it outside TinyMCE
+  (`client/src/CodeChatEditor.mts`), whose sanitizer removes every `<script>`,
+  and restores it on save. The element must not be visible. All other `script`
+  elements are still removed, as today.
+* Report every explicit HTML to Markdown conversion error through
   `HtmlToMarkdownWrappedError`, the converter's existing error type.
 * Standalone HTML imported without a YAML element follows ordinary conversion.
   Absence alone cannot establish that an external tool deleted metadata.

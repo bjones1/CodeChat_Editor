@@ -13,7 +13,8 @@ Responsibilities:
 * Altynay - responsible for draft and overall project management.
 * Aiym - responsible for final specification review rounds 1–5.
 * Ali - responsible for final specification review rounds 6–10, using Aiym’s
-  revised specification.
+  revised specification; also ran rounds 11–14 and wrote and reviewed the
+  implementation.
 * Daulet - responsible for finalizing implementation part.
 
 Draft submission
@@ -26,14 +27,13 @@ based on the prompt "Verify that you can compile and run the project in the
 current git repo."
 
 * **Ali** (Claude Opus 5.5, extra high effort; macOS, Rust 1.99.1, Node
-  20.17.0): `cargo build` in `server/` succeeded in 1 min 42 s, and the
-  standalone binary builds and runs (`codechat-editor-standalone --help`).
-  `codechat-editor-standalone serve` stops at startup because
-  `server/hashLocations.json` is missing; the client build (`./bt build`)
-  produces it, and that build needs pnpm, which is not installed on this
-  machine. `cargo test --lib` in `server/`: 140 passed, 16 failed, 1 ignored;
-  all 16 failures are `ide::vscode` websocket tests that start the webserver and
-  stop on the same missing file.
+  20.17.0): `./bt install` and `./bt client-build` built the project; under
+  Node 20, the client build's `HashReader.js` step needs
+  `node --experimental-detect-module`. `cargo test --lib` in `server/`: 187
+  passed, 0 failed, 1 ignored. The standalone server
+  (`codechat-editor-standalone serve`) opened a Markdown document with front
+  matter in the browser, and editing and saving it kept the front matter
+  (test 30).
 
 * **Altynay** (Copilot / GPT-Luna-6 balanced, Windows, Rust):
 
@@ -241,9 +241,9 @@ GitHub userid: AliZhumatayev
 
 #### Contributions
 
-I ran final specification review rounds 6–10 with Claude Opus 5.5, applying the
-instructor's feedback and checking the specification against the CodeChat Editor
-code and pulldown-cmark.
+I ran final specification review rounds 6–14 with Claude Opus 5.5, then took
+over the implementation, implementing, testing, and reviewing YAML front matter
+support in the CodeChat Editor server and client.
 
 #### Spec review rounds
 
@@ -254,35 +254,60 @@ code and pulldown-cmark.
 | 8     | 3        | Applied payload checks to both direct text and Base64, merged the duplicate YAML element definition, and removed a duplicated reconstruction formula.                                                                                                                                                                                                                                                      |
 | 9     | 3        | Extended the sanitization rule to minify-html and made the "payload read from HTML" wording consistent.                                                                                                                                                                                                                                                                                                    |
 | 10    | 3        | Removed one unclear sentence; rejected the other two findings as optional or contradicting round 6 decisions. A final check also restored the rule that a Base64 element must have no text content, which round 6 had dropped by mistake.                                                                                                                                                                  |
+| 11    | 5        | On Altynay's revision (commit `5cc752b`): limited front matter to the first metadata event of a Markdown document (test 12 contradicted the spec), made `</script` and NUL payloads an explicit error, made test 28 deterministic, defined ASCII whitespace, and made test 30 open a Markdown file.                                                                                                        |
+| 12    | 4        | Scoped `HtmlToMarkdownWrappedError` to HTML-to-Markdown errors, made closing-delimiter lines in HTML payloads an error, defined a blank first line, and linked the `</script` and NUL rule from Markdown to HTML.                                                                                                                                                                                          |
+| 13    | 1        | Fixed test 13's expected output, which dropped the comment that htmd keeps in Faithful mode.                                                                                                                                                                                                                                                                                                               |
+| 14    | 2        | Stated that the Markdown-to-HTML tests compare HTML before minification; rejected one trivial finding.                                                                                                                                                                                                                                                                                                     |
 
 #### Last LLM spec review
 
 Model: Claude Opus 5.5, extra high effort (Claude Code). Review instruction for
-round 10: “Review `YAML team 2 specification/yaml-spec.md` against the CodeChat
+round 14: “Review `YAML team 2 specification/yaml-spec.md` against the CodeChat
 Editor code. List only contradictions, ambiguities that would let two
 implementations behave differently, and rules that cannot be implemented. Do not
 propose new features.” Strikethrough marks findings I rejected.
 
-1. HTML to Markdown rule 4: “Container-only whitespace may retain the normal
-   converter's behavior” is unclear, and the preceding sentence (“Do not remove
-   adjacent text nodes or comments”) already covers it. Remove it.
-2. <del>Acceptance tests: the TinyMCE rule mentions undo/redo and copy/paste,
-   but the editor test covers only opening, editing, and saving. Add tests for
-   undo/redo and copy/paste.</del> Rejected: the list is a minimum; the
-   implementation may add editor tests.
-3. <del>Acceptance tests: no test checks that a CRLF file keeps its front
-   matter. Add one.</del> Rejected: line endings are delegated to the existing
-   `eol_convert` (round 6); this would re-add removed scope.
+1. Tests 9–12 give the HTML that pulldown-cmark produces (`<hr />\n<h2>a</h2>\n`),
+   but the editor then minifies it (`<hr>`), and the tests don't say which stage
+   they compare. State that they compare HTML before minification.
+2. <del>Test 21 says “Apply `eol_convert`”, but `eol_convert` applies only when
+   saving a CRLF file, while the converter outputs LF.</del> Rejected: line
+   endings are delegated to the existing `eol_convert` (round 6), and the
+   expected output is already correct.
 
 Finding 1 was applied.
 
 #### Implementation review rounds
 
-Pending: to be filled after reviewing Daulet's implementation.
+| Round | Findings | Main changes made                                                                                                                                                                                                                                                                                 |
+| ----- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 3        | Aligned the spec and tests with the implementation (`markdown_document_to_html`, the YAML element added after sanitization, the Client keeping it outside TinyMCE) and rejected `<!--` payloads, which keep the script element from ending; rejected a request for a websocket-level cursor test. |
+| 2     | 3        | All trivial and rejected: the split rule duplicated in TypeScript and Rust, an off-by-one cursor line in a document with only front matter, and `+++` blocks, which are out of scope.                                                                                                             |
+
+Before these rounds, the browser test (test 30) showed that TinyMCE's sanitizer
+removes the YAML element, so the Client now keeps it outside TinyMCE.
 
 #### Last LLM implementation review
 
-Pending: to be filled after reviewing Daulet's implementation.
+Model: Claude Opus 5.5, extra high effort (Claude Code). Review instruction for
+implementation round 2: “Review the YAML front matter implementation (`git diff`
+of `server/src/processing.rs`, `server/src/translation.rs`,
+`server/src/processing/yaml_tests.rs`, `client/src/CodeChatEditor.mts`) against
+`yaml-spec.md` and `yaml-support.tests.md`. List only bugs, deviations from the
+specification, and missing tests. Do not propose new features.” Strikethrough
+marks findings I rejected.
+
+1. <del>The rule that strips a leading `<script type="application/yaml">`
+   exists twice: a regular expression in the Client and `split_yaml_element` in
+   the Server.</del> Rejected: TypeScript and Rust can't share this code, and
+   both are tested.
+2. <del>In a document with only front matter, the cursor line sent to the IDE
+   counts a blank line that doesn't exist.</del> Rejected: the cursor is then at
+   the end of an empty document.
+3. <del>`+++` metadata blocks are still discarded.</del> Rejected: the
+   specification puts them out of scope.
+
+No findings were applied; the review ended with trivial findings.
 
 <br><!-- ================================ -->
 
