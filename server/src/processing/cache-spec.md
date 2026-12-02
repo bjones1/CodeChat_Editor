@@ -296,6 +296,18 @@ backlinks immediately after the outermost enclosing `<a>` instead, as an inline
 `<span>`. Put the backlink links in the order of their containing file and then
 their `id`, matching fragment backlink order.
 
+When the target's parent cannot contain a backlink group as a sibling, append
+the group as the target's last child if its content model allows it (for
+example, for `<td>`, `<li>`, or `<dd>` targets). Use a `<span>` group inside
+`<dt>`, whose content model allows phrasing content only. For a `<tr>` target,
+append it inside the last `<td>` or `<th>` cell; for a table-section target
+(`<tbody>`, `<thead>`, or `<tfoot>`), append it inside the last cell of the
+last row. If the target has no legal child location for the group, place it
+after the nearest ancestor whose parent permits the group as a sibling (for
+example, after the table for a `<col>` or `<colgroup>` target). In each case,
+the `cc-backlinks` class remains on the generated markup, so it is still
+excluded from `Target::inner_html` and removed during dehydration.
+
 Each backlink group contains the text `Referenced by` followed by its backlink
 links. The group is a `<span>` for an inline target and a `<div>` for a block
 target. Every element the backlink markup adds, including the group and each
