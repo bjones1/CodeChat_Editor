@@ -1267,18 +1267,539 @@ For duplicate normalized userids on CSV records 2 and 4, the response is:
 Student responses
 -----------------
 
-*To be written by Madina Amangeldi.* This section covers:
+A student answers a run at its link, `/r/<public_id>` (Starting an evaluation),
+and sees all of their runs on the student home. A student has at most one
+response for each run and may replace it while the run is open. Students see
+only their own answers; results are not shown to students.
 
-* the student's flow chart from the run link to a submitted response, and the
-  student home;
-* the response form: text answers; for a rating question, a number for each
-  teammate, the running total, the warning when the total is not 100, and the
-  explanation required when the points are not equal;
-* the allowed values (range and precision) and a team with one or two
-  students;
-* changing a submitted response, and closing and reopening a run;
-* the fields of `RESPONSE`, `ANSWER`, and `RATING`;
-* the API contracts, the errors, and the test cases.
+### Student flow
+
+```mermaid
+flowchart TD
+    h0(["Student opens /student or /"]) --> h1[["Sign in"]]
+    h1 --> h2@{ shape: doc, label: "Student home: list of runs" }
+    h2 --> h3["Choose a run"] --> f0
+    l0(["Student opens the run link"]) --> l1[["Sign in"]]
+    l1 --> l5{"Link exists?"}
+    l5 -- No --> l6(["Page: link does not exist"])
+    l5 -- Yes --> l2{"On the roster?"}
+    l2 -- No --> l3(["Page: not on the roster"])
+    l2 -- Yes --> f0{"Run open?"}
+    f0 -- No --> f1(["Page: run closed, submitted answers if any"])
+    f0 -- Yes --> f2["Load the saved response or the browser draft"]
+    f2 --> f3["Enter answers and points"]
+    f3 --> f4{"Points of a rating question unequal?"}
+    f4 -- Yes --> f5["Write an explanation"] --> f6
+    f4 -- No --> f6["Select Submit"]
+    f6 --> resp[/"Response"/]
+    resp --> f7{"Accepted?"}
+    f7 -- "No: session expired" --> f8["Keep the draft"] --> l1
+    f7 -- "No: invalid" --> f9["Show the errors"] --> f3
+    f7 -- "No: run closed" --> f11(["Page: run closed, answers kept in draft"])
+    f7 -- Yes --> f10(["Form shows the submission time"])
+```
+
+The student home is at `/student`; `/` shows it to a user who is not an
+organizer (Overview). It lists every run that has a roster entry for the user,
+found by the rules of <xref ref="cc-z2KeOOCT73"></xref>, newest first. Each row
+shows the run's evaluation name, the student's team, **Open** or **Closed**, and
+**Submitted** with the latest submission time or **Not submitted**, and links to
+`/r/<public_id>`. A run stays listed after its evaluation is deleted. With no
+runs, the home says "You are not on the roster of any evaluation."
+
+At `/r/<public_id>`, a user who is not on the roster sees "You are not on the
+roster of this evaluation. You are signed in as <email>." (the name when the
+email is `null`) with a **Sign out**
+button, so that a student who chose the wrong account can switch. An unknown
+public id shows "This evaluation link does not exist."
+
+### Response form
+
+The form shows the run's evaluation name and the student's team name, then
+each question of the run's `questions_snapshot` in order, rendered as in
+Creating evaluations:
+
+* A *text* question has a multi-line field. The answer may be empty and is at
+  most 10,000 characters after surrounding whitespace is trimmed.
+* A *rating* question has one numeric field for each teammate, in roster order,
+  labeled with the teammate's roster name; the student has no field for
+  themselves. Below the fields, a running total, such as "Total: 90 / 100", is
+  updated on each keystroke. Below the total, the form shows the warning of
+  <xref ref="cc-se6obH1xvk"></xref> when there is one; a warning does not
+  block **Submit**.
+* Each rating question of a team with two or more students also has an
+  explanation field, at most 2,000 characters. When the points are unequal
+  (<xref ref="cc-se6obH1xvk"></xref>), the field is marked required and
+  **Submit** is refused until it has text.
+
+The frontend checks the rules of this section before sending, to show errors
+next to their fields; the backend checks them again and is the authority.
+The length limits of text answers and explanations count Unicode code points,
+as Python's `len` does; the form counts with `[...text].length` and does not
+use `maxlength`, which counts UTF-16 code units. Trimming removes the
+characters that Python's `str.strip()` removes, and the form trims the same
+set rather than using JavaScript's `trim()`. The
+button reads **Submit** before the first submission and **Update** after it.
+Whenever the response has a `submitted_at`, after loading or after a
+submission, the form shows "Submitted at <time>" in the browser's local time.
+
+<h3 id="cc-se6obH1xvk">Rating values</h3>
+
+* Each teammate's value is blank or a number from 0 through 100, with at most
+  two decimal places, such as 33.25. The field accepts digits and one decimal
+  point.
+* A blank value is stored as blank (`null`), not as 0. The report counts a
+  blank as 0 in an answer that has another value above 0
+  (<xref ref="cc-1hxLD0wqZT"></xref>).
+* The total need not be 100; any total is accepted, including 0 and an answer
+  whose values are all blank, because the report normalizes each student's
+  points to 100. In a team of two or more, a total other than 100 produces a
+  warning, with the field `answers.<i>.ratings`. The form and the backend use
+  the same messages, writing the total without trailing zeros (90, 100.5):
+  * total above 0: "The points add up to 90, not 100. The report scales them
+    to 100."
+  * total 0: "The points add up to 0. This answer is left out of the
+    report's averages."
+* The points are **equal** when, after scaling them to a total of 100 as the
+  report does and counting a blank as 0, the highest and the lowest values
+  differ by at most 1. Both the form and the backend compute this, the total,
+  and the warnings exactly, in integer hundredths, with no division, so that the
+  running total shows no floating-point error: let $T$ be the total and $h$ and
+  $l$ the highest and the lowest values; the points are equal when $T = 0$ or
+  $100 (h - l) \le T$. Since 100 points cannot always be split into equal whole
+  numbers, the closest split differs by at most 1: 33, 33, and 34 for three
+  teammates, or 14 and 15 for seven. Scaling first makes 1, 0, and 0 unequal, as
+  the report shows them as 100, 0, and 0. All blanks and all zeros are equal.
+  Otherwise the points are **unequal**, and the answer requires an explanation;
+  for equal points the explanation is optional.
+
+A team of one has no one to rate: each rating question shows "You have no
+teammates to rate." instead of fields and an explanation, and its answer has
+`"ratings": []` and an `explanation` that is `null` or absent. In a team
+of two, the student rates the only teammate; one value is always equal, so no
+explanation is required, and a value other than 100 produces the warning. The
+report treats both teams as described in Results report.
+
+<h3 id="cc-qrQsTZ3gFF">Changing, closing, and reopening</h3>
+
+While the run is open, a student may submit any number of times. Each submission
+replaces all answers and ratings of the response in one transaction and keeps
+the response's `id` and `created_at`; `submitted_at` becomes the time of this
+submission, which the organizer's run page shows as `responded_at`. When the
+student submits from two browser tabs, the later submission wins. The backend
+reads `runs.is_open` and the caller's existing response inside the transaction
+that writes the response, and that transaction starts with `BEGIN IMMEDIATE`.
+Submissions and closes are therefore serialized: a submission cannot be stored
+after the run's close is committed, and of two first submissions at once, the
+second finds the first's response, replaces it, and returns 200. The unique
+`roster_entry_id` remains a safeguard: if an insert fails on it, the backend
+rolls back and repeats the transaction once. The `begin` event applies to every
+transaction, so all writes, including each request's session update and roster
+binding, are serialized; the app's load makes this acceptable. Python's
+`sqlite3` driver does not emit `BEGIN IMMEDIATE` by default, so the backend
+follows SQLAlchemy's recipe: `isolation_level=None` on the driver connection and
+a `begin` event that emits the statement.
+
+The organizer's run page has a **Close run** button while the run is open and
+a **Reopen run** button while it is closed. Closing sets `runs.is_open` to
+`false` and `runs.closed_at` to the current time; reopening sets `is_open` to
+`true` and keeps `closed_at` (Starting an evaluation). Closing a closed run, or
+reopening an open one, changes nothing and is not an error.
+
+While the run is closed, the backend rejects submissions with 409 `run_closed`
+and changes nothing. The form shows the student's submitted answers read-only,
+without **Submit**, under the message "This run is closed. Your answers can no
+longer be changed."; a student without a response sees "This run closed before
+you submitted a response." When a submission returns 409 `run_closed`, the form
+shows the closed message, keeps the typed answers visible and in the draft, and
+disables **Submit**. A closed run's form ignores the draft but keeps it, so the
+draft can be restored after the run is reopened. The student home shows the
+run as **Closed**.
+Reopening keeps every response, and students may then submit or change their
+responses again.
+
+The form and the submissions use the run's question snapshot
+(<xref ref="cc-4WpN6vKjQx"></xref>), so editing or deleting the evaluation's
+questions after the start changes neither the form nor the stored answers.
+A submission names the questions by the ids in the snapshot.
+
+<h3 id="cc-XEfWiNGX12">Unsaved answers and expired sessions</h3>
+
+A session can expire while a student fills in the form
+(<xref ref="cc-5Go0ZwLp12"></xref>), or the student can sign out in another
+tab. So that typed answers survive, the frontend saves a draft in the browser's
+`localStorage` within one second of each change, under the key
+`te_draft:<user_id>:<public_id>`, where `<user_id>` is the `id` from
+`GET /api/me`. The draft holds the answers in the shape of the submission body,
+the time it was saved, and `base_submitted_at`, the `submitted_at` (or `null`)
+of the response that the form shows. It is not sent to the backend until the
+student submits.
+
+* When a submission returns 401 `not_signed_in`, the form writes the draft from
+  its current state at once, since sign-out in another tab deletes drafts and
+  the last change may not be saved yet. It then shows "Your session has expired.
+  Your answers are kept in this browser; sign in to submit them." with a **Sign
+  in** button that opens `/api/auth/login?next=/r/<public_id>`.
+* When the form of an open run loads and a draft exists for this user and run
+  whose `base_submitted_at` equals the response's current `submitted_at`, the
+  form shows the draft instead of the saved response, with the notice "Unsaved
+  answers were restored from this browser." and a **Discard** button that
+  deletes the draft and shows the saved response. The student must still select
+  **Submit**. A draft whose `base_submitted_at` differs, such as one left behind
+  when the student later submitted from another browser, is deleted without
+  being shown. Comparing the server's timestamps avoids depending on the
+  browser's clock.
+* A successful submission deletes the draft, unless the student changed an
+  answer while the submission was in flight; the draft then stays, with
+  `base_submitted_at` set to the new `submitted_at`. A rejected submission
+  keeps the draft.
+* **Sign out** deletes the user's own `te_draft:<user_id>:` keys, so that the
+  next person on a shared computer cannot read the answers, while signing out of
+  a wrong account keeps the drafts of the right one. Loading the form deletes
+  drafts saved more than 7 days earlier by the browser's clock. This limit
+  also applies to the kept draft of a closed run, so a run reopened more than
+  7 days after the draft was saved shows the saved response.
+
+A draft exists only in the browser where it was typed; answers typed in another
+browser are not recovered.
+
+<h3 id="cc-YFzqbce3jI">Response data</h3>
+
+Table `responses`:
+
+| Field             | Type            | Value                               |
+| ----------------- | --------------- | ----------------------------------- |
+| `id`              | integer         | Primary key.                        |
+| `roster_entry_id` | integer, unique | Student; references roster entries. |
+| `created_at`      | timestamp       | First submission.                   |
+| `submitted_at`    | timestamp       | Latest submission.                  |
+
+A response belongs to the run of its roster entry's team.
+
+Table `answers`:
+
+| Field         | Type           | Value                                       |
+| ------------- | -------------- | ------------------------------------------- |
+| `id`          | integer        | Primary key.                                |
+| `response_id` | integer        | References `responses`.                     |
+| `question_id` | integer        | A question of the run's snapshot.           |
+| `text`        | text, nullable | Trimmed text answer; `null` for a rating.   |
+| `explanation` | text, nullable | Trimmed explanation of a rating, or `null`. |
+
+(`response_id`, `question_id`) is unique, and a response has one answer for
+each question of the snapshot. `text` is `""` for an empty text answer.
+`explanation` is `null` for a text question and for an empty explanation.
+
+Table `ratings`:
+
+| Field       | Type              | Value                                      |
+| ----------- | ----------------- | ------------------------------------------ |
+| `id`        | integer           | Primary key.                               |
+| `answer_id` | integer           | References `answers`.                      |
+| `ratee_id`  | integer           | Rated teammate; references roster entries. |
+| `points`    | integer, nullable | Hundredths, 0--10,000; `null` when blank.  |
+
+(`answer_id`, `ratee_id`) is unique. An answer to a rating question has one
+rating for each teammate of the student and none for the student; in a team of
+one it has none. Points are stored as integer hundredths, so 33.25 is stored as
+3325 and no value passes through floating point. Responses return answers in
+snapshot order, the `ratings` of an answer in roster order, and points as JSON
+numbers without trailing zeros (40, 20.5).
+A rating answer always includes `explanation`, `null` when there is none; a
+text answer has only `question_id` and `text`. Replacing a response deletes its
+answers explicitly; `ratings.answer_id` uses `ON DELETE CASCADE`, so their
+ratings follow. SQLite applies foreign keys only with `PRAGMA
+foreign_keys=ON`, which the backend sets on every connection in a SQLAlchemy
+`connect` event.
+
+### API
+
+The student endpoints apply roster matching (<xref ref="cc-z2KeOOCT73"></xref>)
+and return 403 `not_on_roster` for a caller absent from the run's roster and
+404 `not_found` for an unknown public id. The close and reopen endpoints are
+organizer endpoints (<xref ref="cc-JKtongfP8Q"></xref>).
+
+* `GET /api/student/runs`: 200 with the caller's runs, newest first; `[]` when
+  there are none. `submitted_at` is `null` before the first submission.
+
+  ```json
+  [
+    {
+      "public_id": "kP3vX9qL2mT8nR4sW6yZ1g",
+      "evaluation_name": "Evaluation 1",
+      "team_name": "Red",
+      "is_open": true,
+      "created_at": "2026-12-01T10:00:00Z",
+      "submitted_at": "2026-12-01T10:15:00Z"
+    }
+  ]
+  ```
+
+* `GET /api/student/runs/<public_id>/response`: 200 with the caller's response.
+  Before the first submission it returns `{"submitted_at": null, "answers":
+  []}`. The form's questions and team come from
+  `GET /api/student/runs/<public_id>` (Starting an evaluation).
+* `PUT /api/student/runs/<public_id>/response`: replaces the caller's response.
+  It returns 201 on the first submission and 200 afterwards, with the body of
+  the `GET` plus `warnings`.
+* `POST /api/runs/<run_id>/close` and `POST /api/runs/<run_id>/reopen`: no
+  body; 200 with the body of `GET /api/runs/<run_id>`.
+
+In the examples, the run has questions 41 (text) and 42 (rating), and the
+caller is roster entry 61 of team Red, whose other members are entries 62, 63,
+and 64. The submission body has one item for each question of the snapshot, in
+any order:
+
+```json
+{
+  "answers": [
+    {"question_id": 41, "text": "I wrote the API section."},
+    {
+      "question_id": 42,
+      "ratings": [
+        {"roster_entry_id": 62, "points": 40},
+        {"roster_entry_id": 63, "points": 40},
+        {"roster_entry_id": 64, "points": 20}
+      ],
+      "explanation": "Entry 64 joined the team late."
+    }
+  ]
+}
+```
+
+The first submission returns 201:
+
+```json
+{
+  "submitted_at": "2026-12-01T10:15:00Z",
+  "answers": [
+    {"question_id": 41, "text": "I wrote the API section."},
+    {
+      "question_id": 42,
+      "ratings": [
+        {"roster_entry_id": 62, "points": 40},
+        {"roster_entry_id": 63, "points": 40},
+        {"roster_entry_id": 64, "points": 20}
+      ],
+      "explanation": "Entry 64 joined the team late."
+    }
+  ],
+  "warnings": []
+}
+```
+
+The backend checks a submission in this order: the `Origin` and the session
+(API conventions), a body over 8 MiB (413 `too_large`), a body that is not
+valid JSON (400), the run (404), the roster (403), the run's state (409), and
+the body's fields (422). The endpoint therefore reads the raw body and
+validates it itself instead of declaring a FastAPI body model. It parses the
+body with `json.loads` and these hooks:
+
+* `parse_float` receives the text of every number with a fraction or an
+  exponent and returns a `Decimal`, or, for an exponent, a marker object that
+  the field rules report as 422. An integer such as `40` arrives as an `int`.
+* `parse_constant` rejects `NaN` and `Infinity`, and `object_pairs_hook`
+  rejects an object with a repeated key. Both give 400 `bad_request`, as does
+  any other `ValueError` from `json.loads`, such as for an integer of more
+  than 4,300 digits.
+
+The body must satisfy these rules; each broken rule adds an item to `fields`,
+whose paths count array items from 0 in the request body:
+
+* The body is an object whose only key is `answers`, an array; otherwise the
+  error is reported at `answers`, or at the unknown key.
+* `answers` has exactly one item for each question of the snapshot; a missing,
+  repeated, or unknown `question_id` is reported at `answers`.
+* Every `question_id` and `roster_entry_id` is a JSON integer. A boolean, a
+  number with a fraction such as `41.0`, and a string are errors at that path,
+  so that `true` cannot match id 1.
+* An answer to a text question has `text`, a string of at most 10,000
+  characters after trimming, and no other field besides `question_id`.
+* No string contains a surrogate code point, such as one written as
+  `"\ud800"`, which SQLite cannot store as UTF-8.
+* An answer to a rating question has `ratings` and may have `explanation`, a
+  string of at most 2,000 characters after trimming, or `null`; a missing
+  `explanation` is `null`, and so is one that is empty after trimming; in a
+  team of one, it must be `null` after these rules.
+  It has no other field besides `question_id`. `ratings` has exactly one item
+  for each teammate, and each item has only `roster_entry_id` and `points`;
+  the items may be in any order and are matched by `roster_entry_id`; the
+  caller, a member of another team, a repeated entry, and a missing teammate
+  are errors.
+* `points` is `null` or a JSON number from 0 through 100, without an exponent
+  and with at most two digits after the decimal point, so that `100.00` is
+  accepted and `33.250` is not (<xref ref="cc-se6obH1xvk"></xref>). A string,
+  such as `"40"`, and a boolean are errors.
+* For unequal points, `explanation` must not be empty after trimming. An
+  answer with an invalid `points` value gets neither this check nor a
+  warning.
+
+The `warnings` of a 200 or 201 response are items of the same form, with the
+same paths. Ratings of 25, 25, and 25 in the body above add this item:
+
+```json
+{
+  "field": "answers.1.ratings",
+  "message": "The points add up to 75, not 100. The report scales them to 100."
+}
+```
+
+A rejected submission leaves the stored response unchanged. For the body above
+without `explanation`, the response is 422:
+
+```json
+{
+  "error": {
+    "code": "invalid",
+    "message": "The response contains invalid answers.",
+    "fields": [
+      {
+        "field": "answers.1.explanation",
+        "message": "Explain why the points are not equal."
+      }
+    ]
+  }
+}
+```
+
+Section-specific errors (shared codes are in <xref ref="cc-3W2d2yGsOg"></xref>):
+
+| Status | Code         | Meaning                                              |
+| ------ | ------------ | ---------------------------------------------------- |
+| 409    | `run_closed` | The run is closed, so the response cannot change.    |
+
+The shared codes 400 `bad_request` and 413 `too_large` also cover a body with
+a repeated key, `NaN`, `Infinity`, or an integer of more than 4,300 digits,
+and a body over 8 MiB.
+
+### Test cases for student responses
+
+Each test uses a run of an evaluation with questions 41 (text) and 42 (rating)
+and this roster: team Red with C (entry 61), D (62), E (63), and F (64); team
+Duo with G (65) and H (66); and team Solo with S (67). Unless a test says
+otherwise, it signs in as C, as in <xref ref="cc-GPXLWMjJDl"></xref>, and
+"submitting X" means `PUT /api/student/runs/<public_id>/response` with text
+"x" and ratings X for D, E, and F.
+
+1. A closed run of another evaluation, started earlier, also lists C in team
+   Blue. Before C submits, `GET /api/student/runs` returns this run first, with
+   `team_name` `"Red"` and `"is_open": true`, then the closed run, with
+   `team_name` `"Blue"` and `"is_open": false`; both have `"submitted_at":
+   null`. A user on no roster, including an organizer, gets `[]`.
+2. Submitting 34, 33, 33 without an explanation returns 201 with no warnings;
+   the stored points are 3400, 3300, and 3300. `GET` of the response returns
+   the same answers, and `GET /api/runs/<run_id>` shows C's `responded_at`
+   equal to `submitted_at`.
+3. Submitting 40, 40, 20 with an explanation one minute later returns 200.
+   The database shows that the response keeps its `id` and `created_at`,
+   `submitted_at` is the new time, and only the new ratings are stored. An
+   explanation of `""` with 34, 33, 33 is stored and returned as `null`.
+4. Submitting each of these without an explanation gives the result shown; each
+   422 names `answers.1.explanation`, and each 422 case is accepted with the
+   explanation "x":
+
+   | D, E, F             | Result                           |
+   | ------------------- | -------------------------------- |
+   | 33, 33, 34          | Accepted                         |
+   | 33.5, 33.5, 33      | Accepted                         |
+   | 1.65, 1.65, 1.70    | Accepted, warning "add up to 5"  |
+   | 25, 25, 25          | Accepted, warning "add up to 75" |
+   | 0, 0, 0             | Accepted, warning "add up to 0"  |
+   | blank, blank, blank | Accepted, warning "add up to 0"  |
+   | 34, 34, 32          | 422                              |
+   | 100, blank, blank   | 422                              |
+   | 1, 0, 0             | 422                              |
+   | 40, 40, 20          | 422                              |
+
+   An explanation of three spaces counts as empty and also returns 422.
+5. Points of -1, 100.01, 33.333, 33.250, `1e2`, `true`, and `"40"`, each
+   given to D with 33 for E and F, return 422 with the single field
+   `answers.1.ratings.0.points`. Each of 0, 0.01, 100,
+   100.00, and `null`, given to all three teammates, is
+   accepted; 33.25 is stored as 3325 and returned as 33.25. All blanks are
+   stored as three `null` points, not as 0.
+6. Each of these returns 422 and leaves the stored response unchanged: no answer
+   for question 42; question 999; question 41 twice; a rating for C, for G, or
+   twice for D; no rating for E; a text answer of 10,001 characters; an
+   explanation of 2,001 characters; `ratings` in the answer to question 41;
+   `text` in the answer to question 42; the body `[]`; a body without `answers`;
+   an extra top-level key; `"question_id": true` or `41.0`; `"roster_entry_id":
+   "62"`. A body that is not JSON, or that contains `NaN`, returns 400
+   `bad_request`. A submission with a missing question to a closed run returns
+   409 `run_closed`, not 422.
+7. A text answer of three spaces is stored and returned as `""`; a text answer
+   `<b>x</b>` is returned unchanged.
+8. Signed in as G, submitting a rating of 70 for H without an explanation
+   returns 201 with the warning "add up to 70". Signed in as S, an answer to
+   question 42 with `"ratings": []` and no `explanation` returns 201 with no
+   warning, as does the explanation `"  "`; a rating for C, or the explanation
+   "x", returns 422.
+9. After C submits 34, 33, 33, the organizer closes the run at time T1: 200 with
+   `"is_open": false` and `closed_at` T1. C's submission then returns 409
+   `run_closed` and the stored response is unchanged; `GET` of the response
+   still returns 200. Closing again returns 200 with `closed_at` still T1.
+   Reopening returns `"is_open": true` and `closed_at` T1, and C's next
+   submission returns 200.
+10. Closing the run as C returns 403 `not_organizer`; as another organizer, 404
+    `not_found`; without a session, 401 `not_signed_in`.
+11. After C submits, the organizer edits question 41 and deletes question 42.
+    `GET /api/student/runs/<public_id>` still returns both questions, and
+    submitting answers to 41 and 42 returns 200.
+12. A signed-in user absent from the roster gets 403 `not_on_roster` from the
+    `GET` and the `PUT`; an unknown public id gets 404 `not_found`; a `PUT`
+    with `Origin: https://evil.test` gets 403 `bad_origin`. No response body
+    returned to C contains D's answers.
+13. A test records the SQL that the backend sends and checks that the
+    submission's transaction starts with `BEGIN IMMEDIATE`. A text answer
+    `"\ud800"` returns 422 at `answers.0.text`. Another connection commits a
+    response for C just before the submission's insert, so that the insert fails
+    on the unique index. The submission returns 200 and the database holds one
+    response for C.
+14. A body of 8 MiB and one byte returns 413 `too_large`. The body
+    `{"answers": [], "answers": []}` and a body with an integer of 5,000 digits
+    return 400 `bad_request`. A body listing question 42 before question 41,
+    with the points 33.333 for D, reports the error at
+    `answers.0.ratings.0.points`. A text answer of 10,000 emoji is accepted and
+    one of 10,001 emoji returns 422.
+
+Frontend tests (Vitest and React Testing Library) render the form from fixed
+API responses:
+
+15. Typing 40, 40, and 20 shows "Total: 100 / 100" and no warning; changing 20
+    to 10 shows "Total: 90 / 100" and the warning, and **Submit** stays
+    enabled. Typing 33.1, 33.1, and 33.1 shows "Total: 99.3 / 100". A loaded
+    response with a `submitted_at` shows "Submitted at" and **Update**.
+16. With 40, 40, 20, the explanation is marked required, and **Submit** shows
+    an error without sending a request; with 33, 33, 34 or 1.65, 1.65, 1.70
+    it is not required. An explanation of 2,000 emoji is accepted by the form;
+    2,001 is not.
+17. A team of one shows "You have no teammates to rate." and no number fields.
+18. Typing an answer saves `te_draft:7:<public_id>` for user 7. A `PUT` that
+    returns 401 shows the expired-session message and a **Sign in** button that
+    opens `/api/auth/login?next=/r/<public_id>`. Rendering the form again shows
+    the draft and the restored notice; **Discard** shows the saved response and
+    removes the key. A successful `PUT` removes the key, unless an answer
+    changed while it was pending, and **Sign out** removes user 7's
+    `te_draft:7:` keys only. User 8 does not see user 7's draft. If the key is
+    deleted and a `PUT` then returns 401, the key exists again.
+19. A closed run shows the submitted answers read-only, no **Submit** button,
+    and the closed message. A `PUT` that returns 409 `run_closed` shows the
+    closed message, keeps the typed answers, and disables **Submit**.
+20. A draft whose `base_submitted_at` differs from the response's
+    `submitted_at` is not shown and its key is removed; a draft saved 8 days
+    earlier is removed. All blank values show the "add up to 0" warning, not
+    the scaling warning.
+21. After the run is closed and reopened, a draft kept from a 409 is restored
+    with the notice; if the draft was saved 8 days before the reopened form
+    loads, it is removed and the saved response is shown.
+22. The student home lists each run with its evaluation name, team, **Open**
+    or **Closed**, and **Submitted** or **Not submitted**, linking to
+    `/r/<public_id>`. A 403 `not_on_roster` shows the not-on-roster page with
+    the user's email, or the name when the email is `null`, and **Sign out**.
+23. Manual test: in two browsers, sign in as two students of one team, submit
+    both responses, close the run, check that both forms are read-only and that
+    the run page shows both submission times, then reopen it and change one
+    response.
 
 Results report
 --------------
@@ -1355,7 +1876,7 @@ asking about.
 
 For one rating question and one team, let *n* be the number of students on the
 team's roster, whether or not they responded. Rating values are numbers of 0 or
-more (Student responses defines their range).
+more (<xref ref="cc-se6obH1xvk"></xref> defines their range).
 
 A member's answer to a rating question is in one of four states:
 
@@ -1374,10 +1895,8 @@ non-empty column sums to 100.
 The report relies on these rules of Student responses: blank values are stored
 as blank, not as 0; values may have up to two decimal places; a total of 0 is
 accepted; and a rating answer may carry an explanation. Ratings are stored as
-exact decimals (for example, as text or as integer hundredths), not as
-floating point. The report reads a value stored as text with
-`Fraction(value)` and one stored as integer hundredths with
-`Fraction(value, 100)`.
+integer hundredths (<xref ref="cc-YFzqbce3jI"></xref>), not as floating point,
+and the report reads a stored value as `Fraction(value, 100)`.
 
 1. **Normalization.** For each member *e* whose answer is rated, let *T* be
    the sum of the points that *e* gave. Each value *p* becomes

@@ -71,19 +71,118 @@ GitHub userid: Themaddelina
 
 #### Contributions
 
-(To be added.)
+Wrote the Student responses section of the specification: the student flow and
+home, the response form, the rating rules (range, precision, equal points, and
+teams of one and two), changing, closing, and reopening a run, drafts kept
+through an expired session, the `RESPONSE`, `ANSWER`, and `RATING` tables, the
+API, and the test cases.
 
 #### Build and run test
 
-(To be added.)
+The project builds and runs. On macOS 15.3.1 (arm64) with Rust 1.100.1, Node
+20.19.5, and pnpm 12.25.1, Claude Opus 5.5, given the prompt, ran `./bt
+install`, which succeeded in about 2 minutes. The first `./bt build` was stopped
+when the disk ran low; after freeing space, `./bt build` succeeded in about 5.5
+minutes. The run command in `docs/design.md` is out of date, so the agent ran
+`../../target/debug/codechat-editor-standalone serve` in
+`extensions/standalone`, which started the server on 127.0.0.1:8080 and served
+`README.md` through `/fw/fsb/<path>/README.md` (HTTP 200). No tracked files
+changed.
 
 #### Specification review rounds
 
-(To be added.)
+Each round used a new Claude Code session (Claude Opus 5.5, default effort)
+with the prompt `Review the section titled "Student responses" in
+team_evaluation_1/spec.md, writing findings to review.md`; `review.md` was kept
+outside the repository.
+
+| Round | Findings | Main changes made                                                                                     |
+| ----- | -------- | ----------------------------------------------------------------------------------------------------- |
+| 1     | 12       | Equal points compared after scaling to 100; total-0 warning; `explanation` optional; draft rules      |
+| 2     | 10       | Equality in integer hundredths; exact warning messages; drafts compared by `submitted_at`; raw JSON   |
+| 3     | 9        | `BEGIN IMMEDIATE` for the close race; exponent and `NaN` handling; answer order in responses         |
+| 4     | 10       | Order of checks with 413; warning example; flowchart link-not-found page; test fixes                  |
+| 5     | 6        | Sign out deletes only the user's drafts; length and trimming rules moved to the form; more tests      |
+| 6     | 9        | Draft kept when edited during a submission; surrogates rejected; empty explanation is `null`          |
+| 7     | 6        | Ratings in any order; no equality check for invalid points; concrete test 5                           |
+| 8     | 7        | Ids must be JSON integers; the 7-day draft limit also covers a closed run's draft                     |
+
+Rejected findings: checking the account before each submission (the request
+already carries the new user's session), a response version counter for
+drafts (second-precision timestamps are enough here), moving database settings
+to Overview and adding ids to other sections' headings (other authors'
+sections), and broadcasting sign-out to other tabs (it contradicts round 2,
+which asked to rewrite the draft on a 401).
 
 #### Last specification review
 
-(To be added.)
+Prompting Claude Opus 5.5 (default effort, new Claude Code session) with
+`Review the section titled "Student responses" in team_evaluation_1/spec.md,
+writing findings to review.md` produced the following output; strikethrough
+indicates output that I deemed incorrect or irrelevant.
+
+> Review: "Student responses" (team_evaluation_1/spec.md)
+>
+> 1. ~~**Medium: Test 13's retry scenario cannot happen as written.** Every
+>    transaction starts with `BEGIN IMMEDIATE`, which takes SQLite's write
+>    lock before the existing response is read. Another connection therefore
+>    cannot commit "just before the submission's insert". It either commits
+>    first, so the read finds its row and nothing fails, or it waits. Say how
+>    the test forces the unique-index failure, for example by patching the
+>    lookup to return no response. Otherwise the retry path has no realistic
+>    test.~~ Round 7 asked for this setup; the test forces the safeguard on
+>    purpose.
+>
+> 2. ~~**Medium: The draft privacy guarantee does not hold.** Sign out deletes
+>    drafts "so that the next person on a shared computer cannot read the
+>    answers". But any other open tab keeps autosaving and writes the draft
+>    again, and test 18 requires a 401 to recreate it. Drafts left by an
+>    expired session, with no sign out, stay for 7 days. Either weaken the
+>    claim, or stop autosave after a 401 or sign out and say what happens to
+>    other tabs.~~ Keeping the draft after a 401 is the purpose of the
+>    feature, and drafts are keyed by user; round 7 raised this and it was
+>    rejected.
+>
+> 3. **Low: Unclear whether Submit is disabled for a missing explanation.**
+>    "Submit is refused until it has text" can mean the button is disabled.
+>    Test 15 says Submit "stays enabled", and test 16 says it shows an error
+>    without sending. Say plainly that the button stays enabled and that
+>    clicking it shows the error.
+>
+> 4. **Low: Error paths and messages are only partly defined.** Only the
+>    explanation error has a message. No path is given for a missing teammate
+>    rating (the item does not exist), a `ratings` value that is not an array,
+>    or an `explanation` of the wrong type. "Same messages" covers only
+>    warnings. Without these, the frontend's errors and the backend's 422 can
+>    disagree, and tests cannot check exact fields.
+>
+> 5. **Low: The form's handling of other failures is not defined.** Only 401,
+>    409, and 422 from `PUT` are handled. A network error, 500 `unexpected`,
+>    404, 403 `not_on_roster` (for example, a roster entry bound to another
+>    account), or 413 has no defined message or button state. A load that
+>    fails is also not covered.
+>
+> 6. ~~**Low: The `BEGIN IMMEDIATE` rule says more and less than it should.**
+>    It applies to every transaction, including read-only GETs, not only to
+>    "all writes". No busy timeout is given, so the waiting behavior relies on
+>    the driver's default. "The app's load makes this acceptable" gives no
+>    load figure. This setting and `PRAGMA foreign_keys` apply to the whole
+>    database. They belong in a shared section, not in Student responses.~~
+>    Moving shared database settings would change other authors' sections.
+>
+> 7. ~~**Low: Timestamp precision affects how drafts are compared.** Drafts
+>    are matched by checking `base_submitted_at` and `submitted_at` for
+>    equality. The examples use whole seconds. Two submissions from different
+>    browsers in the same second give the same timestamp, so a stale draft can
+>    be restored. State the stored precision (for example, microseconds) or
+>    compare by a revision counter.~~ Second-precision timestamps follow API
+>    conventions; two submissions in one second from two browsers plus a stale
+>    draft is not worth a counter.
+>
+> 8. **Low: The member id is not tied to `roster_entry_id`.** The form builds
+>    its rating fields from `team.members[].id` of `GET
+>    /api/student/runs/<public_id>`. `PUT` expects `roster_entry_id`. The spec
+>    never says these are the same value. Say so explicitly.
 
 ### Zhassulan Kainazarov
 
