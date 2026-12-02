@@ -96,7 +96,7 @@ back to the original `<xref>` anchor.
 
 #### Build and run test
 
-Prompting Copilot Fusion, Standard in VS Code with `For this documentation-only change, run the shortest
+Prompting Copilot Fusion, Standard, in VS Code with `For this documentation-only change, run the shortest
 relevant check for the xref behavior. Report the exact command and result and don't run the full project or browser integration suite.` produced:
 
 > The focused command `cargo test -p codechat-editor-server --lib
@@ -116,7 +116,7 @@ relevant check for the xref behavior. Report the exact command and result and do
 
 #### Last specification review
 
-Prompting Copilot Fusion, Standard in VS Code with `Final review of the "Backlink text and markup"
+Prompting Copilot Fusion, Standard, in VS Code with `Final review of the "Backlink text and markup"
 subsection in server/src/processing/cache-spec.md. Check it against the
 cross-reference cleaning, gather, sanitizer, and dehydration rules. Verify
 source-only backlink text and its fallback, inline/block/gather placement, all
