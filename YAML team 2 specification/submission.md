@@ -5,7 +5,8 @@ Team members are Altynay Kishkenebayeva, Aiym Saparkhan,
 <span id="author-1794145613557">Daulet Bakytkhanov</span>,
 <span id="author-1794145678874">Ali Zhumatayev</span>. The specification
 consists of the file [yaml-spec.md](yaml-spec.md); its test cases are in
-[yaml-support.tests.md](yaml-support.tests.md).
+[yaml-support.tests.md](yaml-support.tests.md); implementation is in
+[processing/yaml_tests.rs](processing/yaml_tests.rs)
 
 Responsibilities:
 -----------------
@@ -343,17 +344,37 @@ unfixed. Made draft source code file.<br>
 | 1            | 4 high / 7 medium / 2 low / 1 info | Clarified closing delimiters and payload line endings, duplicate and extra attributes, DOM first-element rules, ampersand and line-ending fixtures, ellipsis reconstruction, test IDs, baseline conversion, and the remaining test/spec duplication.                                                                                                                 |
 | 2            | 1 high / 5 medium / 8 low          | Corrected raw-payload and round-trip expectations; specified final-line-ending removal, blank-first-line and closing-delimiter rules, and the `</script>` limitation. Reorganized and renumbered test cases with concrete inputs and outputs, removed duplicate or unimplementable rules and redundant prose, and covered BOM, doctype, control characters, and NUL. |
 
-#### Implementation review rounds
-
-
-
 #### Last LLM spec review
+```
+prompt: Audit the provided specification for logical flaws, ambiguities, and missing requirements. Briefly.
+```
 
+The review found no major logical contradiction, and the specification is mostly
+implementation-ready. However, a few acceptance details remain ambiguous:
 
+* **HTML position detection needs a complete DOM rule.** It is not stated
+  whether formatting whitespace text nodes, wrapper elements such as
+  `<html>`/`<head>`, or comments inside the YAML element count as preceding
+  content. Define this independently of a particular parser.
+* **Line-ending normalization is not fully specified.** Existing handling
+  determines payload line endings, but a deterministic rule is needed for CR,
+  CRLF, and payloads with no final newline before canonical reconstruction.
+* **The closing-delimiter restriction may reject valid opaque text.** Rejection
+  of `---` or `...` lines is a representation constraint, but the spec should
+  state whether trailing spaces and leading-whitespace variants are included
+  and justify the restriction for text that is otherwise opaque.
+* **DOM exclusion and errors need explicit partial-conversion behavior.** The
+  error type is clear, but it should say whether the converter returns no
+  output or may expose partial Markdown after a duplicate, misplaced, or
+  unsupported YAML element.
+* **Client and test requirements remain underspecified.** Define what
+  “unchanged” means for payload bytes/characters and add cases for non-YAML
+  scripts, malformed script markup, comments and doctypes around the element,
+  CR-only payloads, duplicate elements, and DOM-mutated HTML.
 
-#### Last LLM implementation review
+The scope and opaque-payload model are strong, and explicit rejection of
+unsupported payloads is preferable to silent alteration.
 
-Lorem ipsum<!-- ================================ -->
 
 <p><br></p>
 

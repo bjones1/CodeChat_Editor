@@ -75,7 +75,10 @@ HTML to Markdown
    converter. Exclude exactly the recognized YAML element node from the HTML
    passed to the converter. Do not remove adjacent text nodes or comments. The
    excluded element must not produce visible Markdown or become an ordinary
-   script or code block.
+   script or code block. DOM parsing, rather than textual regular-expression
+   matching, determines the node's start and end boundaries, so tag-name case,
+   quoted and unquoted attributes, and extra attributes are handled consistently
+   with the HTML parser.
 5. Prepend a front matter block to the converted Markdown using canonical LF
    delimiters and the payload text. Append no extra newline when payload already
    ends in LF; otherwise append LF before the closing delimiter. The canonical
