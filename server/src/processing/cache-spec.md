@@ -56,10 +56,12 @@ attribute-encoded (see below), its serialized form is encoded twice.
 
 Details:
 
-* This element allows no attribute except for `ref`; all other attributes are
-  silently stripped during hydration. In particular, an `<xref>` is never a
-  `Target`, so an `id` attribute is stripped. While hydration temporarily adds
-  the `data-content` and `contenteditable` attributes, dehydration removes them.
+* This element allows no attribute except for `ref` and `id`; all other
+  attributes are silently stripped during hydration. An `id` makes the `<xref>`
+  a bidirectional cross-reference (see <xref ref="cc-iTel6hXYKI"></xref>), not a
+  `Target`; both hydration and dehydration keep it, since the backlink links to
+  it. While hydration temporarily adds the `data-content` and `contenteditable`
+  attributes, dehydration removes them.
 
 * The `<xref>` is marked `contenteditable="false"`; the optional content cannot
   be edited in the Client.
@@ -127,6 +129,208 @@ Details:
   * Cross-references to fragments are not allowed. Without optional content this
     would create a circular dependency (see <xref ref="cc-P-g5o100jN"></xref>);
     with it, there is none, but a single rule is simpler.
+
+<h3 id="cc-iTel6hXYKI">Bidirectional cross-references</h3>
+
+An `<xref>` which carries an `id`, such as `<xref ref="req-3" id="design-7">`,
+is a *bidirectional cross-reference*: in addition to the link from the `<xref>`
+to its target, the target displays a *backlink*, a link from the target back to
+the `<xref>`. An `<xref>` without an `id` is a one-way cross-reference and
+behaves exactly as described above. This supports a hierarchy of specifications
+(concept, requirements, detailed design), where a reader follows an `<xref>`
+down one level and a backlink back up.
+
+The design mirrors the fragment and gather element pair (see
+<xref ref="cc-gKXTXIZnFm"></xref>), which is already bidirectional: the
+bidirectional cross-reference plays the role of the gather element, since its
+reference is written in the source, while its target plays the role of the
+fragment, since it renders backlinks computed from the references which name it.
+The core rules are:
+
+* **Identity.** The `<xref>`'s `id` belongs to the project's single id
+  namespace, so it must be a valid CSS identifier and unique across every file
+  in the project, not merely within its own file (see
+  <xref ref="cc-P-g5o100jN"></xref>, "Missing and duplicate ids"); it is also
+  the anchor the backlink links to. It counts as a definition of its id exactly
+  as a target or fragment does, so an `IdEntry` whose id is defined by both a
+  bidirectional cross-reference and a target, fragment, or second
+  bidirectional cross-reference is `IdState::Multiple`. A bidirectional
+  cross-reference is neither a `Target` nor a `Fragment`, so neither another
+  `<xref>` nor a `data-gather` list may refer to it; such a reference renders
+  an error message. Its displayed content is itself the output of
+  cross-reference hydration, so allowing this would make the hydration of one
+  `<xref>` depend on that of another.
+* **Backlink data.** For each bidirectional cross-reference, the cache records
+  its containing file, `id`, `ref`, and *backlink text*, the content of the
+  backlink's link. Like `Target::inner_html`, each of these is computed from
+  the source of the `<xref>`'s file before hydration, so it depends on nothing
+  else in the cache; in particular, the backlink text never includes the
+  target's inner HTML (see <xref ref="cc-Tq8zK7fV5m"></xref>).
+* **Rendering.** Hydration adds to each target one backlink per bidirectional
+  cross-reference which names it, ordered by containing file and then by `id`,
+  as fragment backlinks are. This markup is marked `contenteditable="false"`,
+  exists only in the Client, and is removed by dehydration, like a gather list.
+  Its placement and markup are defined below (see
+  <xref ref="cc-Tq8zK7fV5m"></xref>).
+* **Coherence.** Backlinks are excluded from `Target::inner_html`,
+  `Fragment::content`, and the optional content of any `<xref>`, just as
+  fragment backlinks are excluded from `Fragment::content`. Were they included,
+  a new backlink would change the target's inner HTML, outdating every file
+  which references the target, including the file of the `<xref>` which
+  produced the backlink. Since nothing reads a target's backlinks, rebuilding
+  the target's file to update them outdates nothing further, so propagation
+  still terminates.
+* **Reverse edge.** As with gather elements, the set of bidirectional
+  cross-references which name a target is observable output in the target's
+  file, so the unlink-all/relink-all round trip used for one-way
+  cross-references cannot detect a change to it (see "Gather elements: the
+  reverse edge" under <xref ref="cc-P-g5o100jN"></xref>). Instead, committing a
+  file diffs its old and new bidirectional cross-references, matched by `id`,
+  and outdates the file of each target whose backlinks were added, removed, or
+  changed; when a bidirectional cross-reference's `ref` changes, this outdates
+  the files of both the old and the new target. One-way cross-references keep
+  the round trip.
+
+This design reuses the fragment and gather element machinery because that pair
+already solves the hard part, cache coherence: its layering is known to
+converge and its reverse edge is known to terminate, so the new feature adds
+only one more definition kind, one more diff in `commit_file`, and one more
+class of generated markup. Three alternatives were rejected:
+
+* Making every `<xref>` bidirectional. A backlink needs an anchor to link to,
+  and assigning an `id` to every `<xref>` automatically would rewrite the
+  user's source; an explicit, optional `id` also leaves existing documents
+  unchanged.
+* Writing backlinks into the target's source. Everything the cache derives is
+  hydrated in the Client and removed by dehydration, so it never reaches the
+  source; written backlinks would instead require the Server to rewrite the
+  target's file whenever any `<xref>` naming it changed, including files open
+  in the IDE. The cache writes source only under the `SaveOnScan` option (see
+  "Consumer" below), which is user-selected precisely because it may rewrite
+  files open in the IDE, and it never renames duplicate ids since that would
+  silently modify user content (see "Missing and duplicate ids" under
+  <xref ref="cc-P-g5o100jN"></xref>).
+* Requiring the user to place an element at the target to receive backlinks,
+  as a `<fragment>` must be placed. Both ends would then need manual upkeep,
+  while the goal is that editing one end updates the other.
+
+A bidirectional cross-reference reports the same errors in its `ref` as a
+one-way cross-reference (see the Details above). Its `id` is checked
+independently of its `ref`, and the backlink exists only when both are valid:
+
+* **Invalid `id`.** An `id` which is not a valid CSS identifier, including the
+  empty `id=""`, renders an error message in place of the `<xref>`'s content,
+  as for any invalid id (see <xref ref="cc-gKXTXIZnFm"></xref>). It defines no
+  id and produces no backlink.
+* **Duplicate `id`.** A valid `id` always counts as a definition, even when the
+  `ref` has an error, so that uniqueness doesn't depend on the `ref`. When its
+  `IdState` is `Multiple`, the `<xref>` renders an error message naming the
+  duplicate and produces no backlink. Every bidirectional cross-reference which
+  produces a backlink therefore has a unique `id`, so matching old and new ones
+  by `id` when committing a file is unambiguous. A duplicate can appear or
+  disappear through a commit of another file, which changes neither the
+  `<xref>`'s file nor its `id`, `ref`, or backlink text, so neither the
+  dependents of the id nor the diff under **Reverse edge** detects it.
+  Therefore, whenever the `IdState` of an id defined by a bidirectional
+  cross-reference changes, the commit also outdates every file defining that id
+  and the file of each such cross-reference's target; this adds or removes both
+  the error message and the backlink.
+* **`ref` errors.** When the `ref` is missing, invalid, not found, duplicated,
+  or names a fragment or a bidirectional cross-reference (including the
+  `<xref>` itself, as in `<xref ref="x" id="x">`), the `<xref>` renders the
+  one-way error message and no backlink appears anywhere. The `id` still
+  defines its anchor, and the backlink appears once the `ref` resolves to a
+  `Target` or gather element.
+* When both the `id` and the `ref` have errors, the message reports both.
+* **Nested `<xref>`.** An `<xref>` with an `id` inside the optional content of
+  another `<xref>` keeps its `id` in the source, since `data-content` preserves
+  that content verbatim, but is never hydrated: cleaning unwraps it (see
+  <xref ref="cc-2dkkF9YJnL"></xref>). It therefore defines no id and produces no
+  backlink.
+
+Two sanitizers must preserve both new pieces of markup, since each removes the
+attributes and classes it doesn't allow:
+
+* The Server sanitizes all hydrated HTML before sending it to the Client
+  (`minify` in `processing.rs`). It already allows `id` on every element, but
+  allows classes only per element, so it must allow `cc-backlinks` (see below),
+  plus `contenteditable` on each element the backlink markup uses.
+* In the Client, the `<xref>` entry in `extended_valid_elements` in
+  `tinymce-config.mts` must allow `id` in addition to `contenteditable` and
+  `ref`; otherwise TinyMCE strips the `id`, and the next save turns the
+  bidirectional cross-reference into a one-way one. A bidirectional
+  cross-reference is still an inline element, so `custom_elements` keeps
+  `~xref` unchanged.
+* The backlink markup uses only standard HTML elements, marked by a class and
+  `contenteditable="false"`, as the gather list does, so TinyMCE's default
+  schema keeps it and no new custom element is needed.
+
+Dehydration recognizes the backlink markup by its reserved class,
+`cc-backlinks`, and removes each element carrying it, together with its
+contents, wherever it appears, as it removes a gather list; this also discards a
+copy the user pasted elsewhere. Matching by class rather than by position keeps
+dehydration independent of where the markup is placed. The `<xref>` itself
+dehydrates exactly as a one-way cross-reference, except that its `id` is kept:
+`contenteditable` and `data-content` are removed and the optional content is
+restored from `data-content`.
+
+<h4 id="cc-Tq8zK7fV5m">Backlink text and markup</h4>
+
+The backlink text comes from the source `<xref>`, not from the target:
+
+* If the `<xref>`'s optional content, after cleaning, has visible content -- a
+  text character other than whitespace (counting the non-breaking space as
+  whitespace) or an element such as `<img>` -- use that content, cleaned and
+  hydrated as for the `<xref>`'s own link. Content such as `<em></em>` or a
+  lone `&nbsp;` is not visible.
+* Otherwise, use the literal value of the `<xref>`'s `ref` attribute. In
+  particular, do not use the target's inner HTML as a fallback.
+
+Backlink markup never sits inside an `<a>`, since HTML forbids nested links and
+the parser would close the outer link early. When the target is inside an
+`<a>`, place its backlinks immediately after the outermost enclosing `<a>`,
+where permitted.
+
+Place the backlink group at the first of these locations which the HTML content
+model permits, using a `<span>` group where only phrasing content is allowed and
+a `<div>` group otherwise:
+
+1. Immediately after the target.
+2. As the target's last child.
+3. Immediately after the nearest ancestor of the target after which the group
+   is permitted.
+
+No location inside an `<a>` qualifies, so the enclosing-anchor rule above
+takes precedence. A gather element uses location 1 after its `cc-gather-items`
+list, beside that list rather than inside the gather element or its list. Put
+the backlink links in the order of their containing file and then their `id`,
+matching fragment backlink order. In each case, the `cc-backlinks` class remains
+on the generated markup, so it is still excluded from `Target::inner_html` and
+removed during dehydration.
+
+Each backlink group contains the text `Referenced by` followed by its backlink
+links. Every element the backlink markup adds, including the group and each
+`<a>`, carries both `class="cc-backlinks"` and `contenteditable="false"`; apart
+from the backlink text copied from an `<xref>`'s optional content, which keeps
+the elements that cleaning allows, the markup uses no other elements. The
+Server sanitizer must therefore allow `cc-backlinks` on `<span>`, `<div>`, and
+`<a>`; the copied text needs nothing new, since the `<xref>`'s own link already
+contains it. For example:
+
+```html
+<span class="cc-backlinks" contenteditable="false">Referenced by
+  <a
+    class="cc-backlinks"
+    contenteditable="false"
+    href="source#xref-id"
+  >Design</a>
+</span>
+```
+
+An `<xref>` inside a fragment may appear in a gather list as a copy. Cleaning
+removes the `<xref>`'s `id` from that copy, so a backlink to it uses the source
+file and `id` of the original `<xref>` and leads to the original anchor, not
+the gathered copy.
 
 <h3
   data-gather="cc-49851a1jdJ cc-BHC6fJQ8bU cc-MwcxCRjY8b cc-FqIILGgnfo"
@@ -230,11 +434,12 @@ gather elements; search will not include `Fragment` content.
 Auto-assignment of ids
 ----------------------
 
-If `id="*"` on either a fragment, target, or gather element, the cache replaces
-this with a random autogenerated `id` placed in the resulting HTML content, but
-this new `id` is not yet recorded in the cache. It enters the cache only when
-source containing it is next translated: the Server translates each edit the
-Client saves back to the Client, to check for changes, which commits the edit;
+If `id="*"` on a fragment, target, gather element, or `<xref>` (making it a
+bidirectional cross-reference), the cache replaces this with a random
+autogenerated `id` placed in the resulting HTML content, but this new `id` is
+not yet recorded in the cache. It enters the cache only when source containing
+it is next translated: the Server translates each edit the Client saves back to
+the Client, to check for changes, which commits the edit;
 otherwise, the consumer reads the file once it's written to disk. This helps
 avoid cases where the cache and file content become unsynchronized: if the `id`
 is placed in the cache before the write and the write fails, or if the file is
@@ -266,15 +471,28 @@ re-created after deserialization.
 Cached state always converges by design. Each layer depends only on
 lower-numbered layers:
 
-1. `Target::inner_html` (including a gather element's) and `Target::gather_ids`
-   are pure functions of the source (pre-hydration) -- they depend on nothing.
-2. `<xref>` hydration depends on layer 1 and its optional content only.
+1. `Target::inner_html` (including a gather element's), `Target::gather_ids`,
+   and the backlink data of each bidirectional cross-reference (its containing
+   file, `id`, `ref`, and backlink text; see
+   <xref ref="cc-iTel6hXYKI"></xref>) are pure functions of the source
+   (pre-hydration) -- they depend on nothing. The `IdState` of each id is a
+   function of which files define it, so it too is fixed by the sources alone.
+2. `<xref>` hydration depends on layer 1 and its optional content only. A
+   one-way cross-reference reads its target's inner HTML and the `IdState` of
+   its `ref`; a bidirectional cross-reference also reads the `IdState` of its
+   own `id`, to render the duplicate-id error. Neither reads its target's
+   backlinks (layer 4).
 3. `Fragment::content` depends on the source plus layer 2.
-4. `<fragment>` backlink hydration depends on layer 1 only: it renders, for each
-   gather element which lists this fragment, that element's containing file,
-   `id`, and inner HTML. Critically, this output is *excluded* from
-   `Fragment::content` (layer 3); were it included, a gather element and each
-   fragment it lists would outdate one another forever.
+4. Backlink hydration depends on layer 1 only. A `<fragment>` renders, for each
+   gather element which lists it, that element's containing file, `id`, and
+   inner HTML; a target renders, for each bidirectional cross-reference which
+   names it, that cross-reference's backlink data, omitting those whose `id`
+   or `ref` is in error. Critically, this output is *excluded* from
+   `Fragment::content` (layer 3), and target backlinks are also excluded from
+   `Target::inner_html` (layer 1); were it included, a gather element and each
+   fragment it lists, or a bidirectional cross-reference and its target, would
+   outdate one another forever. A gathered copy of a target therefore shows no
+   backlinks.
 5. Gather-list hydration depends on layers 1 and 3. It also re-hydrates each
    `<xref>` within a fragment's content (layer 2) which hydrated to a link, so
    that it links from the gathering file. That needs no dependency of its own:
@@ -284,7 +502,15 @@ lower-numbered layers:
 
 Only layers 1 and 3 are cached, and layer 3 depends only on layer 1 through
 layer 2. So a change travels at most two steps (C → B → A), which matches the
-indirection example, ensuring that propagation terminates.
+indirection example, ensuring that propagation terminates. Bidirectional
+cross-references add no step to this chain. Editing one in file A changes A's
+layer 1, which outdates its target's file T through the reverse edge (see
+<xref ref="cc-iTel6hXYKI"></xref>). Rebuilding T re-renders only layer 4, so
+T's layers 1 and 3 are unchanged and T's commit outdates nothing. Likewise,
+editing T's inner HTML outdates A (a dependent of T's id), but A's backlink
+data never reads that HTML, so A's commit doesn't outdate T in turn. This
+holds even when A and T reference each other bidirectionally: each commit
+outdates the other file only when its own source changed.
 
 Supporting cross-references, fragments, and gather elements requires the cache
 to track dependents of an id, so that files containing these dependencies can be
@@ -306,6 +532,16 @@ differences is:
   that HTML changes, for simplicity.)
 * Fragment: type (a fragment), path of the containing file, id, IdState, and
   content.
+* Bidirectional cross-reference: type (a bidirectional cross-reference), path
+  of the containing file, id, IdState, `ref`, and backlink text. A change to
+  its type or IdState outdates its id's dependents, as for the other two kinds,
+  since a reference to it renders an error; any change also outdates its
+  target's file, as specified by the **Reverse edge** and **Duplicate `id`**
+  rules in <xref ref="cc-iTel6hXYKI"></xref>. An `<xref>` whose `id` is
+  invalid defines no id, so for caching it is a one-way cross-reference: it has
+  no entry in this diff, and its error is rendered from its own file's source.
+  An `id` becoming invalid therefore removes the cross-reference from the diff,
+  which outdates its target's file like a deletion.
 
 A gather element's `gather_ids` are absent from this list because no dependent
 reads them: a cross-reference to a gather element renders only its inner HTML.

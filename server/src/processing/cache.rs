@@ -258,10 +258,25 @@ pub(super) struct Target {
     pub(super) _line: usize,
 }
 
-/// This defines a cross reference to a `Target` or a gather element.
+/// This defines a cross reference to a `Target` or a gather element. As with
+/// `Target`, the containing file is the entry holding this value. A
+/// cross-reference with its own id is bidirectional: its target renders a
+/// backlink to it (see the "Bidirectional cross-references" section of
+/// `cache-spec.md`).
 pub(super) struct Xref {
-    /// The id cross-referenced.
+    /// The id cross-referenced (the `ref` attribute).
     pub(super) id: String,
+    /// This cross-reference's own id (its `id` attribute), the anchor its
+    /// backlink links to; `None` for a one-way cross-reference or one whose
+    /// `id` is invalid. TODO: fill in
+    /// from the walk once `FileFacts::xrefs` records bidirectional
+    /// cross-references; until then, always `None`.
+    pub(super) _own_id: Option<String>,
+    /// The content of the backlink's link, computed from this cross-reference's
+    /// source alone; empty when `_own_id` is `None`.
+    pub(super) _backlink_text: String,
+    /// The line number of this cross-reference in its file; see `Target::line`.
+    pub(super) _line: usize,
 }
 
 /// This is a unique id that encompasses a series of code/doc blocks, always
@@ -830,7 +845,16 @@ impl Cache {
         entry.targets = new_targets;
         entry.fragments = new_fragments;
         entry.gathers = new_gathers;
-        entry.xrefs = facts.xrefs.into_iter().map(|id| Xref { id }).collect();
+        entry.xrefs = facts
+            .xrefs
+            .into_iter()
+            .map(|id| Xref {
+                id,
+                _own_id: None,
+                _backlink_text: String::new(),
+                _line: 0,
+            })
+            .collect();
         entry.status = FileStatus::UpToDate;
 
         // ### Link the new version's outgoing references
