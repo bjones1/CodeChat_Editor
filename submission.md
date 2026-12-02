@@ -142,26 +142,20 @@ rounds.
 
 ### Build and run check (5 points)
 
-Prompt: "finish todo in this branch which is from main branch", answering "Yes,
-run it and summarize" when asked whether to run `./bt install` and `./bt build`
-and start the standalone server on this Mac.
+Prompt: "Verify that you can build and run the project in the current git repo."
 
 Summary of the LLM's output (Claude Opus 5.5, macOS 26.4 on Apple Silicon,
-Rust/cargo 1.99.1, Node.js 26.4.0, npm 12.11.2):
+Rust/cargo 1.99.1, Node.js 26.4.0, npm 11.17.0; dependencies were already
+installed by an earlier `./bt install`):
 
-* `./bt install` succeeded. It fetched all crates, installed cargo-binstall
-  and cargo-dist 0.34.0, then installed cargo-audit, cargo-llvm-cov,
-  cargo-machete, cargo-nextest, cargo-outdated, and cargo-sort through
-  cargo-binstall, added `llvm-tools-preview`, and installed pnpm 12.25.1 and
-  the npm packages (427 packages).
 * `./bt build` succeeded with exit code 0. It built the Rust workspace and
-  passed the 13 `export_bindings` tests on both runs (198 skipped). It bundled
+  passed the 13 `export_bindings` tests on both runs (199 skipped). It bundled
   the Client with esbuild and passed `tsc -noEmit`. It also built the VSCode
   extension's native module with napi
   (`codechat-editor-client.darwin-arm64.node`), bundled `extension.js`, and
   passed `tsc -noEmit` there. The only warnings were cargo's notes that it
   ignores the `min-publish-age` settings.
-* `cargo nextest run --lib` in `server/`: 160 tests passed, 1 skipped,
+* `cargo nextest run --lib` in `server/`: 161 tests passed, 1 skipped,
   including the new Markdown fragment tests.
 * `target/debug/codechat-editor-standalone --port 8085 serve` started the
   server. `/ping` returned `pong`, `/` redirected (307) to the file browser

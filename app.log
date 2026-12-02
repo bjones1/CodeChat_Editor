@@ -1,7 +1,0 @@
-2026-12-02T22:50:24.315921+05:00 INFO code_chat_editor::webserver 1736 - Capture: enabled with local upload spool at "/Users/kaspi/kbtu/project/CodeChat_Editor/capture-spool"
-2026-12-02T22:50:24.315996+05:00 INFO code_chat_editor::capture 921 - Capture: upload worker started with spool at /Users/kaspi/kbtu/project/CodeChat_Editor/capture-spool.
-2026-12-02T22:50:24.316653+05:00 INFO actix_server::builder 336 - starting 1 workers
-2026-12-02T22:50:24.316732+05:00 INFO actix_server::server 204 - Actix runtime found; starting in Actix runtime
-2026-12-02T22:50:24.316766+05:00 INFO actix_server::server 210 - starting service: "actix-web-service-127.0.0.1:8085", workers: 1, listening on: 127.0.0.1:8085
-2026-12-02T22:50:26.678250+05:00 INFO actix_server::accept 209 - accept thread stopped
-2026-12-02T22:50:26.678324+05:00 INFO actix_server::worker 610 - shutting down idle worker
