@@ -89,10 +89,11 @@ GitHub userid: pashegay
 
 #### Contributions
 
-Specified backlink text and markup: source-only link text with a `ref` fallback,
-backlink placement for inline, block, and gather targets, the elements carrying
-`cc-backlinks`, deterministic ordering, and links from gathered fragment copies
-back to the original `<xref>` anchor.
+Specified backlink text from the source `<xref>` with a `ref` fallback; markup,
+ordering, and valid placement for inline, block, gather, and structurally
+constrained HTML targets; the elements carrying `cc-backlinks` and the related
+sanitizer, cache-exclusion, and dehydration requirements; and links from
+gathered fragment copies back to the original `<xref>` anchor.
 
 #### Build and run test
 
@@ -113,15 +114,18 @@ relevant check for the xref behavior. Report the exact command and result and do
 | 2 | 0 | Checked that backlink text uses source `<xref>` content or its literal `ref`, never target inner HTML. No further changes. |
 | 3 | 0 | Checked inline/block placement, gather-list adjacency, markup classes, and file-then-`id` order. No further changes. |
 | 4 | 0 | Checked that gathered fragment copies link back to the original `<xref>` anchor and that dehydration removes the generated markup. No further changes. |
+| 5 | 1 deferred | The general fallback left invalid markup for table-section targets such as `<tbody>`. |
+| 6 | 0 | Resolved the placement gap: table sections use their final row's final cell, while targets such as `<col>` and `<colgroup>` fall back after the nearest ancestor whose parent permits the group. A focused re-review found no further issues. |
 
 #### Last specification review
 
-Prompting Copilot Fusion, Standard, in VS Code with `Final review of the "Backlink text and markup"
-subsection in server/src/processing/cache-spec.md. Check it against the
-cross-reference cleaning, gather, sanitizer, and dehydration rules. Verify
-source-only backlink text and its fallback, inline/block/gather placement, all
-elements carrying cc-backlinks, file-then-id ordering, and fragment-copy links
-to the original xref id. Do not edit files. List numbered findings, or say
-there are none.` produced:
+Prompting Copilot Fusion, Standard, in VS Code with `Review only the revised constrained-target
+placement paragraph in the "Backlink text and markup" subsection of
+server/src/processing/cache-spec.md. Check that the placement is valid HTML
+for td, li, tr, dt, dd, tbody, thead, tfoot, col, and colgroup targets,
+including the fallback when a table section has no valid cell location.
+Verify that generated markup keeps cc-backlinks and remains excluded from
+Target::inner_html and dehydration. Do not edit files. List numbered
+findings, or say there are none.` produced:
 
 > No findings.
