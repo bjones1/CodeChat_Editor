@@ -97,8 +97,10 @@ gathered fragment copies back to the original `<xref>` anchor.
 
 #### Build and run test
 
-Prompting Copilot Fusion, Standard, in VS Code with `For this documentation-only change, run the shortest
-relevant check for the xref behavior. Report the exact command and result and don't run the full project or browser integration suite.` produced:
+Prompting Copilot Fusion, Standard, in VS Code with `For this
+documentation-only change, run the shortest relevant check for the xref
+behavior. Report the exact command and result and don't run the full
+project or browser integration suite.` produced:
 
 > The focused command `cargo test -p codechat-editor-server --lib
 > test_hydrate_xref` compiled the server test target in 3m 52s and passed all 8
@@ -115,17 +117,21 @@ relevant check for the xref behavior. Report the exact command and result and do
 | 3 | 0 | Checked inline/block placement, gather-list adjacency, markup classes, and file-then-`id` order. No further changes. |
 | 4 | 0 | Checked that gathered fragment copies link back to the original `<xref>` anchor and that dehydration removes the generated markup. No further changes. |
 | 5 | 1 deferred | The general fallback left invalid markup for table-section targets such as `<tbody>`. |
-| 6 | 0 | Resolved the placement gap: table sections use their final row's final cell, while targets such as `<col>` and `<colgroup>` fall back after the nearest ancestor whose parent permits the group. A focused re-review found no further issues. |
+| 6 | 0 | Resolved the placement gap: table sections use their final row's final cell, while targets such as `<col>` and `<colgroup>` fall back after the nearest ancestor whose parent permits the group. |
+| 7 | 2 accepted | CodeRabbit identified invalid nesting for a target inside a table that was itself inside an `<a>`, and for an empty final table row. Replaced the tag-specific placement paragraphs with one HTML-content-model rule that prioritizes locations outside `<a>` and does not depend on finding a final table cell. |
+| 8 | 0 | Reviewed the rewritten placement rule against `<td>`, `<li>`, `<dt>`, `<dd>`, `<tr>`, table sections, table-column targets, targets inside `<a>`, and empty final table rows. No findings. |
 
 #### Last specification review
 
-Prompting Copilot Fusion, Standard, in VS Code with `Review only the revised constrained-target
-placement paragraph in the "Backlink text and markup" subsection of
-server/src/processing/cache-spec.md. Check that the placement is valid HTML
-for td, li, tr, dt, dd, tbody, thead, tfoot, col, and colgroup targets,
-including the fallback when a table section has no valid cell location.
-Verify that generated markup keeps cc-backlinks and remains excluded from
-Target::inner_html and dehydration. Do not edit files. List numbered
-findings, or say there are none.` produced:
+Prompting Copilot Fusion, Standard, in VS Code with `Review only the
+uncommitted rewrite of the backlink placement rule in the "Backlink text
+and markup" subsection of server/src/processing/cache-spec.md. Check
+that every target, including td, li, dt, dd, tr, tbody, thead, tfoot,
+col, and colgroup, a target inside an <a>, and a table section whose
+last row is empty, gets exactly one valid HTML location; that no
+backlink is ever nested inside an <a>; and that the generated markup
+keeps cc-backlinks and stays excluded from Target::inner_html and
+removed by dehydration. Do not edit files. List numbered findings, or
+say that there are none.` produced:
 
 > No findings.
