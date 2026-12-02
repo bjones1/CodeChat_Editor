@@ -334,7 +334,7 @@ GitHub userid: crimson-w
 #### Contributions
 
 Compared the specs with the teacher's feedback and fixed what was still
-unfixed.<br>
+unfixed. Made draft source code file.<br>
 
 #### Spec review rounds
 
@@ -345,11 +345,11 @@ unfixed.<br>
 
 #### Implementation review rounds
 
-Lorem ipsum
+
 
 #### Last LLM spec review
 
-Lorem ipsum
+
 
 #### Last LLM implementation review
 
