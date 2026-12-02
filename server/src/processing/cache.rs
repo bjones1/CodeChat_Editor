@@ -269,7 +269,8 @@ pub(super) struct Xref {
 /// `Target`, the id is the key of `FileEntry::fragments` and the containing
 /// file is the entry holding this value.
 pub(super) struct Fragment {
-    /// The code/doc block content of this element rendered as HTML. This is
+    /// The content this element encloses rendered as HTML: code/doc blocks in a
+    /// source file, or top-level blocks in a Markdown document. This is
     /// empty until the fragment's doc blocks are finalized and the caller
     /// stores the result via `Cache::update_fragment_content`.
     pub(super) content: String,
@@ -928,7 +929,7 @@ impl Cache {
         path: &Path,
         // The fragment's id.
         id: &str,
-        // The fragment's code/doc block content, rendered as HTML.
+        // The fragment's content, rendered as HTML.
         content: String,
         // The files (other than `path`) marked outdated by this change, as
         // described by `CommitOutcome::outdated`.

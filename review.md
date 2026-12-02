@@ -1,101 +1,91 @@
-Review: "Inline inclusion of fragments" (round 1)
-================================================
+Review: "Fragments in Markdown documents" (round 1)
+=================================================
 
-Section reviewed: "Inline inclusion of fragments" in
+Section reviewed: "Fragments in Markdown documents" (`cc-JzLRfBr83U`) in
 `server/src/processing/cache-spec.md`, checked against the rest of the spec and
-the current implementation (`server/src/processing.rs`,
-`client/src/tinymce-config.mts`).
+the current implementation (`server/src/processing.rs`: `hydrate_html`,
+`hydrating_walk_node`, `store_fragment_contents`, `CLEAN_FRAGMENT_HTML`). The
+implementation still rejects every fragment in a Markdown document, so this is
+a review of the specification only.
 
 Findings
 --------
 
-1. **Major: the hydrated form loses `ref`.** The example hydrates `<include
-   ref="id1"></include>` to a bare `<span class="cc-include">`, and dehydration
-   is said to leave `<include ref="id"></include>`. With the `<include>`
-   element gone, dehydration has no way to recover the `ref`; the first save
-   would erase the include. `<xref>` avoids this by keeping its element in the
-   hydrated form.
+1. **Medium: the opening contradicts the details.** The first paragraph says
+   that "the rules above don't apply" to a Markdown document, yet the details
+   say that "the other rules for fragments hold unchanged" (id, `following`
+   parsing, hoisting, errors, gather elements in the extent). The section
+   should name the rules it replaces: the extent, what `following` counts, what
+   `following="0"` encloses, clamping, and the rendered layout (line numbers,
+   indents, `cc-fragment-*` wrappers).
 
-2. **Major: block inclusion (case 2) can never occur, and its output is invalid
-   HTML.** Doc blocks and Markdown documents are Markdown, so an `<include>`
-   alone on a line parses as `<p><include ...></include></p>` (see
-   `test_hydrate_fragment_in_markdown` for `<fragment>`). The include is never
-   "the only content of its doc block"; its host is always a `<p>`. Inserting
-   the proposed `<div>` inside that `<p>` is invalid, and the HTML parser would
-   split the paragraph.
+2. **Medium: when blocks are counted is ambiguous.** "Blocks are counted in the
+   rendered HTML" doesn't say before or after hydration. Hydration adds a
+   top-level `<div class="cc-gather-items">` after each gather element, which
+   would change `following` counts and section contents if counted. "Stored
+   content" implies the count happens before gather lists, but the extent rules
+   should say so directly: blocks are the top-level nodes of the HTML
+   translated from the Markdown, after hoisting fragment content and before
+   cache hydration. Math and diagram hydration replace elements one for one,
+   so they don't change the count.
 
-3. **Major: cross-references in included content link from the wrong file.**
-   `Fragment::content` hydrates each `<xref>` relative to the fragment's file.
-   A gather list re-hydrates them from `data-content` (layer 5); the include
-   section doesn't, so relative links break whenever the including file is in
-   a different directory.
+3. **Medium: top-level nodes other than elements aren't covered.**
+   * A raw HTML block (CommonMark type 7) can leave non-whitespace text at the
+     top level, e.g. text on the lines after `<span>` alone on a line. Is it
+     a block, part of a neighboring block, or ignored?
+   * `<fragment id="a">` alone on a line, without its closing tag on that line,
+     is a type 7 HTML block, so the `<fragment>` element is itself a top-level
+     node; after hoisting, the text which followed it is top-level too. Which
+     block "holds the tag" in that case is undefined.
 
-4. **Major: Markdown is left as an open question.** The branch is "<fragment>
-   for Markdown", yet whether `<include>` works in Markdown documents is left
-   open. Markdown documents can't define fragments, so including fragments
-   from source files is the main way a Markdown document can use them. The
-   spec should allow it and describe the round trip through the
-   HTML-to-Markdown conversion.
+4. **Minor: trailing whitespace and comments.** "Stored content" says
+   whitespace and comments between enclosed blocks are kept and those before
+   the first enclosed block aren't, but says nothing about those after the
+   last enclosed block.
 
-5. **Medium: the Client and sanitizer requirements are missing.** `include` is
-   in neither the TinyMCE `custom_elements` and `extended_valid_elements` lists
-   nor the Server's Ammonia allowlist (`AMMONIA_OPTIONS`), so the element would
-   be stripped before hydration or dropped by the Client.
+5. **Minor: other parts of the spec still describe only source files.**
+   * The introduction says the cache stores "code/doc blocks for fragments".
+   * The fragments section says that fragments store "an HTML rendering of the
+     code and doc blocks they contain" which reproduces the source layout, that
+     `following="0"` "contains only the current doc block", and that
+     `following` is clamped to "the number of code/doc blocks". Each should say
+     "in a source file" or point to the Markdown section, as the paragraph at
+     the top of that section already does.
 
-6. **Medium: the flattening rules (case 1) are incomplete.**
-   * They say nothing about elements that are neither block wrappers nor the
-     listed inline formatting (diagrams, `iframe`, images, display math).
-   * They don't cover an `<include>` inside a link, which would produce nested
-     `<a>` elements.
-   * They don't cover an `<include>` inside `<xref>` optional content.
-   * Empty blocks aren't dropped. In the spec's own example, the fragment's
-     doc block also holds the `<fragment>` tag, whose paragraph is empty after
-     cleaning. Without trimming, this adds a stray space.
+6. **Minor: the test plan omits two needed tests.**
+   * `test_hydrate_fragment_in_markdown` in `processing/tests.rs` expects the
+     error "fragments are not allowed in Markdown documents"; the plan should
+     say it is replaced, not kept.
+   * The round-trip requirement (a paragraph holding only a `<fragment>` tag is
+     saved as its own paragraph) needs a test through
+     `doc_block_html_to_markdown`, not only through hydration.
 
-7. **Minor: the example is ambiguous.** A fragment includes the *following*
-   code/doc block by default. The example doesn't say what follows the `<h4>`,
-   so if a doc block follows, its text would be included too. Use
-   `following="0"` or say that a code block follows.
+7. **Minor: the section is placed under the implementation gather element.**
+   The new `h3` follows `<h3 data-gather="cc-St8Bme4paE">Implementation of
+   Fragments and gather elements</h3>`, so it reads as part of that gathered
+   implementation. Put it before that gather element, or make it an `h2` as the
+   other top-level topics are.
 
-8. **Minor: the rest of the spec isn't updated.**
-   * The cache-design layer list stops at 5, even though this section
-     introduces "layer 6".
-   * The definition of `IdEntry::dependents` lists only `<xref>` and
-     `data-gather` as ways to depend on an id.
-   * The fragments section still says only that fragments aren't allowed in
-     Markdown.
-   * The new `h2` has no `id`, unlike the other `h2`s, so it can't be
-     cross-referenced.
+8. **Nit: tables.** The details mention a tag in a list item or a block quote,
+   but not a tag in a table cell, which anchors to the whole table by the same
+   rule. One word would remove the doubt.
 
-9. **Minor: same-file ordering is asserted, not explained.** "Including a
-   fragment from the same file needs no special case" holds only if include
-   hydration runs after the file's own fragments are committed, as gather-list
-   hydration does. The case of a fragment including itself isn't mentioned.
+9. **Nit: the examples' notation.** `<f following="0">` mixes the placeholder
+   `<f>` with an attribute; say once that `<f ...>` stands for
+   `<fragment id="f" ...></fragment>`.
 
-10. **Nit: the error rules don't match the fragment rules.** A `ref` that is
-    empty should be treated like a missing one, matching the rule for a
-    fragment's `id`.
+Counts: 9 findings (0 major, 3 medium, 4 minor, 2 nit).
 
-Changes made
-------------
+Verified as correct
+-------------------
 
-* Kept the `<include ref>` element in every hydrated form. Inline inclusion
-  becomes `<include ref contenteditable="false">…</include>`. Block inclusion
-  becomes `<div class="cc-include">` holding an empty `<include>` and then the
-  content. Dehydration rules are now defined for both (1).
-* Redefined block inclusion: the include is the only content of a top-level
-  `<p>`, which is replaced by the `div` (2).
-* Required re-hydrating `<xref>`s as a gather list does (3).
-* Allowed `<include>` in Markdown documents, with the rationale and the
-  HTML-to-Markdown round trip, and removed the open question (4).
-* Added the TinyMCE and sanitizer requirements (5).
-* Completed the flattening rules: keep the permitted content of `<a>`, omit
-  other elements, unwrap links under an `<a>` ancestor, remove includes from
-  `<xref>` optional content, and drop empty blocks and trim (6).
-* Rewrote the example as a C doc block with `following="0"`, included from a
-  Markdown heading (7).
-* Added layer 6 to the cache-design list, added `<include>` to the definition
-  of `IdEntry::dependents`, linked to the section from the fragments section,
-  and gave the heading the id `cc-JzLRfBr83U` (8).
-* Stated the phase ordering and the self-include case (9), and made an empty
-  `ref` an error (10).
+* All seven rows of the example table follow from the extent rules.
+* `following` accepts surrounding spaces, matching `trim().parse::<usize>()`
+  in `hydrating_walk_node`.
+* Removing other fragments' backlinks from the content matches
+  `CLEAN_FRAGMENT_HTML` (`add_clean_content_tags(["fragment"])`), and keeping
+  comments matches `strip_comments(false)`.
+* Storing content after cross-reference hydration and before gather lists
+  matches the phase order in `hydrate_html` (`hydrate_dom`, then
+  `store_fragment_contents`, then `hydrate_gathers`), and keeps
+  `Fragment::content` in layer 3.
