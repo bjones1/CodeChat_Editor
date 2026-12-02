@@ -33,3 +33,9 @@ target/
 /server/scripts/capture-analysis-*/
 
 # CodeChat Editor lexer: python. See TODO.
+
+# Local editor, OS, and personal files.
+.DS_Store
+.idea/
+/app.log
+/out/

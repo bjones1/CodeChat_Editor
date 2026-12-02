@@ -33,7 +33,7 @@ static/
 # NAPI-RS
 src/index.d.ts
 src/index.js
-src/codechat-editor-client.win32-x64-msvc.node
+src/codechat-editor-client.*.node
 .windows/
 *.log
 # CodeChat Editor lexer: python. See TODO.

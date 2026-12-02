@@ -8,7 +8,10 @@ Team member: Arsen Zhexenbiyev (GitHub: Arsen-kbtu)
 
 ### Contribution (5 points)
 
-TODO: one-sentence summary of Arsen's contribution.
+Reviewed and revised the team's earlier "Inline inclusion of fragments" section
+of `server/src/processing/cache-spec.md` (commits `3061a13` and `8808984`),
+which the team later replaced with "Fragments in Markdown documents", and
+verified that the project builds and runs on Windows.
 
 ### Build and run check (5 points)
 
@@ -41,11 +44,90 @@ Node.js 20.11.1):
 
 ### Review rounds (10 points)
 
-TODO: describe the review rounds.
+The section reviewed is "Inline inclusion of fragments" in
+`server/src/processing/cache-spec.md`, as of commit `8808984`. The team later
+replaced that section with "Fragments in Markdown documents", so neither it nor
+this review's `review.md` is in the current branch; both are in `8808984`.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 10 (4 major, 2 medium, 3 minor, 1 nit); see `review.md`. Major: the hydrated form lost `ref`; block inclusion was unreachable and produced a `div` inside a `p`; `<xref>`s in included content linked from the wrong file; Markdown support was left open. | Kept `<include ref>` in every hydrated form and defined dehydration for each; redefined block inclusion as a top-level `<p>` replaced by a `div`; required `<xref>` re-hydration as in gather lists; allowed `<include>` in Markdown documents; added TinyMCE and sanitizer requirements; completed the flattening rules; fixed the example; added layer 6 and `<include>` to the cache-design section. |
 
 ### Last review (10 points)
 
-TODO: paste the model, effort, prompt, and output of the last review.
+Prompting Claude Opus 5.5 (Claude Code), high effort, with `Review the spec
+and make the changes` (the original prompt was in Russian: "сделай ревью
+спеки и внеси изменения") produced the following findings, saved in
+`review.md` at commit `8808984`, for the section "Inline inclusion of fragments" in
+`server/src/processing/cache-spec.md`; strikethrough indicates LLM output
+that I deemed incorrect or irrelevant.
+
+1. **Major: the hydrated form loses `ref`.** The example hydrates `<include
+   ref="id1"></include>` to a bare `<span class="cc-include">`, and dehydration
+   is said to leave `<include ref="id"></include>`. With the `<include>`
+   element gone, dehydration has no way to recover the `ref`; the first save
+   would erase the include. `<xref>` avoids this by keeping its element in the
+   hydrated form.
+
+2. **Major: block inclusion (case 2) can never occur, and its output is invalid
+   HTML.** Doc blocks and Markdown documents are Markdown, so an `<include>`
+   alone on a line parses as `<p><include ...></include></p>` (see
+   `test_hydrate_fragment_in_markdown` for `<fragment>`). The include is never
+   "the only content of its doc block"; its host is always a `<p>`. Inserting
+   the proposed `<div>` inside that `<p>` is invalid, and the HTML parser would
+   split the paragraph.
+
+3. **Major: cross-references in included content link from the wrong file.**
+   `Fragment::content` hydrates each `<xref>` relative to the fragment's file.
+   A gather list re-hydrates them from `data-content` (layer 5); the include
+   section doesn't, so relative links break whenever the including file is in
+   a different directory.
+
+4. **Major: Markdown is left as an open question.** The branch is "<fragment>
+   for Markdown", yet whether `<include>` works in Markdown documents is left
+   open. Markdown documents can't define fragments, so including fragments
+   from source files is the main way a Markdown document can use them. The
+   spec should allow it and describe the round trip through the
+   HTML-to-Markdown conversion.
+
+5. **Medium: the Client and sanitizer requirements are missing.** `include` is
+   in neither the TinyMCE `custom_elements` and `extended_valid_elements` lists
+   nor the Server's Ammonia allowlist (`AMMONIA_OPTIONS`), so the element would
+   be stripped before hydration or dropped by the Client.
+
+6. **Medium: the flattening rules (case 1) are incomplete.**
+   * They say nothing about elements that are neither block wrappers nor the
+     listed inline formatting (diagrams, `iframe`, images, display math).
+   * They don't cover an `<include>` inside a link, which would produce nested
+     `<a>` elements.
+   * They don't cover an `<include>` inside `<xref>` optional content.
+   * Empty blocks aren't dropped. In the spec's own example, the fragment's
+     doc block also holds the `<fragment>` tag, whose paragraph is empty after
+     cleaning. Without trimming, this adds a stray space.
+
+7. **Minor: the example is ambiguous.** A fragment includes the *following*
+   code/doc block by default. The example doesn't say what follows the `<h4>`,
+   so if a doc block follows, its text would be included too. Use
+   `following="0"` or say that a code block follows.
+
+8. **Minor: the rest of the spec isn't updated.**
+   * The cache-design layer list stops at 5, even though this section
+     introduces "layer 6".
+   * The definition of `IdEntry::dependents` lists only `<xref>` and
+     `data-gather` as ways to depend on an id.
+   * The fragments section still says only that fragments aren't allowed in
+     Markdown.
+   * The new `h2` has no `id`, unlike the other `h2`s, so it can't be
+     cross-referenced.
+
+9. **Minor: same-file ordering is asserted, not explained.** "Including a
+   fragment from the same file needs no special case" holds only if include
+   hydration runs after the file's own fragments are committed, as gather-list
+   hydration does. The case of a fragment including itself isn't mentioned.
+
+10. **Nit: the error rules don't match the fragment rules.** A `ref` that is
+    empty should be treated like a missing one, matching the rule for a
+    fragment's `id`.
 
 
 Team member: Aruzhan Matzhan (GitHub: ar_matzhan)
@@ -90,28 +172,29 @@ Rust/cargo 1.99.1, Node.js 26.4.0, npm 12.11.2):
 
 The section reviewed is "Fragments in Markdown documents" (`cc-JzLRfBr83U`) in
 `server/src/processing/cache-spec.md`, checked against the rest of the spec and
-`server/src/processing.rs`. Both rounds used Claude Opus 5.5.
-These rounds are numbered separately from Dustin's rounds 1-3 below. They
-review the section after it was rewritten and implemented on this branch.
+`server/src/processing.rs`. All rounds used Claude Opus 5.5. These rounds are
+numbered separately from Dustin's rounds 1-3 below. They review the section
+after it was rewritten and implemented on this branch.
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
 | 1     | 9 (0 major, 3 medium, 4 minor, 2 nit); see `review.md`. Medium: the opening contradicted the details; it didn't say when blocks are counted relative to hydration; top-level non-element nodes and an unclosed `<fragment>` were undefined. | Named the source-file rules the section replaces and excluded Markdown in source-file doc blocks; computed boundaries before cache hydration; defined top-level text, unclosed tags, and comments; marked the intro and fragments section as source-file only; mentioned table cells; made the section an `h2`; wrote examples with full tags. Implemented Markdown fragments in `processing.rs` (`markdown_fragment_extent`, `render_markdown_fragment_content`). Replaced `test_hydrate_fragment_in_markdown` with Markdown fragment tests, including a round trip through the HTML-to-Markdown conversion. |
 | 2     | 7 necessary (0 major, 1 medium, 4 minor, 2 nit), 5 optional; see below. Medium: saving an unclosed top-level `<fragment>` closes it, which may move a `following="0"` extent on reopening (unverified, no test). | Confirmed finding 1 with a test (the extent moved from `Next.` to an empty `<p>`), then fixed it with option (a): a paragraph holding only `<fragment>` tags isn't a block, in the spec and in `markdown_fragment_extent`. Corrected the phase order (after `<xref>` and backlink hydration, before gather lists); added the fragment-content cleaning rules to "HTML cleaning"; replaced "contributes nothing" and "verbatim"; defined a tag with no block after it; rewrote the Tests subsection. Added `test_markdown_fragment_spec_examples` and tests for a closed tag alone on its line, a tag at the end of the document, a gather element in the anchor block, and the round trip of an unclosed tag. Also adopted the optional suggestions: updated stale comments, "ASCII whitespace", examples as separate documents, straight quotes. |
+| 3     | 5 necessary (0 major, 1 medium, 3 minor, 1 nit), 5 optional; see "Last review". All five checked and confirmed; findings 1 and 3 with a test. | Not yet applied. |
 
 ### Last review (10 points)
 
 Model: Claude Opus 5.5, run read-only. Effort: default (no separate effort
-setting was chosen). Input:
-the working-tree `server/src/processing/cache-spec.md`, `processing.rs`, and
-`processing/tests.rs`.
+setting was chosen). Input: the working-tree
+`server/src/processing/cache-spec.md`, `processing.rs`, and
+`processing/tests.rs`, after the round 2 fixes.
 
 Exact prompt:
 
 ```text
 Review only the section "Fragments in Markdown documents" (`<h2 id="cc-JzLRfBr83U">`, from that heading up to "Search (future work)") in `server/src/processing/cache-spec.md` (repo root: /Users/kaspi/kbtu/project/CodeChat_Editor), and its direct interactions with the rest of that spec: the "Fragments and gather elements" section (`cc-gKXTXIZnFm`), "Cache design" layers (`cc-P-g5o100jN`), "Gather elements: the reverse edge", and "HTML cleaning" (`cc-2dkkF9YJnL`).
 
-Also check the section against the implementation in `server/src/processing.rs`: `hydrate_html`, `hydrate_dom`, `store_fragment_contents`, `render_markdown_fragment_content`, `markdown_fragment_extent`, `heading_level`, `top_level_index`, `hydrate_gathers`, `CLEAN_FRAGMENT_HTML`, and the Markdown fragment tests in `server/src/processing/tests.rs` (search for "markdown" / "fragment"). You may run read-only commands (grep, reading files, `git diff`). Do NOT edit any file, do not build, and do not run tests; do not claim test results.
+Also check the section against the implementation in `server/src/processing.rs`: `hydrate_html`, `hydrate_dom`, `store_fragment_contents`, `render_markdown_fragment_content`, `holds_only_fragments`, `markdown_fragment_extent`, `heading_level`, `top_level_index`, `hydrate_gathers`, `CLEAN_FRAGMENT_HTML`, and the Markdown fragment tests in `server/src/processing/tests.rs` (search for "test_markdown_fragment"). You may run read-only commands (grep, reading files, `git diff`). Do NOT edit any file, do not build, and do not run tests; do not claim test results.
 
 Strictly read-only: do not modify, create, or delete any file.
 
@@ -125,59 +208,62 @@ Return, in English Markdown:
 
 Output, condensed (necessary findings, optional suggestions, and counts; the
 "Verified as correct" list is omitted). The reviewer numbered its summary row
-"1" because it didn't see round 1; it is round 2 here:
+"1" because it didn't see the earlier rounds; it is round 3 here. I checked
+every finding: findings 1 and 3 were confirmed by running the cases through
+`markdown_fragment_content`; none is struck through.
 
-1. **Medium: saving a `<fragment>` tag left unclosed at the top level likely
-   changes its extent when the file is reopened** (spec lines 251-253 vs
-   353-358; unverified). The spec lets `<fragment id="a">` stand alone on a
-   line without its closing tag; it isn't a block and anchors to the next
-   block. Dehydration saves it closed (`<fragment following="1"
-   id="f"></fragment>`). On reopening, CommonMark wraps that line in a `<p>`,
-   which is a block and becomes the anchor, so a `following="0"` extent moves
-   from `Next.` to an empty paragraph. `test_markdown_fragment_round_trip`
-   doesn't cover the unclosed form. Fix: (a) don't treat a paragraph holding
-   only `<fragment>` tags as a block, or (b) document that saving turns the
-   unclosed form into a paragraph anchor. Either way, add a round-trip test
-   for `<fragment id="f" following="0">\n\nNext.\n`.
-2. **Minor: the phase order in the spec disagrees with the code** (lines
-   238-240, 300-302). "Before cache hydration" contradicts "after `<xref>`
-   hydration (layer 2)". `hydrate_html` runs `hydrate_dom` (`<xref>`s and
-   backlinks) before `store_fragment_contents`; only gather lists come later.
-   Fix: say boundaries are computed after `<xref>` and backlink hydration but
-   before gather lists are inserted, and that the content doesn't depend on
-   backlinks because cleaning removes them.
-3. **Minor: the spec points to "HTML cleaning" for rules that section doesn't
-   state** (lines 254-256, 286-288, 291-292 vs 598-612). Fix: add a bullet
-   saying that fragment content removes each `<fragment>` with its contents
-   (its backlinks), keeps comments, strips `data-gather`, and keeps
-   `contenteditable` only when `false`.
-4. **Minor: "contributes nothing" isn't literally true** (lines 287-288,
-   340-342; unverified). A paragraph that held only the tag is stored as
-   `<p></p>`. Fix: say it remains as an empty paragraph, which displays
-   nothing.
-5. **Minor: the Tests subsection is stale** (lines 432-442).
-   `test_hydrate_fragment_in_markdown` no longer exists in the working tree.
-   The spec's examples aren't tested literally, and no test puts a gather
-   element in the anchor block. Fix: name the new tests and add the missing
-   cases.
-6. **Nit: the tag isn't kept "verbatim"** (line 350). The round trip reorders
-   attributes. Fix: "keeps the tag as inline raw HTML (attribute order may
-   change)".
-7. **Nit: the spec doesn't define a top-level tag with no block after it**
-   (lines 251-253). The code stores empty content with no error. Fix: "If no
-   block follows it, the fragment encloses nothing; this is not an error."
+1. **Medium: "alone on its line" doesn't match how Markdown splits paragraphs**
+   (spec lines 253-259, 288-289, 360-363). An HTML line can't interrupt a
+   paragraph in CommonMark, and a following line continues it. So
+   `Before.\n<fragment id="f"></fragment>\n\nNext.` is one paragraph, which
+   becomes the anchor and encloses `Before.`, not `Next.`; likewise
+   `<fragment …></fragment>\nNext.` joins `Next.` into the tag's paragraph.
+   `holds_only_fragments` and `markdown_fragment_extent` work on the parsed
+   paragraph, not on source lines. Fix: say "alone in its own paragraph,
+   separated from neighbouring text by blank lines", and add that a tag on a
+   line directly before or after paragraph text belongs to that paragraph.
+2. **Minor: the no-heading fallback conflicts with the main rule when the anchor
+   is a heading** (lines 277-281). The main rule uses "the nearest heading at
+   or before the anchor block", but the fallback says "if no heading precedes
+   the anchor block, the extent ends just before the document's first
+   heading". If the anchor is itself the first heading, a literal reading gives
+   an empty extent. The code uses "at or before" (`processing.rs:2216`;
+   `tests.rs:2934`). Fix: "If no heading is at or before the anchor block, the
+   extent ends just before the next heading of any level."
+3. **Minor: "as is" overstates what a gather element shows** (lines 294-295,
+   626-628). `CLEAN_FRAGMENT_HTML` is an Ammonia allowlist: a raw-HTML block
+   counts as a block but may partly disappear (elements outside the allowlist,
+   most classes and attributes). `contenteditable` is kept only on `span` and
+   `xref` (`processing.rs:1338`, `1345`), not on any element as line 627-628
+   implies. Fix: say "the document's own HTML after cleaning", and limit the
+   `contenteditable` rule to `<span>` and `<xref>`.
+4. **Minor: the Tests section requires a test for every rule, and several
+   rules have none** (lines 445-455): a top-level non-whitespace text node as a
+   block; comments before the first or after the last enclosed block; a
+   missing or duplicate `id` in a Markdown document; a gather element in the
+   same document listing a Markdown fragment. `_gathered` and `_round_trip`
+   don't compare the stored content. Fix: add these tests, or change "Each
+   rule above needs a unit test" to describe what the tests cover.
+5. **Nit: two wording problems in "Errors"** (lines 344-349). "No longer an
+   error" describes the spec's history; say "a fragment in a Markdown document
+   is valid". The comparison with "an empty doc block in a source file" is
+   wrong: such a doc block still renders its wrapper and line number. Fix:
+   "its stored content is empty; the gather list shows only its 'From …:'
+   link".
 
-Optional suggestions: update the stale comments at `processing.rs:2833-2835`
-and `cache.rs:931`; add "other than `<fragment>`" to the definition of a
-top-level block; say "ASCII whitespace-only" to match `trim_ascii`; note that
-the examples are separate documents; qualify the Rationale's "need no change"
-if finding 1 is resolved by option (b).
+Optional suggestions: give the "Gather elements: the reverse edge" heading an
+`id` and refer to it with `<xref>`; state that an empty `<p></p>` also isn't a
+block; say "a cross-reference in the document (in particular, inside the
+extent)"; state that whitespace around `following` is allowed; note that a
+`<p data-gather>` holding only fragments inside the extent range still triggers
+the gather error.
 
-Necessary findings: 7 (0 major, 1 medium, 4 minor, 2 nit). Optional: 5.
+Necessary findings: 5 (0 major, 1 medium, 3 minor, 1 nit). Optional: 5.
 
 | Round | Findings | Main changes recommended |
 | ----- | -------- | ------------------------ |
-| 1     | 7 necessary (0 major, 1 medium, 4 minor, 2 nit), 5 optional | Fix or document the round trip of an unclosed top-level tag and test it; correct the phase order; add fragment-content cleaning to HTML cleaning; replace "contributes nothing" with "empty paragraph"; update the Tests subsection and add the missing tests; "verbatim" → attributes may be reordered; define a tag with no following block. |
+| 1     | 5 necessary (0 major, 1 medium, 3 minor, 1 nit), 5 optional | Say "alone in its own paragraph" instead of "alone on its line"; make the no-heading fallback say "at or before"; replace "as is" with "after cleaning" and limit the `contenteditable` cleaning rule to `<span>`/`<xref>`; add the missing tests or relax "each rule needs a test"; fix the "Errors" wording. |
+
 
 Team member: Dustin Johnson (GitHub: drj228)
 ------------------------------------------
@@ -194,7 +280,7 @@ Environment: Rust 1.99.1, Cargo 1.99.1, Node.js v26.14.0, npm 11.21.3.
 
 The initial installation was blocked at the cargo-binstall bootstrap by antivirus protection. Installed cargo-nextest directly using `cargo install cargo-nextest --locked`.
 
-The build then failed when npx invoked the NAPI launcher. Switching the build helper to `pnpm exec napi build` resolved the failure (commit `6a8cbc2`).
+The build then failed when npx invoked the NAPI launcher. Switching the build helper to `pnpm exec napi build` resolved the failure (commit `65a38bf`).
 
 `cargo run --manifest-path .\builder\Cargo.toml -- build` completed successfully, including the Rust workspace, client bundles, VS Code native extension, and TypeScript checks. All 13 export_bindings tests passed on both invocations; the other 196 tests were filtered out.
 
