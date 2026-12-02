@@ -286,31 +286,30 @@ The backlink text comes from the source `<xref>`, not from the target:
 * Otherwise, use the literal value of the `<xref>`'s `ref` attribute. In
   particular, do not use the target's inner HTML as a fallback.
 
-Place the backlinks immediately after their target. For an inline target, use
-an inline `<span>`; for a block target, use a `<div>`. A gather element is a
-block target: place its backlinks after its `cc-gather-items` list, beside that
-list rather than inside the gather element or its list. Backlink markup never
-sits inside an `<a>`, since HTML forbids nested links and the parser would
-close the outer link early: when the target is inside an `<a>`, place its
-backlinks immediately after the outermost enclosing `<a>` instead, as an inline
-`<span>`. Put the backlink links in the order of their containing file and then
-their `id`, matching fragment backlink order.
+Backlink markup never sits inside an `<a>`, since HTML forbids nested links and
+the parser would close the outer link early. When the target is inside an
+`<a>`, place its backlinks immediately after the outermost enclosing `<a>`,
+where permitted.
 
-When the target's parent cannot contain a backlink group as a sibling, append
-the group as the target's last child if its content model allows it (for
-example, for `<td>`, `<li>`, or `<dd>` targets). Use a `<span>` group inside
-`<dt>`, whose content model allows phrasing content only. For a `<tr>` target,
-append it inside the last `<td>` or `<th>` cell; for a table-section target
-(`<tbody>`, `<thead>`, or `<tfoot>`), append it inside the last cell of the
-last row. If the target has no legal child location for the group, place it
-after the nearest ancestor whose parent permits the group as a sibling (for
-example, after the table for a `<col>` or `<colgroup>` target). In each case,
-the `cc-backlinks` class remains on the generated markup, so it is still
-excluded from `Target::inner_html` and removed during dehydration.
+Place the backlink group at the first of these locations which the HTML content
+model permits, using a `<span>` group where only phrasing content is allowed and
+a `<div>` group otherwise:
+
+1. Immediately after the target.
+2. As the target's last child.
+3. Immediately after the nearest ancestor of the target after which the group
+   is permitted.
+
+No location inside an `<a>` qualifies, so the enclosing-anchor rule above
+takes precedence. A gather element uses location 1 after its `cc-gather-items`
+list, beside that list rather than inside the gather element or its list. Put
+the backlink links in the order of their containing file and then their `id`,
+matching fragment backlink order. In each case, the `cc-backlinks` class remains
+on the generated markup, so it is still excluded from `Target::inner_html` and
+removed during dehydration.
 
 Each backlink group contains the text `Referenced by` followed by its backlink
-links. The group is a `<span>` for an inline target and a `<div>` for a block
-target. Every element the backlink markup adds, including the group and each
+links. Every element the backlink markup adds, including the group and each
 `<a>`, carries both `class="cc-backlinks"` and `contenteditable="false"`; apart
 from the backlink text copied from an `<xref>`'s optional content, which keeps
 the elements that cleaning allows, the markup uses no other elements. The
@@ -320,7 +319,11 @@ contains it. For example:
 
 ```html
 <span class="cc-backlinks" contenteditable="false">Referenced by
-  <a class="cc-backlinks" contenteditable="false" href="source#xref-id">Design</a>
+  <a
+    class="cc-backlinks"
+    contenteditable="false"
+    href="source#xref-id"
+  >Design</a>
 </span>
 ```
 
