@@ -154,3 +154,99 @@ TODO: describe the review rounds.
 ### Last review (10 points)
 
 TODO: paste the model, effort, prompt, and output of the last review.
+
+Team member: Dustin Johnson (GitHub: drj228)
+------------------------------------------
+
+### Contribution (5 points)
+
+Fixed and verified the Windows build and standalone editor, and used Claude reviews to correct the specification to define Markdown fragments, address boundary and consistency findings, and reach zero necessary corrections.
+
+### Build and run check (5 points)
+
+ChatGPT assisted with troubleshooting and reviewed the terminal output and screenshots; Dustin executed the commands on Windows.
+
+Environment: Rust 1.99.1, Cargo 1.99.1, Node.js v26.14.0, npm 11.21.3.
+
+The initial installation was blocked at the cargo-binstall bootstrap by antivirus protection. Installed cargo-nextest directly using `cargo install cargo-nextest --locked`.
+
+The build then failed when npx invoked the NAPI launcher. Switching the build helper to `pnpm exec napi build` resolved the failure (commit `6a8cbc2`).
+
+`cargo run --manifest-path .\builder\Cargo.toml -- build` completed successfully, including the Rust workspace, client bundles, VS Code native extension, and TypeScript checks. All 13 export_bindings tests passed on both invocations; the other 196 tests were filtered out.
+
+Started `.\target\debug\codechat-editor-standalone.exe --port 8080 serve` and verified that the browser displayed the file browser and rendered README.md in the CodeChat editor. The full test suite was not run.
+
+### Review rounds (10 points)
+
+Reviewed with Claude Opus 5.5, Medium effort, in a separate browser session.
+Round numbering continues the team's round 1 recorded above; Dustin requested
+rounds 2-4. The earlier reviews and contributions above are historical records
+of the superseded inline-inclusion proposal and have been preserved.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 2 | 7 necessary (3 major, 2 medium, 2 minor); 5 optional | Replaced the out-of-scope inline-inclusion proposal with Markdown fragment definitions, section and block-count boundaries, gather interactions, layout, save/reopen rules, and examples; removed the Markdown-fragment ban and include-specific cache rules. |
+| 3 | 3 necessary (1 medium, 2 minor); 4 optional | Defined boundaries on HTML before hydration, explicitly listed the source-file rules being replaced, and corrected the formatted example and overlap statement. |
+| 4 | 0 necessary; 6 optional (4 carried over, 2 new) | Confirmed N1-N3 were resolved; made no further changes and left the optional suggestions unadopted. |
+
+ChatGPT prepared the targeted patch for the round 3 corrections; Dustin applied
+it locally before requesting round 4. These were specification reviews, not
+implementation verification of the proposed Markdown fragment feature.
+
+### Last review (10 points)
+
+Model: Claude Opus 5.5. Effort: Medium. Tool: Claude in a separate browser
+session. Input: the corrected `server/src/processing/cache-spec.md`.
+
+Exact prompt:
+
+```text
+Review only the corrected "Fragments in Markdown documents" section and its direct interactions with existing rules. Do not edit anything.
+
+Confirm whether N1, N2, and N3 are resolved. Report any remaining necessary corrections together. Keep optional suggestions separate and do not expand the scope.
+
+Do not claim implementation or test results. Finish with finding counts and a concise review-table summary.
+```
+
+Exact response:
+
+> N1, N2 and N3 are all resolved, and I found no new necessary corrections. This is a review only: I didn't edit anything and made no claims about implementation or tests.
+>
+> ### Status of the previous findings
+>
+> | Finding                                                                                | Status   | Where                                                                                                                                                                                                                                                                                                                                                                                                                  |
+> | -------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | **N1:** blocks and headings were defined partly on the Markdown and partly on the HTML | Resolved | Lines 234–243 now compute boundaries on the HTML translated from the Markdown, before cache hydration. Blocks are the root's element children, whitespace between them is ignored, and a heading is any top-level `<h1>`–`<h6>`. That settles `following` counts and HTML gather headings. It also matches "depends only on the document's own source" (line 266) and "recomputed from the saved Markdown" (line 294). |
+> | **N2:** the section didn't list every existing rule it replaces                        | Resolved | Lines 227–230 name all five: extent, what `following` counts, what `following="0"` contains, clamping, and gather-list layout.                                                                                                                                                                                                                                                                                         |
+> | **N3:** two statements were wrong                                                      | Resolved | The `bt` example keeps its code formatting (line 333). The overlap statement now applies only to fragments without `following` (lines 280–281).                                                                                                                                                                                                                                                                        |
+>
+> I rechecked the examples under the new HTML-based definition and they still hold:
+>
+> - A tag written alone on its own line stays a paragraph.
+> - `<h3 id="notes" …>` is a top-level heading, so `design` contains a gather element.
+> - `following="1"` gives the heading plus `Rationale.`.
+> - `win` anchors to the whole list.
+>
+> ### Remaining necessary corrections
+>
+> None.
+>
+> ### Optional suggestions
+>
+> These four from the last review haven't been adopted and are still optional:
+>
+> - **O1:** End a default section just before a gather element as well. This avoids errors in the common layout of a section with a nested "Implementation of …" gather heading.
+> - **O2:** Add one sentence on why "text inside the tag" and "an end tag" weren't chosen.
+> - **O3:** Pin down the line number shown in a gather list (line 264) as the source line where the extent begins, even if that block is empty after cleaning.
+> - **O4:** Add an example showing that a nested heading such as `> ## Note` doesn't end a section.
+>
+> Two new ones:
+>
+> - **O5:** Line 237 covers whitespace-only text at the top level but not other stray text. A raw HTML block such as `<div>a</div> tail` leaves the text "tail" directly under the root, outside any block. One clause would close the gap, for example: "non-whitespace top-level text belongs to the preceding block."
+> - **O6:** Line 333 uses curly quotes (“…”). The rest of the spec uses straight quotes or backticks.
+>
+> **Necessary findings: 0. Optional findings: 6 (4 carried over, 2 new).**
+>
+> | Round | Findings                                                                         | Main changes recommended                                                                                                                                                                                                    |
+> | ----- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | 4     | N1–N3 from round 3 resolved; 0 necessary and 6 optional (4 carried over, 2 new). | No necessary changes. Optional: end sections before gather elements; explain why the other options weren't chosen; pin down the line number; add a nested-heading example; cover stray top-level text; use straight quotes. |
