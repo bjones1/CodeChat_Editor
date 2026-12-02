@@ -690,7 +690,7 @@ fn run_extensions_build(
     let distflag = if dist { "--minify" } else { "--sourcemap" };
 
     // The NAPI build.
-    let mut napi_args = vec!["napi", "build", "--platform", "--output-dir", "src"];
+    let mut napi_args = vec!["exec", "napi", "build", "--platform", "--output-dir", "src"];
     if dist {
         napi_args.push("--release");
     }
@@ -701,7 +701,7 @@ fn run_extensions_build(
         target = tmp;
         napi_args.extend(["--target", &target]);
     }
-    run_script("npx", &napi_args, VSCODE_PATH, true)?;
+    run_script("pnpm", &napi_args, VSCODE_PATH, true)?;
 
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(
