@@ -243,23 +243,27 @@ Markdown document encloses:
 Details:
 
 * Blocks are counted in the rendered HTML, not in the Markdown source: a blank
-  line, a link reference definition, or a comment is no block. A fragment inside
-  a list, a block quote, a table, or an HTML container such as `<div>` begins
-  with that entire top-level block.
-* Likewise, only a top-level heading ends a section, whether written in ATX,
-  setext, or HTML syntax, such as a gather element's `<h3 id="..."
-  data-gather="...">`. A heading nested in another block ends nothing.
-* A tag alone in its own paragraph renders as an empty paragraph, which is a
-  block, so the fragment begins with it. Place the tag in a heading or on the
-  same line as the block it starts instead.
-* Fragments may overlap: one may lie in another's section, and each encloses its
-  own blocks.
+  line, a link reference definition, or a comment renders no element, so it is
+  no block. A fragment inside a list, a block quote, a table, or an HTML
+  container such as `<div>` begins with that entire top-level block.
+* Only a top-level heading ends a section, whether written in ATX, setext, or
+  HTML syntax, such as a gather element's `<h3 id="..." data-gather="...">`. A
+  heading nested in another block ends nothing and starts no section: a
+  fragment in it belongs to the section of the top-level block containing it.
+* A tag alone in its own paragraph still makes that paragraph a block, empty
+  once the tag is removed, and the fragment begins with it in the section that
+  paragraph belongs to. A tag on its own line just above a heading therefore
+  encloses only that empty paragraph, not the section below. Place the tag in
+  the heading or on the same line as the block it starts instead.
+* Fragments may overlap or nest; each encloses its own blocks.
 * The rules in the "Details" list of <xref ref="cc-gKXTXIZnFm"></xref> apply,
-  reading "block" for "code/doc block", except the rule on reproducing a source
-  file's layout. Under the rule that a fragment may not contain a gather
-  element, a `following` which stops before the gather element avoids the
-  error, but a gather element in the tag's own top-level block can't be
-  excluded; move the tag to another block instead.
+  reading "block" for "code/doc block" and "doc block", except its sentences on
+  reproducing a source file's layout. Under the rule that a fragment may not
+  contain a gather element, a `following` which stops before the gather element
+  avoids the error, but a gather element in the tag's own top-level block can't
+  be excluded; move the tag to another block instead. By default, a fragment in
+  a section's heading encloses a gather element in a subsection, such as an
+  "Implementation of ..." heading, so end it before that with `following`.
 
 #### Rendering a fragment's content
 
