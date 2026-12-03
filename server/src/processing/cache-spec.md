@@ -319,8 +319,9 @@ The tests for each rule are:
 | Top-level blocks and headings | `_nested_block`, `_heading_bounds` |
 | A tag alone in its paragraph | `test_hydrate_fragment_in_markdown` |
 | Overlapping fragments | `_nested_sections` |
+| Rendering a fragment's content | `_comments_at_edges`, `_gathered` |
 | A gather element among the enclosed blocks | `_contains_gather`, `_contains_nested_gather`, `_gather_in_own_block` |
-| Rules shared with source files | `_gathered`, `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows`, `_in_code` |
+| Rules shared with source files | `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows`, `_in_code` |
 
 A change to these rules needs a matching change to these tests.
 
