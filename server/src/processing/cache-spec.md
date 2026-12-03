@@ -256,9 +256,10 @@ Details:
   it. By default the fragment then runs to the end of the section that paragraph
   is in: a heading just below it of the same or a higher level ends it at once,
   while a lower-level heading and its subsection join it. Place the tag in the
-  heading, or anywhere inside the block it should start, instead. A code block
-  or a thematic break can't hold a tag, so a fragment starting at one needs a
-  tag paragraph just before it, with `following="1"`.
+  heading, or anywhere inside the block it should start, instead. A Markdown
+  code block or a thematic break can't hold a tag, so a fragment starting at one
+  needs a tag paragraph just before it; add `following="1"` to enclose only that
+  block.
 * Fragments may overlap or nest; each encloses its own blocks.
 * The rules in the "Details" list of <xref ref="cc-gKXTXIZnFm"></xref> apply,
   reading "block" for "code/doc block" and "doc block", except its sentences on
@@ -267,9 +268,9 @@ Details:
   avoids the error, but a gather element in the tag's own top-level block can't
   be excluded; move the tag to another block instead. A fragment in a section's
   heading encloses, by default, an "Implementation of ..." gather heading in a
-  subsection. Write that gather heading at the section's own level instead, so
-  that it ends the section; `following` also works, but needs updating as the
-  section grows.
+  subsection, as `AGENTS.md` places it. In a Markdown document, write that
+  gather heading at the section's own level instead, so that it ends the
+  section; `following` also works, but needs updating as the section grows.
 
 #### Rendering a fragment's content
 
