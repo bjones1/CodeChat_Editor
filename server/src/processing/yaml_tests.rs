@@ -344,6 +344,50 @@ fn test_yaml_doc_blocks() {
     ));
 }
 
+// Foreign-content `script` elements are not HTML scripts, so they are neither
+// YAML front matter nor an error.
+#[test]
+fn test_yaml_foreign_namespace_script() {
+    // An HTML `<script>` at the start is still front matter.
+    assert_eq!(
+        html_to_md(r#"<script type="application/yaml">a</script>"#).unwrap(),
+        "---\na\n---\n"
+    );
+    // SVG and MathML `<script>` elements convert as ordinary HTML.
+    let svg_script = r#"<svg><script type="application/yaml">a</script></svg>"#;
+    let mathml_script = r#"<math><script type="application/yaml">a</script></math>"#;
+    assert_eq!(
+        html_to_md(svg_script).unwrap(),
+        "<svg><script type=\"application/yaml\">a</script></svg>\n"
+    );
+    assert_eq!(
+        html_to_md(mathml_script).unwrap(),
+        "<math><script type=\"application/yaml\">a</script></math>\n"
+    );
+    // Ordinary foreign content still converts.
+    assert_eq!(
+        html_to_md(r#"<svg><text>x</text></svg>"#).unwrap(),
+        "<svg><text>x</text></svg>\n"
+    );
+    assert_eq!(
+        html_to_md(r#"<math><mi>x</mi></math>"#).unwrap(),
+        "<math><mi>x</mi></math>\n"
+    );
+    // A doc block has the same behavior.
+    assert!(
+        doc_block_html_to_markdown(
+            vec![CodeDocBlock::DocBlock(DocBlock {
+                indent: String::new(),
+                delimiter: "/*".to_string(),
+                contents: svg_script.to_string(),
+                lines: 0,
+            })],
+            None
+        )
+        .is_ok()
+    );
+}
+
 // Cursor locations (the Client keeps the YAML element out of TinyMCE)
 // --------------------------------------------------------------------
 #[test]

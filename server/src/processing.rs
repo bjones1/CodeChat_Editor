@@ -547,12 +547,13 @@ pub fn codechat_for_web_to_source(
 // See the
 // [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
 //
-// True if this node is a YAML element: a `<script>` whose `type` is exactly
-// `application/yaml`.
+// True if this node is a YAML element: an HTML `<script>` whose `type` is
+// exactly `application/yaml`.
 fn is_yaml_element(node: &Rc<Node>) -> bool {
     match &node.data {
         NodeData::Element { name, attrs, .. } => {
-            &*name.local == "script"
+            name.ns == ns!(html)
+                && &*name.local == "script"
                 && attrs
                     .borrow()
                     .iter()

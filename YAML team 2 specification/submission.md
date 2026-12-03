@@ -314,17 +314,101 @@ No findings were applied; the review ended with trivial findings.
 
 ### Daulet
 
+GitHub userid: DauletBakytkhanov
+
 #### Contributions
 
-Lorem ipsum
+I finalized the implementation part. I reviewed the team's YAML front matter
+implementation (commit `00fad4c`) in `server/src/processing.rs`,
+`server/src/translation.rs`, `server/src/processing/yaml_tests.rs`, and
+`client/src/CodeChatEditor.mts` against the final `yaml-spec.md` and the 30
+cases in `yaml-support.tests.md`.
+The work comprised two implementation review rounds. The first mapped every
+normative rule to the code and recorded two low-severity candidates plus the
+coverage gaps. The second reproduced the candidates on the library versions
+fixed by `Cargo.lock` and on the unchanged server crate; it confirmed one
+namespace bug and rejected the CRLF concern. A final LLM implementation review
+rechecked the result, confirmed the bug and the required regression test, and
+rejected the optional findings. I subsequently fixed the confirmed bug and
+added the regression test.
 
 #### Implementation review rounds
 
-Lorem ipsum
+| Round | Findings | Summary |
+| ----- | -------- | ------- |
+| 1 | 2 candidate low deviations; coverage gaps F3.1–F3.4 | Read the final specification, all 30 acceptance cases, and the implementation. `processing.rs` matched every normative rule except two low-severity candidates: `is_yaml_element` checked only the local name `script` and the `type` value, so an SVG or MathML `<script type="application/yaml">` could be treated as a YAML element; and `markdown_document_to_html` removed only `\n`, so a CRLF source might leave a `\r` in the payload. Recorded four coverage items: the browser case 30 was manual only, there was no CRLF Markdown-source test, no foreign-namespace test, and no cursor-position test. The 31 YAML tests passed. The combined test run had 19 failures caused by a missing `hashLocations.json`, not by YAML. |
+| 2 | F1 confirmed (Low); F2 rejected; F3 rejected as a defect; F3.3 confirmed as a regression test | Reproduced both candidates independently, using a minimal crate with the exact `Cargo.lock` versions (`pulldown-cmark 0.13.6`, `html5ever 0.40.1`) and a separate binary linked to the unchanged `codechat-editor-server`. F1 was confirmed: `<svg><script type="application/yaml">a</script></svg>` and the MathML equivalent returned `YamlFrontMatter("a YAML element must begin the document")` instead of ordinary conversion; the doc-block path returned `YamlFrontMatter("a doc block can't contain a YAML element")`. The payload was not extracted or replaced, and no data was lost. F2 was rejected: pulldown-cmark normalizes CRLF to LF before the metadata event is collected, so no stray `\r` reaches the payload. F3 was rejected as an independent defect; only F3.3, a regression test for F1, was required. F3.1 remained an evidence gap for undo/redo and copy/paste; F3.2 and F3.4 were optional or outside the specification. The 31 YAML tests passed. |
 
 #### Last LLM implementation review
 
-Lorem ipsum<!-- ================================ -->
+The Last LLM Implementation Review was conducted with DeepSeek V4.1 Flash Free.
+It confirmed F1 as the only deviation from the specification and retained its
+Low severity. The earlier hypothesis that a foreign script could become front
+matter was not supported.
+
+1. **F1, confirmed, Low.** `is_yaml_element` checked `name.local == "script"`
+   and the `type` value but not `name.ns`. `<svg>`, `<math>`, and a foreign
+   script after ordinary content therefore failed with
+   `YamlFrontMatter("a YAML element must begin the document")` instead of an
+   ordinary conversion. The payload was not extracted, substituted, or lost;
+   the first document node was the `<svg>` or `<math>` element, so the nested
+   script could not be chosen as front matter. The review recommended
+   `name.ns == ns!(html)` and a regression test for SVG, MathML, and the
+   doc-block path. It also found that the ordinary editor flow was unaffected,
+   because `minify` removes inline SVG/MathML before the Client receives it.
+
+2. **O1, needs clarification, not a defect.** `contains_yaml_element` does not
+   traverse `template_contents`, so a YAML script inside `<template>` is
+   silently dropped. The specification does not say whether template contents
+   count as part of the document, and forward sanitization removes the template
+   in the ordinary flow. The review left this as an observation rather than a
+   confirmed defect.
+
+3. <del>**F2, CRLF.**</del> Rejected: `pulldown-cmark 0.13.6` normalizes CRLF
+   in `append_code_text` before the metadata text is collected. A CRLF source
+   produced `<script type="application/yaml">a: 1</script>` with no `\r`, and
+   the multiline and missing-final-newline variants behaved the same way. A
+   Markdown-source CRLF test is an optional guard, not a requirement.
+
+4. **F3.3, confirmed as a regression test.** The missing SVG/foreign-namespace
+   test leaves the confirmed F1 behavior unchecked, so it was required together
+   with the fix. The review also noted that F3.1 (undo/redo and copy/paste in
+   the manual case 30 evidence) was an evidence gap, not a code defect, while
+   F3.2 and F3.4 were rejected as mandatory tests. I1 and I2 had already been
+   rejected in earlier rounds and were not reopened.
+
+No blocking defects were found. The implementation otherwise matched the final
+specification, and all 31 YAML tests passed before the fix. The full server
+test run was not repeated in that review.
+
+#### Fix after review
+
+The confirmed finding was fixed in `server/src/processing.rs`: `is_yaml_element`
+now requires `name.ns == ns!(html)` before matching the local name `script` and
+the `type` value.
+
+I added `test_yaml_foreign_namespace_script` to
+`server/src/processing/yaml_tests.rs`. It keeps an HTML
+`<script type="application/yaml">` at the start as front matter, checks that SVG
+and MathML scripts convert as ordinary HTML with no front matter, checks that
+ordinary `<svg><text>` and `<math><mi>` content still converts, and checks that
+`doc_block_html_to_markdown` accepts a doc block containing an SVG script.
+
+Verification after the fix:
+
+* 32 YAML tests passed (`cargo test -p codechat-editor-server --lib yaml`).
+* 52 processing tests passed
+  (`cargo test -p codechat-editor-server --lib processing::tests`).
+* `cargo check --workspace` completed; `cargo fmt --check` and
+  `git diff --check` reported no problems.
+* The full suite did not pass: the server library run reported 174 passed, 16
+  failed, and 1 ignored, while the standalone run reported 9 passed and 2
+  failed. The server failures are websocket tests that fail because
+  `target/debug/build/server/hashLocations.json` is not generated in this
+  environment; the standalone failures are file-watcher tests. These failures
+  are unrelated to the YAML change, and I do not claim that the whole project
+  test suite passes.
+
 
 <p><br></p>
 
