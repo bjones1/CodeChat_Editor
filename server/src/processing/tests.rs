@@ -3270,8 +3270,8 @@ fn markdown_fragment_content(
 }
 
 // Verify that a tag alone in its paragraph hydrates without an error, that the
-// paragraph is a block which is empty in the fragment's content, and that a save
-// writes back the original tag.
+// paragraph is a block which is empty in the fragment's content, and that a
+// save writes back the original tag.
 #[test]
 fn test_hydrate_fragment_in_markdown() {
     let cache = Arc::new(Mutex::new(Cache::default()));
@@ -3531,8 +3531,8 @@ fn test_markdown_fragment_section_end() {
     }
 }
 
-// Verify that a fragment inside a nested block -- a block quote, a table, or a `<div>` --
-// begins with the entire top-level block.
+// Verify that a fragment inside a nested block -- a block quote, a table, or a
+// `<div>` -- begins with the entire top-level block.
 #[test]
 fn test_markdown_fragment_nested_block() {
     for (source, expected) in [
@@ -3545,8 +3545,8 @@ fn test_markdown_fragment_nested_block() {
             "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody>\n<tr><td>1</td><td>2 </td></tr>\n</tbody></table>\n",
         ),
         (
-            "<div><fragment id=\"frag\"></fragment>Boxed</div>\n\nAfter.\n",
-            "<div>Boxed</div>\n<p>After.</p>\n",
+            "<div>\n<p>Before.</p>\n<p><fragment id=\"frag\"></fragment>Boxed</p>\n</div>\n\nAfter.\n",
+            "<div>\n<p>Before.</p>\n<p>Boxed</p>\n</div>\n<p>After.</p>\n",
         ),
     ] {
         assert_eq!(markdown_fragment_content(source), expected, "{source}");

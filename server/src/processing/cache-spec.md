@@ -309,7 +309,7 @@ Each test checks at least one of these results:
 * The cache's record of a file: no fragment stored for an invalid `id` or a tag
   in code, or a gathering file marked outdated.
 
-Tests compare complete strings, not substrings, or make sure that no fragment
+Tests compare complete values, not substrings, or make sure that no fragment
 is stored, so that an extra or a missing block fails the test. Stored content is
 not minified: a heading which held the tag keeps the space that preceded the
 tag, as in `<h2>A </h2>`; the translated document is minified, so its gather
@@ -327,7 +327,7 @@ The tests for each rule are:
 
 | Rule | Tests |
 | ---- | ----- |
-| Where a section ends | `_section`, `_mid_section`, `_before_first_heading`, `_section_end` |
+| Where a section ends | `_section`, `_mid_section`, `_before_first_heading`, `_section_end`, `_section_grows` |
 | `following` | `_following`, `_following_counts_only_elements`, `_following_skips_link_definitions` |
 | Top-level blocks and headings | `_before_first_heading`, `_nested_block`, `_heading_bounds` |
 | A tag alone in its paragraph, or in code | `test_hydrate_fragment_in_markdown`, `_section_end`, `_in_code` |
