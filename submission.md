@@ -816,6 +816,145 @@ Trivial 1, which I deemed irrelevant here: the table it names belongs to the
 > cleaning and cross-reference re-hydration of the stored content all behave as
 > specified. The two trivial items are optional polish; the code is ready.
 
+### Miras Shaltayev
+
+GitHub userid: miras-kbtu
+
+#### Contributions
+
+Completed the test table of the "Testing" subsection and brought the subsection
+through three more specification review rounds, and reviewed the Markdown
+fragment tests over two LLM review rounds, adding cases for rules which no test
+could catch and strengthening checks which could pass wrongly.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 3 | 4 | No factual errors; tests added to or moved between the table's rows, "Overlapping" renamed "Nested", and the full path of `tests.rs` given |
+| 4 | 4 | No factual errors; `_gathered` now gathers under an `<h4>`, so it shows a heading keeps its level; the shared-rules row no longer claims to be complete; the sentence about translation order narrowed to other documents |
+| 5 | 5 | All trivial; `_section_grows` added to "Where a section ends", and "complete strings" corrected to "complete values" |
+
+#### Last specification review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context)
+with `Review only the section named "Testing" under "Fragments in Markdown
+documents" in server/src/processing/cache-spec.md.` produced the following
+output. The prompt went on to say that this is round 5, what the earlier rounds
+had changed, not to ask for the removed subsections, to check each claim against
+the code and the section's cohesion with the surrounding sections and
+`AGENTS.md`, and to label smaller findings trivial. Strikethrough marks findings
+I deemed irrelevant: 3 repeats the "Details" list, 4 asks for tests of rules
+which share their code with tested ones, and 5 concerns the order of
+subsections which other team members own.
+
+> **Scope**
+>
+> I reviewed only the "Testing" subsection, `server/src/processing/cache-spec.md:290-339`. I checked each claim against these sources:
+>
+> - The 23 tests in `server/src/processing/tests.rs:3243-3897`.
+> - `render_markdown_fragment_content` and `markdown_fragment_range` in `server/src/processing.rs:2285-2375`.
+> - The Markdown path of `source_to_codechat_for_web` at `server/src/processing.rs:1020-1031`.
+> - The surrounding subsections and `AGENTS.md`.
+>
+> I did not run the tests. The environment required approval for `cargo test`, so I made sure of the claims by reading the code.
+>
+> **Claims that I verified as correct**
+>
+> - The section names 22 tests with the `test_markdown_fragment_*` prefix, plus `test_hydrate_fragment_in_markdown`. The table lists each of these tests, and there are no other tests with these names.
+> - Each test uses a new `Cache` or `None`. With `None`, the code makes a throwaway cache (`processing.rs:1010-1012`), so no test shares state.
+> - The three kinds of result agree with the assertions. "Most tests" check stored content: 17 of the 23 tests do.
+> - The note about minification is correct. Stored content keeps `<h2>Section </h2>` (`_section_end`), and `minify` runs on the translated document after hydration (`processing.rs:1027`), so the gather list shows `<h2>Section</h2>` (`_gathered`).
+> - The explanation of the translation order in `_gathered` and `_section_grows` agrees with the tests and with their comments.
+> - Each table row agrees with what its tests check. For example, `_gathered` shows a `##` section under an `<h4>`, as "Rendering a fragment's content" says.
+> - The reason for no browser test is correct. The Client has no code for `<fragment>` tags. `overall_5.rs` already has browser tests for fragment tags in source files. The reason also agrees with the "Testing" section of `AGENTS.md`.
+>
+> **Findings**
+>
+> No finding would mislead a reader or an implementer. All five findings below are trivial.
+>
+> 1. Trivial: the table puts `_section_grows` in the row "Some rules shared with source files". The comment on the test says that it checks a Markdown rule: "a block added to a fragment's section joins the fragment with no change to the tag". The Rationale gives this rule as a Markdown benefit. An implementer who changes the default section rule will look at "Where a section ends" and can miss this test. Add `_section_grows` to that row, or move it there.
+>
+> 2. Trivial: line 312 says that tests "compare complete strings ... or make sure that no fragment is stored". `_section_grows` also compares `FileStatus` values, which are neither of these. Change the sentence to "compare complete values".
+>
+> 3. ~~Trivial: line 303 says that stored content "is what a gather element displays". Line 315 then says that the gather list shows a minified form, and the "Details" list says that a gather element re-hydrates cross-reference links. Change line 303 to "which a gather element displays, minified".~~
+>
+> 4. ~~Trivial: line 339 says "A change to these rules needs a matching change to these tests". This can make a reader think that all of the rules have tests. No test covers these three rules:~~
+>    - ~~Overlapping fragments. Line 263 says that fragments "may overlap or nest", but only nesting has a test (`_nested_sections`).~~
+>    - ~~A tag paragraph before a thematic break. Only the code-block case has a test (`_in_code`).~~
+>    - ~~Save back to source for a tag in a heading, which is the recommended placement. Only `test_hydrate_fragment_in_markdown` calls `codechat_for_web_to_source`, and it uses a tag alone in its paragraph. The Rationale says that the round trip on save works "without change".~~
+>
+>    ~~Add tests for these rules, or say that the table lists the tests that exist and does not claim full coverage.~~
+>
+> 5. ~~Trivial: the order of the subsections is Rendering → Testing → Rationale → the "Implementation of ..." gather heading. The Rationale is about the definition, so Testing comes between the definition and its rationale. Move Testing after Rationale, just before the gather heading. Then the order agrees with the `AGENTS.md` rule that the implementation follows the specification.~~
+>
+> **Verdict**
+>
+> The section is accurate and agrees with the code, the tests, the surrounding subsections, and `AGENTS.md`. You can accept it as it is. Findings 1 to 5 are optional small edits. Of these, finding 4 (save back for a tag in a heading) is the only gap in the tests themselves.
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 12 | All tests passed, but some could pass wrongly; added cases for the section level of a fragment outside a heading, a tag in a `<div>`, a tag before a code block, and a gather heading at the section's level; `_gathered` and `_section_grows` strengthened; two comments corrected |
+| 2 | 4 | The new `<div>` case couldn't fail, so a block was put before its tag; two long comment lines wrapped |
+
+#### Last implementation review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context)
+with `Review the tests for the "Fragments in Markdown documents" section of
+server/src/processing/cache-spec.md.` produced the following output. The prompt
+went on to name the tests, to say that this is round 2 and what round 1 had
+fixed, to run the tests, and to check them against the section, the code, and
+`AGENTS.md`. Findings 1 and 4 were applied. Strikethrough marks findings I
+deemed irrelevant: 2 and 3 are optional hardening of tests which already check
+their rules.
+
+> I found one real gap and three trivial items. All 23 tests pass, and they match the section and the code closely.
+>
+> ## Scope
+>
+> - **Tests reviewed:** `test_hydrate_fragment_in_markdown` and the 22 `test_markdown_fragment_*` tests in `server/src/processing/tests.rs` (lines 3243–3897).
+> - **Checked against:** the "Fragments in Markdown documents" section of `cache-spec.md` (lines 220–339), `markdown_fragment_range` and `render_markdown_fragment_content` in `processing.rs` (lines 2285–2388), `Cache::update_fragment_content`, and the comment rules in `AGENTS.md`.
+> - **Test run:** `cargo test --lib markdown_fragment` passed 22 of 22, and `cargo test --lib test_hydrate_fragment_in_markdown` passed 1 of 1.
+> - **Not reported again:** the items you left on purpose in round 1 (overlap, comment edges in default mode, whitespace in `following`, shared rules).
+> - **Test table:** the table in "Testing" lists all 23 tests, and each test does what its row says.
+>
+> ## Findings
+>
+> **1. The `<div>` case in `_nested_block` cannot fail for the rule it covers.** `tests.rs:3547-3550`
+>
+> - **The rule:** a fragment in an HTML container begins with that entire top-level block.
+> - **The problem:** in this case the tag is the first thing in the `<div>`, and the `<div>` holds no other block. The nearest block that holds the tag is therefore the top-level block.
+> - **The result:** an implementation that starts at the nearest block, and not at the top-level block, gives the same content, `<div>Boxed</div>\n<p>After.</p>\n`. The case only shows that a tag in a `<div>` is found.
+> - **Why the other cases do not have this problem:** the quote case puts `Quote.` before the tag, and the table case puts the header row before the tag.
+> - **The round-1 fix:** it added this case to cover the HTML-container rule, so the rule is still not really tested.
+> - **Fix:** put a block before the tag inside the container. For example, use the source `"<div>\n<p>Before.</p>\n<p><fragment id=\"frag\"></fragment>Boxed</p>\n</div>\n\nAfter.\n"`. The expected content is then `"<div>\n<p>Before.</p>\n<p>Boxed</p>\n</div>\n<p>After.</p>\n"`. I did not run this variant, so check the exact newlines when you make the change.
+>
+> ~~**2. Trivial: `_gather_in_own_block` also checks output that has nothing to do with its rule.** `tests.rs:3893`~~
+>
+> - ~~The expected document has `<span data-gather=frag id=gath>` with no `cc-gather` class. The class is missing because `AMMONIA_OPTIONS` allows `cc-gather` only on `h1`–`h6`, `p` and `div` (`processing.rs:1228-1244`).~~
+> - ~~The expected document also ends with a stray `<p>`. The stray `<p>` comes from the gather list `<div>`, which hydration puts inside the paragraph.~~
+> - ~~**The result:** a correction to either detail makes this test fail, but the rule under test (the error, and the backlinks that stay) still holds.~~
+> - ~~**Fix:** keep the full-string check on the tag's backlinks. Check the error through the stored content: `cache.files[...].fragments["frag"].content`. Alternatively, add a short comment that says the stray `<p>` and the missing class are known artifacts.~~
+>
+> ~~**3. Trivial: in `_section_grows`, the `Outdated` check has no control.** `tests.rs:3782-3786`~~
+>
+> - ~~The test does not show that `a.md` becomes outdated because the section grew.~~
+> - ~~Suppose a regression made every new translation of `b.md` mark `a.md` outdated, even with no change. The test still passes in that case.~~
+> - ~~The last assertion does not catch this regression, because the test translates `a.md` itself.~~
+> - ~~**Fix:** before the grown translation, translate `section` again with no change, and make sure that `a.md` stays `UpToDate`.~~
+>
+> **4. Trivial: two comment lines are longer than the 80 columns that `AGENTS.md` allows.**
+>
+> - `tests.rs:3273` has 81 columns.
+> - `tests.rs:3534` has 90 columns.
+> - **Fix:** wrap the two lines again.
+>
+> ## Verdict
+>
+> The tests are correct and complete for the specified rules, with one exception: finding 1 leaves the HTML-container part of the rule with no real check. Fix finding 1 and the tests are ready. Findings 2–4 are optional.
+
 ### Aidyn Tazhibay
 
 GitHub userid: aidyntazhibai
