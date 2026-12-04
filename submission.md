@@ -413,9 +413,8 @@ GitHub userid: aidyntazhibai
 #### Contributions
 
 Wrote the "Examples" and "Edge cases and errors" subsections of "Fragments in
-Markdown documents" over four LLM review rounds; after the instructor's feedback
-removed the examples and merged the edge cases into "Details", I took over
-"Details" and revised it over three more review rounds.
+Markdown documents", taking every example from the team's tests, and revised
+them over four LLM review rounds.
 
 #### Build and run test
 
@@ -431,195 +430,176 @@ extension built and type-checked), and the standalone server started with
 
 #### Specification review rounds
 
-Rounds 1-4 reviewed my "Examples" and "Edge cases and errors" subsections, which
-were removed after the instructor's feedback. Rounds 5-7 reviewed "Details",
-which kept part of them, and came after the 2-Dec draft deadline.
-
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
 | 1 | 10 | `following` cannot exclude a gather element in the tag's own block; the tag notation and a list written as one block clarified; where an invalid id's error shows; a heading inside a block quote or list bounds nothing |
 | 2 | 7 | Raw HTML headings bound a section; each error bullet says where the error shows (the tag or the gather element); untested claims marked |
 | 3 | 13 | No factual errors; dropped the claim that every bullet has a test; added that a tag alone in its paragraph starts with an empty block; a same-document gather element must lie outside the fragment |
 | 4 | 11 | No factual errors; the notation covers tags with `following`; the empty-paragraph reason restated; a paragraph reflowed |
-| 5 (Details) | 7 | No factual errors; a tag just above a heading encloses an empty paragraph; a nested heading starts no section; an "Implementation of ..." gather subsection inside a fragment is an error |
-| 6 (Details) | 6 | Corrected round 5's error: a lower-level heading below a lone tag joins the fragment (checked with a throwaway test); a fragment can't enclose one list item; a code block needs a tag paragraph before it; a gather heading at the section's level ends the section |
-| 7 (Details) | 7 | No contradictions with the code; `following="1"` is only needed to enclose one block; the gather-heading advice notes the `AGENTS.md` convention |
 
 #### Last specification review
 
 Prompting Claude Opus 5.5 (Claude Code, medium effort), in a new session, with
-`Review the "Details" list under "Fragments in Markdown documents" in
-server/src/processing/cache-spec.md, writing findings to review.md.` produced
-the following output. The session also received a short note that it was
-reviewing a student's clone for a course assignment and should write only
-`review.md`. Findings 1 and 2 were applied. A struck-through heading marks a
-finding I deemed irrelevant: findings 3 and 4 are about style, 5 asks for tests
-in code other team members own, 6 repeats the Rationale, and 7 concerns the
-general rules for all fragments, not Markdown ones.
+`Review the sections named "Examples" and "Edge cases and errors" under
+"Fragments in Markdown documents" in server/src/processing/cache-spec.md,
+writing findings to review.md.` produced the following output. The session also
+received a short note that it was reviewing a student's clone for a course
+assignment and should write only `review.md`. Strikethrough indicates output
+that I deemed irrelevant: rows or bullets which would need new tests or repeat
+rules already stated. Examples finding 1 and edge-case findings 1, 6 and 7 were
+applied; edge-case finding 4 is a follow-up for the code's authors.
 
-> Review: "Details" of "Fragments in Markdown documents"
-> =====================================================
+> Review: "Examples" and "Edge cases and errors" in `cache-spec.md`
+> ================================================================
 >
-> Scope: the five-bullet "Details" list under
-> `<h3 id="cc-ZszaFgeYb4">Fragments in Markdown documents</h3>` in
-> `server/src/processing/cache-spec.md` (lines 243-272). I read each bullet against
-> the implementation it describes (`markdown_fragment_range`,
-> `render_markdown_fragment_content`, `heading_level`, and `contains_node` in
-> `server/src/processing.rs`, lines 2285-2404) and against the
-> `test_markdown_fragment_*` tests in `server/src/processing/tests.rs`.
+> Scope: the two subsections under "Fragments in Markdown documents" in
+> `server/src/processing/cache-spec.md` (lines 248-307 at commit `45137ca`). I
+> checked each claim against `markdown_fragment_range`,
+> `render_markdown_fragment_content`, `store_fragment_contents`, the fragment walk
+> in `server/src/processing.rs`, and the `test_markdown_fragment_*` tests in
+> `server/src/processing/tests.rs`.
 >
 > Summary
 > -------
 >
-> I found **no place where the Details contradict the code.** Each rule I checked
-> matches `markdown_fragment_range` and is exercised by a test:
+> Both sections are accurate. Every row in the Examples table matches a test, and
+> every edge-case bullet I traced matches the code. I found no factual errors.
+> What remains below is one gap in the explanation, a few coverage and
+> completeness points, and some wording and formatting nits.
 >
-> * Only elements count as blocks, so comments, whitespace, and link reference
->   definitions don't (`.filter(|(_, node)| get_node_tag_name(node).is_some())`).
-> * Only top-level headings set or end a section (`heading_level` is applied only
->   to members of `top_level`).
-> * A fragment starts at the top-level block that contains it
->   (`position(|node| contains_node(node, fragment))`).
-> * A gather element anywhere in the range, including the tag's own block, makes
->   the content an error.
->
-> The findings below are about clarity, scope, and test coverage. They are ordered
-> by importance. None of them blocks the section.
->
-> Findings
+> Examples
 > --------
 >
-> ### 1. Bullet 5's advice conflicts with the project's own gather convention (medium)
+> ### Verified
 >
-> Bullet 5 says to write an "Implementation of ..." gather heading **at the
-> section's own level** so that it ends the section. `AGENTS.md` ("When
-> implementing a specification", step 2) tells authors to put that gather heading
-> in a **subheading** following the specification. This spec file does that
-> itself: `<h4 ... id="cc-tyu1UonAwj">` sits under the `<h3>` section, and
-> `<h3 ... id="cc-sOVPXHcva8">` sits under the `<h2>`. If an author follows
-> `AGENTS.md` and places a fragment in a Markdown section's heading, the fragment
-> encloses the gather heading. Every gather element that lists the fragment then
-> shows "a fragment may not contain a gather element".
+> All 14 rows match their tests: `_section`, `_mid_section`, `_section_end` (four
+> of its cases), `_before_first_heading`, `_nested_block`, `_following` (three
+> values), `_following_counts_only_elements`, and `_nested_sections`. So the claim
+> "Every row has a matching `test_markdown_fragment_*` test" holds. The tests use
+> the id `frag` where the table uses `f`, and `outer`/`inner` where it uses
+> `f`/`g`. That difference doesn't matter.
 >
-> The advice is technically correct. A reader following the project convention
-> will still run into the error, and the spec doesn't mention the conflict.
-> Suggestions:
+> ### Findings
 >
-> * Point out the conflict with the `AGENTS.md` convention in this bullet, or
-> * Update `AGENTS.md` (and `docs/style_guide.cpp` if it has the same rule) to say
->   that in a Markdown document whose section holds a fragment, the gather heading
->   goes at the section's level.
+> 1. **The notation explains the tag only in one form.** The intro defines
+>    `<fragment id="f">` as shorthand for an empty tag. The `following` rows also
+>    use `<fragment id="f" following="0">`, which the reader has to read the same
+>    way. Suggest: "`<fragment id="f" …>` stands for an empty tag with those
+>    attributes, …".
 >
-> ### 2. Bullet 3 overstates when `following="1"` is needed (low)
+> 2. ~~**The tag leaves a trailing space in the content, and the table doesn't
+>    show it.** The table lists the enclosed heading as `## A`. The stored
+>    content is actually `<h2>A </h2>` (see `_section` and `_section_end`). The
+>    space was written before the tag, and cleaning the tag out leaves it behind.
+>    The gathered output drops it (`_gathered` shows `<h2>Section</h2>`), so
+>    readers never see it. This is fine as a simplification. A short clause would
+>    stop someone comparing the table with the tests from thinking it's a bug.~~
 >
-> > A code block or a thematic break can't hold a tag, so a fragment starting at
-> > one needs a tag paragraph just before it, with `following="1"`.
+> 3. ~~**Missing row: the recommended placement combined with `following`.** The
+>    section recommends putting the tag in a heading. The Details tell the reader
+>    to add `following` to exclude a gather element. No row shows the two
+>    together, for example `## A <fragment id="f" following="1">`, `One.`,
+>    `Two.` → `## A`, `One.`. This is the combination a reader is most likely to
+>    write. The row needs a matching test. The existing `_contains_gather` test
+>    already exercises this shape, so it could serve.~~
 >
-> A tag paragraph before a code block is needed. `following="1"` is not. Without
-> it, the fragment encloses the code block plus the rest of the section, which the
-> same bullet says two sentences earlier. `following="1"` is only needed to
-> enclose the code block **alone**. Suggested wording: "...needs a tag paragraph
-> just before it; add `following="1"` to enclose only that block."
+> 4. ~~**Optional row: a level-1 section holds its level-2 sections.**
+>    `_section_end` has this case, but the table doesn't. The "higher heading ends
+>    a section" row partly covers it, so this one is optional.~~
 >
-> "Can't hold a tag" is also true only of Markdown code blocks (fenced or
-> indented). A raw-HTML `<pre>` block can hold a `<fragment>`. Consider writing "A
-> Markdown code block".
+> Edge cases and errors
+> ---------------------
 >
-> ### ~~3. Bullets 3 and 5 mix rules with authoring advice (low)~~
+> ### Verified against the code
 >
-> Bullets 1, 2, and 4 state rules. Bullet 3 states a rule (a tag paragraph is a
-> block, and it is empty in the gathered content), then gives advice ("Place the
-> tag in the heading..."). Bullet 5 packs in three unrelated items:
+> * Counting rendered elements: `markdown_fragment_range` counts only nodes for
+>   which `get_node_tag_name` returns a tag, so comments and whitespace are
+>   carried along without being counted. A tag alone on its line renders as
+>   `<p></p>`, which `test_hydrate_fragment_in_markdown` confirms.
+> * A tag in code is text: `_in_code`.
+> * An invalid id produces an error and no cache entry: `_invalid_id`, and
+>   `cached = false` in the walk.
+> * `following` parsing: `following.trim().parse::<usize>()`. When parsing fails,
+>   the walk sets `FragmentHydration::error`. The backlink patch then shows that
+>   error in the tag, and `store_fragment_contents` caches it as the content. So
+>   "both the tag and every gather element" is correct. `_following_values`
+>   checks only the cached half.
+> * A gather element inside the enclosed blocks: `contains_node` searches every
+>   descendant, so a nested gather is caught (`_contains_nested_gather`). This
+>   error is not stored in `FragmentHydration::error`, so the tag keeps its
+>   backlinks, as the bullet says. The start block is always included, even with
+>   `following="0"`, so "cannot be excluded" is correct.
+> * Only top-level headings bound a section: `heading_level` is applied only to
+>   `top_level` entries. A heading nested in a `<div>`, list, or block quote never
+>   matches.
+> * Text inside the tag is hoisted after it: `_hoisted_content`.
+> * A same-file gather element works: `_gather_same_file`.
+> * A growing section outdates the gathering file: `_section_grows`.
 >
-> 1. The inheritance of the source-file rules.
-> 2. The gather element that can't be excluded from the tag's own block.
-> 3. The gather-heading placement advice.
+> ### Findings
 >
-> These are hard to scan, and it is hard to tell which sentences are normative.
-> Suggestions:
+> 1. **Bullet 1's "therefore" doesn't follow.** "A blank line or a link
+>    reference definition is no block" doesn't explain why a tag alone on its
+>    line becomes an empty paragraph. The real reason is CommonMark's HTML-block
+>    rule 7. That rule starts an HTML block only when a line holds a complete open
+>    or closing tag followed only by whitespace. `<fragment id="f"></fragment>`
+>    doesn't qualify, so it's inline content in a paragraph. Suggest dropping
+>    "therefore", or stating that reason.
 >
-> * Split bullet 5 into three bullets: inherited rules, gather element in the
->   tag's own block, gather-heading placement.
-> * Or move the advice sentences into a short "Placing a tag" note after the list.
->   That fits the Rationale's recommendation to put the tag in a heading.
+> 2. ~~**An unclosed tag alone on its line isn't covered (unverified).**
+>    `<fragment id="f">` alone on a line *does* satisfy rule 7. It becomes a raw
+>    HTML block rather than a paragraph, and html5ever will nest everything after
+>    it inside the unclosed element until hoisting moves that content back out.
+>    The general rules mention this case ("a user first creates a fragment tag,
+>    but hasn't closed it"). For Markdown, though, which top-level block the
+>    fragment starts in, and therefore what `following` counts, may differ from
+>    the closed-tag case. I didn't run this. Either test it and add a bullet, or
+>    say the behaviour is unspecified.~~
 >
-> ### ~~4. The rule inheritance in bullet 5 is loose (low)~~
+> 3. ~~**The `following` bullet is not quite exhaustive.** `usize::from_str`
+>    accepts a leading `+`, so `"+1"` is valid. A value too large for `usize`,
+>    such as `"99999999999999999999"`, is a whole number but gets the "must be a
+>    whole number" error. Both are minor. One clause such as "a non-negative
+>    integer, optionally signed with `+`, that fits in a `usize`" would make the
+>    bullet match the code exactly, or the two cases could be left out on purpose.~~
 >
-> The instruction is to read "block" for "code/doc block" and "doc block". The
-> inherited list also uses other wordings, such as "code and doc blocks" (the
-> storage bullet) and "the current doc block" (`following="0"`). The intent is
-> clear, but a list of the rules that apply would be more precise. The `Testing`
-> table's "Rules shared with source files" row is effectively that list: invalid
-> `id`, `following` parsing and clamping, hoisting, backlinks, the gather
-> exclusion, and outdating. Consider naming those rules here, or linking to that
-> row.
+> 4. **No test backs several bullets.** The intro admits that some bullets have
+>    no test. The ones I found are:
+>    * a raw HTML `<h2>` bounding a section;
+>    * a heading inside a `<div>`, list, or block quote *not* bounding one;
+>    * a gather element in the tag's own block being impossible to exclude;
+>    * the tag keeping its backlinks while its content is a gather error;
+>    * the tag (not just the cache) showing the `following` error;
+>    * a link reference definition not counting as a block.
 >
-> ### ~~5. Untested claims (low)~~
+>    The raw-HTML-heading bullet carries the most risk. Whether
+>    `<h2 id="b">B</h2>` ends up top-level depends on how pulldown-cmark and
+>    html5ever handle raw HTML blocks, which can only be learned by running the
+>    code. It deserves a test. This is a follow-up for the code owner, not a
+>    change to this text.
 >
-> The `Testing` table under the section maps rules to tests. These statements in
-> the Details have no test behind them:
+> 5. ~~**The gather-in-fragment rule is stated twice.** The bullet beginning "A
+>    gather element may list a fragment from its own document" repeats the
+>    gather-element bullet two items above it ("inside them, it is the error
+>    above"). Consider merging it into that bullet, or putting it right after
+>    it.~~
 >
-> * **Bullet 3, a tag alone in its paragraph:** "a heading just below it of the
->   same or a higher level ends it at once, while a lower-level heading and its
->   subsection join it." `test_hydrate_fragment_in_markdown`, the test the table
->   lists for this rule, translates a document that holds only the tag. It checks
->   the empty `<p></p>` but never puts a heading after the tag. The code handles
->   this correctly, since `section_level` comes from the nearest preceding
->   top-level heading, but nothing pins it down.
-> * **Bullet 2, setext headings:** `_heading_bounds` covers ATX and raw-HTML
->   headings, but not setext ones. A setext heading renders to `<h1>`/`<h2>`, so it
->   works trivially. One more case in `_heading_bounds` would back the explicit
->   claim.
-> * **Bullet 4, overlapping fragments:** `_nested_sections` covers **nesting**. No
->   test covers a partial **overlap**, such as a `following` count that runs past
->   the start of another fragment's section.
+> 6. **Wrapping.** Line 296 ("…A raw HTML heading such") breaks at column 66,
+>    although "as" from the next line fits within 80. The paragraph wasn't
+>    reflowed after an edit. AGENTS.md asks for an 80-column wrap.
 >
-> ### ~~6. Unspecified case: a tag that Markdown makes its own HTML block (low, unverified)~~
+> 7. **Wording nit.** "not each one has its own test" reads awkwardly. Suggest
+>    "not every one has its own test".
 >
-> Bullet 3 covers the tag written as `<fragment id="x"></fragment>` on its own
-> line, which becomes `<p><fragment ...></fragment></p>`, as
-> `test_hydrate_fragment_in_markdown` confirms. A line holding only
-> `<fragment id="x">` or `<fragment id="x"/>` meets CommonMark's type-7 HTML-block
-> start condition. It produces no `<p>`, so the `<fragment>` element would itself
-> be a top-level block. The Rationale already notes this for option 2. The
-> general rules probably still give a sensible result: hoisting applies, the
-> block is empty in the gathered content, and the section default applies.
-> However, the Details don't say so. I haven't run this case. A sentence or a
-> test would settle it.
+> Not in scope, noted in passing
+> ------------------------------
 >
-> ### ~~7. Gather elements with a missing or invalid `id` (nit, also true for source files)~~
->
-> The "may not contain a gather element" check uses `walk_context.gathers`. That
-> list leaves out elements recorded in `gathers_error`, which have `data-gather`
-> but no usable `id`. So a fragment can enclose such an element without error.
-> This matches source files, where only `gather_block_indices` is checked, so it
-> isn't specific to Markdown. Still, bullet 5 inherits a rule that says "gather
-> element" without defining whether an element without an `id` counts as one.
-> Consider adding "(one with a valid `id`)" to the inherited rule in the "Fragments
-> and gather elements" Details.
->
-> Checked and correct
-> -------------------
->
-> * **Bullet 1:** blocks are top-level elements. Comments, link reference
->   definitions, and blank lines aren't blocks (`_following_counts_only_elements`,
->   `_following_skips_link_definitions`). A tag in a list, block quote, table, or
->   `<div>` starts with the whole top-level block (`_before_first_heading`,
->   `_nested_block`, `_heading_bounds`).
-> * **Bullet 2:** only top-level headings bound sections, including raw-HTML ones.
->   A tag in a nested heading belongs to the section of its top-level block
->   (`_heading_bounds`, last case).
-> * **Bullet 3:** a tag paragraph is a block and is empty in the stored content
->   (`"<p></p>\n"` in `test_hydrate_fragment_in_markdown`).
-> * **Bullet 4:** nested fragments each enclose their own blocks, and the inner tag
->   is cleaned out of the outer content (`_nested_sections`).
-> * **Bullet 5:** the gather element in the tag's own block can't be excluded,
->   even with `following="0"` (`_gather_in_own_block`), and a gather element
->   further down the range is an error (`_contains_gather`,
->   `_contains_nested_gather`). The inherited rules are covered by the "Rules
->   shared with source files" tests.
-> * The section's ids (`cc-ZszaFgeYb4`, `cc-gKXTXIZnFm`) and the implementation
->   gather (`cc-ESj0YpSZci`, `cc-4vz03vBRfB`) point at the right places.
+> * A comment in `markdown_fragment_range` (`processing.rs`) says "A heading of
+>   this level or lower closes the fragment's section". There, "lower" means a
+>   lower *number*, which is a higher level. That contradicts the spec's "same or
+>   a higher level". This is code, outside this review's scope, but worth a
+>   one-word fix.
+
 
 Final submission
 ----------------
@@ -835,3 +815,208 @@ Trivial 1, which I deemed irrelevant here: the table it names belongs to the
 > gather-element detection, comment and whitespace handling at the edges, and
 > cleaning and cross-reference re-hydration of the stored content all behave as
 > specified. The two trivial items are optional polish; the code is ready.
+
+### Aidyn Tazhibay
+
+GitHub userid: aidyntazhibai
+
+#### Contributions
+
+After the instructor's feedback removed my "Examples" subsection and merged my
+"Edge cases and errors" into "Details", I took over "Details" and revised it
+over three LLM review rounds, checking its new claims about lone tags with a
+throwaway test.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 7 | No factual errors; a tag just above a heading encloses an empty paragraph; a nested heading starts no section; an "Implementation of ..." gather subsection inside a fragment is an error |
+| 2 | 6 | Corrected round 1's error: a lower-level heading below a lone tag joins the fragment (checked with a throwaway test); a fragment can't enclose one list item; a code block needs a tag paragraph before it; a gather heading at the section's level ends the section |
+| 3 | 7 | No contradictions with the code; `following="1"` is only needed to enclose one block; the gather-heading advice notes the `AGENTS.md` convention |
+
+#### Last specification review
+
+Prompting Claude Opus 5.5 (Claude Code, medium effort), in a new session, with
+`Review the "Details" list under "Fragments in Markdown documents" in
+server/src/processing/cache-spec.md, writing findings to review.md.` produced
+the following output. The session also received a short note that it was
+reviewing a student's clone for a course assignment and should write only
+`review.md`. Findings 1 and 2 were applied. A struck-through heading marks a
+finding I deemed irrelevant: findings 3 and 4 are about style, 5 asks for tests
+in code other team members own, 6 repeats the Rationale, and 7 concerns the
+general rules for all fragments, not Markdown ones.
+
+> Review: "Details" of "Fragments in Markdown documents"
+> =====================================================
+>
+> Scope: the five-bullet "Details" list under
+> `<h3 id="cc-ZszaFgeYb4">Fragments in Markdown documents</h3>` in
+> `server/src/processing/cache-spec.md` (lines 243-272). I read each bullet against
+> the implementation it describes (`markdown_fragment_range`,
+> `render_markdown_fragment_content`, `heading_level`, and `contains_node` in
+> `server/src/processing.rs`, lines 2285-2404) and against the
+> `test_markdown_fragment_*` tests in `server/src/processing/tests.rs`.
+>
+> Summary
+> -------
+>
+> I found **no place where the Details contradict the code.** Each rule I checked
+> matches `markdown_fragment_range` and is exercised by a test:
+>
+> * Only elements count as blocks, so comments, whitespace, and link reference
+>   definitions don't (`.filter(|(_, node)| get_node_tag_name(node).is_some())`).
+> * Only top-level headings set or end a section (`heading_level` is applied only
+>   to members of `top_level`).
+> * A fragment starts at the top-level block that contains it
+>   (`position(|node| contains_node(node, fragment))`).
+> * A gather element anywhere in the range, including the tag's own block, makes
+>   the content an error.
+>
+> The findings below are about clarity, scope, and test coverage. They are ordered
+> by importance. None of them blocks the section.
+>
+> Findings
+> --------
+>
+> ### 1. Bullet 5's advice conflicts with the project's own gather convention (medium)
+>
+> Bullet 5 says to write an "Implementation of ..." gather heading **at the
+> section's own level** so that it ends the section. `AGENTS.md` ("When
+> implementing a specification", step 2) tells authors to put that gather heading
+> in a **subheading** following the specification. This spec file does that
+> itself: `<h4 ... id="cc-tyu1UonAwj">` sits under the `<h3>` section, and
+> `<h3 ... id="cc-sOVPXHcva8">` sits under the `<h2>`. If an author follows
+> `AGENTS.md` and places a fragment in a Markdown section's heading, the fragment
+> encloses the gather heading. Every gather element that lists the fragment then
+> shows "a fragment may not contain a gather element".
+>
+> The advice is technically correct. A reader following the project convention
+> will still run into the error, and the spec doesn't mention the conflict.
+> Suggestions:
+>
+> * Point out the conflict with the `AGENTS.md` convention in this bullet, or
+> * Update `AGENTS.md` (and `docs/style_guide.cpp` if it has the same rule) to say
+>   that in a Markdown document whose section holds a fragment, the gather heading
+>   goes at the section's level.
+>
+> ### 2. Bullet 3 overstates when `following="1"` is needed (low)
+>
+> > A code block or a thematic break can't hold a tag, so a fragment starting at
+> > one needs a tag paragraph just before it, with `following="1"`.
+>
+> A tag paragraph before a code block is needed. `following="1"` is not. Without
+> it, the fragment encloses the code block plus the rest of the section, which the
+> same bullet says two sentences earlier. `following="1"` is only needed to
+> enclose the code block **alone**. Suggested wording: "...needs a tag paragraph
+> just before it; add `following="1"` to enclose only that block."
+>
+> "Can't hold a tag" is also true only of Markdown code blocks (fenced or
+> indented). A raw-HTML `<pre>` block can hold a `<fragment>`. Consider writing "A
+> Markdown code block".
+>
+> ### ~~3. Bullets 3 and 5 mix rules with authoring advice (low)~~
+>
+> Bullets 1, 2, and 4 state rules. Bullet 3 states a rule (a tag paragraph is a
+> block, and it is empty in the gathered content), then gives advice ("Place the
+> tag in the heading..."). Bullet 5 packs in three unrelated items:
+>
+> 1. The inheritance of the source-file rules.
+> 2. The gather element that can't be excluded from the tag's own block.
+> 3. The gather-heading placement advice.
+>
+> These are hard to scan, and it is hard to tell which sentences are normative.
+> Suggestions:
+>
+> * Split bullet 5 into three bullets: inherited rules, gather element in the
+>   tag's own block, gather-heading placement.
+> * Or move the advice sentences into a short "Placing a tag" note after the list.
+>   That fits the Rationale's recommendation to put the tag in a heading.
+>
+> ### ~~4. The rule inheritance in bullet 5 is loose (low)~~
+>
+> The instruction is to read "block" for "code/doc block" and "doc block". The
+> inherited list also uses other wordings, such as "code and doc blocks" (the
+> storage bullet) and "the current doc block" (`following="0"`). The intent is
+> clear, but a list of the rules that apply would be more precise. The `Testing`
+> table's "Rules shared with source files" row is effectively that list: invalid
+> `id`, `following` parsing and clamping, hoisting, backlinks, the gather
+> exclusion, and outdating. Consider naming those rules here, or linking to that
+> row.
+>
+> ### ~~5. Untested claims (low)~~
+>
+> The `Testing` table under the section maps rules to tests. These statements in
+> the Details have no test behind them:
+>
+> * **Bullet 3, a tag alone in its paragraph:** "a heading just below it of the
+>   same or a higher level ends it at once, while a lower-level heading and its
+>   subsection join it." `test_hydrate_fragment_in_markdown`, the test the table
+>   lists for this rule, translates a document that holds only the tag. It checks
+>   the empty `<p></p>` but never puts a heading after the tag. The code handles
+>   this correctly, since `section_level` comes from the nearest preceding
+>   top-level heading, but nothing pins it down.
+> * **Bullet 2, setext headings:** `_heading_bounds` covers ATX and raw-HTML
+>   headings, but not setext ones. A setext heading renders to `<h1>`/`<h2>`, so it
+>   works trivially. One more case in `_heading_bounds` would back the explicit
+>   claim.
+> * **Bullet 4, overlapping fragments:** `_nested_sections` covers **nesting**. No
+>   test covers a partial **overlap**, such as a `following` count that runs past
+>   the start of another fragment's section.
+>
+> ### ~~6. Unspecified case: a tag that Markdown makes its own HTML block (low, unverified)~~
+>
+> Bullet 3 covers the tag written as `<fragment id="x"></fragment>` on its own
+> line, which becomes `<p><fragment ...></fragment></p>`, as
+> `test_hydrate_fragment_in_markdown` confirms. A line holding only
+> `<fragment id="x">` or `<fragment id="x"/>` meets CommonMark's type-7 HTML-block
+> start condition. It produces no `<p>`, so the `<fragment>` element would itself
+> be a top-level block. The Rationale already notes this for option 2. The
+> general rules probably still give a sensible result: hoisting applies, the
+> block is empty in the gathered content, and the section default applies.
+> However, the Details don't say so. I haven't run this case. A sentence or a
+> test would settle it.
+>
+> ### ~~7. Gather elements with a missing or invalid `id` (nit, also true for source files)~~
+>
+> The "may not contain a gather element" check uses `walk_context.gathers`. That
+> list leaves out elements recorded in `gathers_error`, which have `data-gather`
+> but no usable `id`. So a fragment can enclose such an element without error.
+> This matches source files, where only `gather_block_indices` is checked, so it
+> isn't specific to Markdown. Still, bullet 5 inherits a rule that says "gather
+> element" without defining whether an element without an `id` counts as one.
+> Consider adding "(one with a valid `id`)" to the inherited rule in the "Fragments
+> and gather elements" Details.
+>
+> Checked and correct
+> -------------------
+>
+> * **Bullet 1:** blocks are top-level elements. Comments, link reference
+>   definitions, and blank lines aren't blocks (`_following_counts_only_elements`,
+>   `_following_skips_link_definitions`). A tag in a list, block quote, table, or
+>   `<div>` starts with the whole top-level block (`_before_first_heading`,
+>   `_nested_block`, `_heading_bounds`).
+> * **Bullet 2:** only top-level headings bound sections, including raw-HTML ones.
+>   A tag in a nested heading belongs to the section of its top-level block
+>   (`_heading_bounds`, last case).
+> * **Bullet 3:** a tag paragraph is a block and is empty in the stored content
+>   (`"<p></p>\n"` in `test_hydrate_fragment_in_markdown`).
+> * **Bullet 4:** nested fragments each enclose their own blocks, and the inner tag
+>   is cleaned out of the outer content (`_nested_sections`).
+> * **Bullet 5:** the gather element in the tag's own block can't be excluded,
+>   even with `following="0"` (`_gather_in_own_block`), and a gather element
+>   further down the range is an error (`_contains_gather`,
+>   `_contains_nested_gather`). The inherited rules are covered by the "Rules
+>   shared with source files" tests.
+> * The section's ids (`cc-ZszaFgeYb4`, `cc-gKXTXIZnFm`) and the implementation
+>   gather (`cc-ESj0YpSZci`, `cc-4vz03vBRfB`) point at the right places.
+
+
+#### Implementation review rounds
+
+None: I wrote no code for this project. The implementation was written and
+reviewed by other team members.
+
+#### Last implementation review
+
+None, as above.
