@@ -289,10 +289,10 @@ outline isn't renumbered to fit the gathering document.
 
 <h4 id="cc-MvsDHHHWVW">Testing</h4>
 
-The tests for Markdown fragments are unit tests in `tests.rs`, named
-`test_markdown_fragment_*`, plus `test_hydrate_fragment_in_markdown`, which
-checks a tag alone in its paragraph: its hydrated tag, its save back to source,
-and its stored content. Each test translates one or more Markdown documents
+The tests for Markdown fragments are unit tests in
+`server/src/processing/tests.rs`, named `test_markdown_fragment_*`, plus
+`test_hydrate_fragment_in_markdown`, which checks a tag alone in its paragraph:
+its hydrated tag, its save back to source, and its stored content. Each test translates one or more Markdown documents
 with `source_to_codechat_for_web`, using a new cache or none, so tests do not
 share state. There is no browser test: browser tests run slowly, and the Client
 handles a fragment tag in a Markdown document as it does in a source file.
@@ -327,12 +327,12 @@ The tests for each rule are:
 | ---- | ----- |
 | Where a section ends | `_section`, `_mid_section`, `_before_first_heading`, `_section_end` |
 | `following` | `_following`, `_following_counts_only_elements`, `_following_skips_link_definitions` |
-| Top-level blocks and headings | `_nested_block`, `_heading_bounds` |
-| A tag alone in its paragraph | `test_hydrate_fragment_in_markdown` |
-| Overlapping fragments | `_nested_sections` |
-| Rendering a fragment's content | `_comments_at_edges`, `_following_counts_only_elements`, `_gathered` |
+| Top-level blocks and headings | `_before_first_heading`, `_nested_block`, `_heading_bounds` |
+| A tag alone in its paragraph, or in code | `test_hydrate_fragment_in_markdown`, `_in_code` |
+| Nested fragments | `_nested_sections` |
+| Rendering a fragment's content | `_comments_at_edges`, `_following_counts_only_elements`, `_nested_sections`, `_gathered` |
 | A gather element among the enclosed blocks | `_contains_gather`, `_contains_nested_gather`, `_gather_in_own_block` |
-| Rules shared with source files | `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows`, `_in_code` |
+| Rules shared with source files | `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows` |
 
 A change to these rules needs a matching change to these tests.
 
