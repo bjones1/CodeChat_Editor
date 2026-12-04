@@ -3269,9 +3269,9 @@ fn markdown_fragment_content(
     markdown_fragment_contents(source)["frag"].clone()
 }
 
-// Verify that a fragment in a Markdown document hydrates like one in a source
-// file: no error, a cached content, and a save which writes back the original
-// tag.
+// Verify that a tag alone in its paragraph hydrates without an error, that the
+// paragraph is a block which is empty in the fragment's content, and that a save
+// writes back the original tag.
 #[test]
 fn test_hydrate_fragment_in_markdown() {
     let cache = Arc::new(Mutex::new(Cache::default()));
@@ -3296,8 +3296,7 @@ fn test_hydrate_fragment_in_markdown() {
 
 // Verify that, without a `following` attribute, a Markdown fragment placed in
 // a heading encloses that heading's whole section, subsections included, and
-// stops at the next heading of the same level. Its own tag and backlinks are
-// excluded.
+// stops at the next heading of the same level. Its own tag is excluded.
 #[test]
 fn test_markdown_fragment_section() {
     assert_eq!(
@@ -3400,7 +3399,8 @@ fn test_markdown_fragment_following() {
 }
 
 // Verify that a Markdown fragment whose section holds a gather element is an
-// error, and that `following` can stop it before the gather element.
+// error, and that either `following` or a gather heading at the section's own
+// level keeps the gather element out.
 #[test]
 fn test_markdown_fragment_contains_gather() {
     let source = |following: &str| {
@@ -3420,6 +3420,12 @@ fn test_markdown_fragment_contains_gather() {
     );
     assert_eq!(
         markdown_fragment_content(&source(" following=\"1\"")),
+        "<h2>Section </h2>\n<p>Text.</p>\n"
+    );
+    assert_eq!(
+        markdown_fragment_content(
+            "## Section <fragment id=\"frag\"></fragment>\n\nText.\n\n<h2 id=\"gath\" data-gather=\"frag\">Gathered</h2>\n"
+        ),
         "<h2>Section </h2>\n<p>Text.</p>\n"
     );
 }
@@ -3455,7 +3461,7 @@ fn test_markdown_fragment_gathered() {
         };
         code_mirror.doc
     };
-    let gathering = "<h1 id=\"gath\" data-gather=\"frag\">Gathered</h1>";
+    let gathering = "<h4 id=\"gath\" data-gather=\"frag\">Gathered</h4>";
     let fragment = "## Section <fragment id=\"frag\"></fragment>\n\nText.\n";
     translate(gathering, "a.md");
     // The gather element is already cached, so the fragment's first
@@ -3467,7 +3473,7 @@ fn test_markdown_fragment_gathered() {
     );
     assert_eq!(
         translate(gathering, "a.md"),
-        "<h1 class=cc-gather data-gather=frag id=gath>Gathered</h1><div class=cc-gather-items contenteditable=false><p class=cc-gather-item-link>From <a href=b.md#frag>b.md</a>:<h2>Section</h2><p>Text.</div>"
+        "<h4 class=cc-gather data-gather=frag id=gath>Gathered</h4><div class=cc-gather-items contenteditable=false><p class=cc-gather-item-link>From <a href=b.md#frag>b.md</a>:<h2>Section</h2><p>Text.</div>"
     );
 }
 
@@ -3505,12 +3511,27 @@ fn test_markdown_fragment_section_end() {
             "<fragment id=\"frag\"></fragment>One.\n\nTwo.\n",
             "<p>One.</p>\n<p>Two.</p>\n",
         ),
+        (
+            "a fragment in mid-section takes the level of the heading above it",
+            "## A\n\n<fragment id=\"frag\"></fragment>Kept.\n\n### Sub\n\nOne.\n\n## B\n",
+            "<p>Kept.</p>\n<h3>Sub</h3>\n<p>One.</p>\n",
+        ),
+        (
+            "a lower-level subsection joins a tag alone in its paragraph",
+            "## A\n\n<fragment id=\"frag\"></fragment>\n\n### Sub\n\n## B\n",
+            "<p></p>\n<h3>Sub</h3>\n",
+        ),
+        (
+            "a heading of the same level ends a tag alone in its paragraph",
+            "## A\n\n<fragment id=\"frag\"></fragment>\n\n## B\n",
+            "<p></p>\n",
+        ),
     ] {
         assert_eq!(markdown_fragment_content(source), expected, "{name}");
     }
 }
 
-// Verify that a fragment inside a nested block -- a block quote or a table --
+// Verify that a fragment inside a nested block -- a block quote, a table, or a `<div>` --
 // begins with the entire top-level block.
 #[test]
 fn test_markdown_fragment_nested_block() {
@@ -3522,6 +3543,10 @@ fn test_markdown_fragment_nested_block() {
         (
             "| A | B |\n|---|---|\n| 1 | 2 <fragment id=\"frag\"></fragment> |\n",
             "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody>\n<tr><td>1</td><td>2 </td></tr>\n</tbody></table>\n",
+        ),
+        (
+            "<div><fragment id=\"frag\"></fragment>Boxed</div>\n\nAfter.\n",
+            "<div>Boxed</div>\n<p>After.</p>\n",
         ),
     ] {
         assert_eq!(markdown_fragment_content(source), expected, "{source}");
@@ -3542,6 +3567,14 @@ fn test_markdown_fragment_in_code() {
         "
     ));
     assert!(fragments.is_empty(), "{fragments:?}");
+
+    // A tag paragraph just before a code block starts a fragment there.
+    assert_eq!(
+        markdown_fragment_content(
+            "<fragment id=\"frag\" following=\"1\"></fragment>\n\n```\nCode.\n```\n\nAfter.\n"
+        ),
+        "<p></p>\n<pre><code>Code.\n</code></pre>\n"
+    );
 }
 
 // Verify that two fragments in one Markdown document, one in a subsection of
@@ -3742,6 +3775,10 @@ fn test_markdown_fragment_section_grows() {
     // Storing the fragment's content outdated the gathering file; bring it up
     // to date before growing the section.
     translate(gathering, "a.md");
+    assert_eq!(
+        cache.lock().unwrap().files[Path::new("a.md")].status,
+        FileStatus::UpToDate
+    );
     translate(&format!("{section}\nTwo.\n"), "b.md");
     assert_eq!(
         cache.lock().unwrap().files[Path::new("a.md")].status,
@@ -3783,6 +3820,11 @@ fn test_markdown_fragment_heading_bounds() {
             "a fragment in a nested heading begins with its whole block",
             "## A\n\nZero.\n\n> ## Quoted <fragment id=\"frag\"></fragment>\n\nOne.\n\n## B\n",
             "<blockquote>\n<h2>Quoted </h2>\n</blockquote>\n<p>One.</p>\n",
+        ),
+        (
+            "a nested heading's level doesn't set the section's level",
+            "## A\n\n> #### Quoted <fragment id=\"frag\"></fragment>\n\n### Sub\n\n## B\n",
+            "<blockquote>\n<h4>Quoted </h4>\n</blockquote>\n<h3>Sub</h3>\n",
         ),
     ] {
         assert_eq!(markdown_fragment_content(source), expected, "{name}");
