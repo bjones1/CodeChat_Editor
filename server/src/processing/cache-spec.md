@@ -235,8 +235,8 @@ Markdown document encloses:
   content shows first, and its entire section. This is the recommended
   placement. A fragment before the document's first heading ends at the first
   heading of any level. A fragment with no heading after it which ends its
-  section runs to the end of the document. A heading followed directly by one
-  which ends its section encloses only itself.
+  section runs to the end of the document. A fragment in a heading followed
+  directly by one which ends its section encloses only that heading.
 * With `following="n"`, the block containing the tag and the next `n` blocks,
   as in a source file. A heading counts as a block and doesn't stop the count.
 
@@ -360,19 +360,18 @@ fragments in source files learns only one new default. It also subsumes option
 placed later in a section can skip the section's introduction.
 
 It holds up as a document is edited. Paragraphs or subsections added to a
-section after the fragment's tag join a fragment without `following`
-automatically, and there are no paired tags to keep balanced. The fragment's
-extent follows the document's outline, which a reader already sees. Finally, the
-tag remains a single, empty element, so hoisting, backlink hydration,
-dehydration, and the HTML-to-Markdown round trip on save all work without
-change.
+section after a fragment's tag join it automatically when it has no `following`,
+and there are no paired tags to keep balanced. The fragment's extent follows the
+document's outline, which a reader already sees. Finally, the tag remains a
+single, empty element, so hoisting, backlink hydration, dehydration, and the
+HTML-to-Markdown round trip on save all work without change.
 
 Option 2 contradicts the rule that a fragment has no content (see
-<xref ref="cc-gKXTXIZnFm"></xref>): the enclosed text would be replaced by
-backlinks in the Client, or hoisted out of the tag, so the tag could never mark
-where the text ends. It is also fragile in Markdown: unless a blank line follows
-it, a line holding only `<fragment id="x">` starts an HTML block, so the
-Markdown after it is left unparsed, and saving escapes it.
+<xref ref="cc-gKXTXIZnFm"></xref>): the enclosed text is hoisted out of the tag,
+so the tag could never mark where the text ends. It is also fragile in Markdown:
+on a line of its own after a blank line, `<fragment id="x">` starts an HTML
+block, so unless another blank line follows it, the Markdown after it is left
+unparsed, and saving escapes it.
 
 Option 3 needs paired tags, each pair able to go wrong in new ways -- a missing
 end tag, an end tag with no start, overlapping or nested pairs -- and each would
@@ -382,8 +381,8 @@ the two kinds of fragment inconsistent. The case it serves, a fragment narrower
 than its section, is covered by `following` without these failure modes.
 
 The cost of this choice is that a fragment in a long section may enclose more
-than its author meant, and that a `following` count, as in a source file,
-shifts when blocks are inserted in its range. The default keeps the first case
+than its author meant, and that a `following` count, as in a source file, must
+be updated when blocks are inserted in its range. The default keeps the first case
 visible: the gathered content shows the whole section, prompting the author to
 add `following`. The default also encloses a gather subsection, such as the
 "Implementation of ..." heading which `AGENTS.md` places after a specification,
