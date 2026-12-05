@@ -3379,9 +3379,10 @@ fn test_markdown_fragment_following() {
             "99",
             "<p>Start.</p>\n<h2>Heading</h2>\n<p>After.</p>\n<p>End.</p>\n",
         ),
-        // A whole number too large to parse as a `usize` clamps too.
+        // A whole number too large to parse as a `usize` clamps too, with
+        // spaces and a sign around it.
         (
-            "18446744073709551616",
+            " +18446744073709551616 ",
             "<p>Start.</p>\n<h2>Heading</h2>\n<p>After.</p>\n<p>End.</p>\n",
         ),
     ] {
