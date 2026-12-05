@@ -2323,9 +2323,9 @@ fn render_markdown_fragment_content(
 }
 
 /// Locate the top-level elements of a Markdown document which a fragment
-/// encloses; the cache spec's "Fragments in Markdown documents" gives the
-/// rationale. A fragment begins with the top-level element containing its tag.
-/// With a `following` attribute, it encloses that many further top-level
+/// encloses; <xref ref="cc-ZszaFgeYb4"></xref> gives the rationale. A
+/// fragment begins with the top-level element containing its tag. With a
+/// `following` attribute, it encloses that many further top-level
 /// elements, just as it encloses that many further code/doc blocks in a source
 /// file. Without one, it ends just before the next heading which closes the
 /// section the fragment begins in -- a heading of the same or a higher level.
@@ -2347,7 +2347,7 @@ fn markdown_fragment_range(
         .iter()
         .position(|node| contains_node(node, fragment))?;
     // Only elements count as blocks: the whitespace between them and any
-    // comments ride along with the elements around them. Counting past the end
+    // comments ride along with the element before them. Counting past the end
     // of the document clamps, as it does in a source file.
     if let Some(following) = following {
         let end = top_level
@@ -2381,11 +2381,15 @@ fn heading_level(
     node: &Rc<Node>,
     // The heading's level, or `None` if `node` isn't a heading.
 ) -> Option<u8> {
-    get_node_tag_name(node)?
-        .strip_prefix('h')?
-        .parse::<u8>()
-        .ok()
-        .filter(|level| (1..=6).contains(level))
+    match get_node_tag_name(node)? {
+        "h1" => Some(1),
+        "h2" => Some(2),
+        "h3" => Some(3),
+        "h4" => Some(4),
+        "h5" => Some(5),
+        "h6" => Some(6),
+        _ => None,
+    }
 }
 
 /// Determine whether `descendant` is `node` or lies inside it.

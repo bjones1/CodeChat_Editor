@@ -3833,6 +3833,11 @@ fn test_markdown_fragment_heading_bounds() {
             "## A\n\n> #### Quoted <fragment id=\"frag\"></fragment>\n\n### Sub\n\n## B\n",
             "<blockquote>\n<h4>Quoted </h4>\n</blockquote>\n<h3>Sub</h3>\n",
         ),
+        (
+            "an element named like a heading but not one doesn't end it",
+            "## A <fragment id=\"frag\"></fragment>\n\nOne.\n\n<h01>\nX\n</h01>\n\nTwo.\n",
+            "<h2>A </h2>\n<p>One.</p>\n\nX\n\n<p>Two.</p>\n",
+        ),
     ] {
         assert_eq!(markdown_fragment_content(source), expected, "{name}");
     }
