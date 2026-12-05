@@ -382,9 +382,9 @@ than its section, is covered by `following` without these failure modes.
 
 The cost of this choice is that a fragment in a long section may enclose more
 than its author meant, and that a `following` count, as in a source file, must
-be updated when blocks are inserted in its range. The default keeps the first case
-visible: the gathered content shows the whole section, prompting the author to
-add `following`. The default also encloses a gather subsection, such as the
+be updated when blocks are inserted in its range. The default keeps the first
+case visible: the gathered content shows the whole section, prompting the author
+to add `following`. The default also encloses a gather subsection, such as the
 "Implementation of ..." heading which `AGENTS.md` places after a specification,
 which makes the fragment an error; "Details" above gives the remedy.
 
