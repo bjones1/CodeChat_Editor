@@ -393,8 +393,10 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   invalid, that id's current `IdState`. Both are determined by commits alone,
   never by hydration, so the layering argument still holds. TODO: a listed id
   which becomes, or stops being, a duplicate isn't re-rendered until the outline
-  changes; fixing this needs design, since the listed ids are known only after
-  this file's commit.
+  changes. `commit_file` could fix this by also linking the listed ids as
+  dependents, once the new definitions are stored; this needs `FileFacts` to
+  keep `<filetoc>` refs apart from `<xref>` refs, and `FileEntry` to remember
+  the linked ids so the next commit can unlink them.
 * In a fragment's content, a `<filetoc>`, like an `<xref>`, is hydrated in the
   fragment's file; a gather element re-hydrates each one which hydrated to a
   list, so that its links lead from the gathering file, leaving error messages
