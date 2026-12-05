@@ -361,10 +361,11 @@ placed later in a section can skip the section's introduction.
 
 It holds up as a document is edited. Paragraphs or subsections added to a
 section after the fragment's tag join a fragment without `following`
-automatically, and there are no paired tags to keep balanced. The fragment's extent follows the document's
-outline, which a reader already sees. Finally, the tag remains a single, empty
-element, so hoisting, backlink hydration, dehydration, and the HTML-to-Markdown
-round trip on save all work without change.
+automatically, and there are no paired tags to keep balanced. The fragment's
+extent follows the document's outline, which a reader already sees. Finally, the
+tag remains a single, empty element, so hoisting, backlink hydration,
+dehydration, and the HTML-to-Markdown round trip on save all work without
+change.
 
 Option 2 contradicts the rule that a fragment has no content (see
 <xref ref="cc-gKXTXIZnFm"></xref>): the enclosed text would be replaced by
