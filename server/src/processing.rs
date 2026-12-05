@@ -2846,21 +2846,34 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                     // `markdown_fragment_range`.
                     let (following, following_error) = match get_attr_value(child, "following") {
                         None => (None, None),
-                        Some(following) => match following.trim().parse::<usize>() {
-                            Ok(count) => (Some(count), None),
-                            // A whole number too large for a `usize` exceeds
-                            // any document's block count, so it's clamped
-                            // like any other count which does.
-                            Err(err) if *err.kind() == IntErrorKind::PosOverflow => {
-                                (Some(usize::MAX), None)
+                        Some(following) => {
+                            let count = following.trim();
+                            match count.parse::<usize>() {
+                                Ok(count) => (Some(count), None),
+                                // A whole number too large for a `usize`
+                                // exceeds any document's block count, so it's
+                                // clamped like any other count which does. The
+                                // parser reports the overflow before reading
+                                // the rest of the value, so check that the
+                                // value is all digits.
+                                Err(err)
+                                    if *err.kind() == IntErrorKind::PosOverflow
+                                        && count
+                                            .strip_prefix('+')
+                                            .unwrap_or(count)
+                                            .bytes()
+                                            .all(|byte| byte.is_ascii_digit()) =>
+                                {
+                                    (Some(usize::MAX), None)
+                                }
+                                Err(_) => (
+                                    Some(0),
+                                    Some(format!(
+                                        "the \"following\" attribute (\"{following}\") must be a whole number"
+                                    )),
+                                ),
                             }
-                            Err(_) => (
-                                Some(0),
-                                Some(format!(
-                                    "the \"following\" attribute (\"{following}\") must be a whole number"
-                                )),
-                            ),
-                        },
+                        }
                     };
                     // Determine the fragment's error state, if any; see
                     // `FragmentHydration`. A fragment with an invalid id isn't

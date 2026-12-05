@@ -3662,7 +3662,8 @@ fn test_markdown_fragment_following_values() {
         markdown_fragment_content(&source(" 1 ")),
         "<p>One.</p>\n<p>Two.</p>\n"
     );
-    for following in ["x", "-1", "1.5", ""] {
+    // The last value overflows a `usize` before its non-digit is reached.
+    for following in ["x", "-1", "1.5", "", "99999999999999999999x"] {
         assert_eq!(
             markdown_fragment_content(&source(following)),
             format!(
