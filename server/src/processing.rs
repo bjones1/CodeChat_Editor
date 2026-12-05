@@ -35,6 +35,7 @@ use std::{
     io,
     iter::Map,
     mem,
+    num::IntErrorKind,
     ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
@@ -2790,7 +2791,8 @@ struct FragmentHydration {
     /// number of blocks in the document; see
     /// `FragmentFact::code_doc_block_end_index`.
     end: usize,
-    /// The value of the `following` attribute, or `None` if it's absent. A
+    /// The value of the `following` attribute, or `None` if it's absent; an
+    /// unparsable value gives an unused `Some(0)`, since `error` is then set. A
     /// Markdown fragment needs this rather than `end`, since an absent
     /// attribute there selects a section, not a block count.
     following: Option<usize>,
@@ -2846,6 +2848,12 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                         None => (None, None),
                         Some(following) => match following.trim().parse::<usize>() {
                             Ok(count) => (Some(count), None),
+                            // A whole number too large for a `usize` exceeds
+                            // any document's block count, so it's clamped
+                            // like any other count which does.
+                            Err(err) if *err.kind() == IntErrorKind::PosOverflow => {
+                                (Some(usize::MAX), None)
+                            }
                             Err(_) => (
                                 Some(0),
                                 Some(format!(

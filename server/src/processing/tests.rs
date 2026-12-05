@@ -3379,6 +3379,11 @@ fn test_markdown_fragment_following() {
             "99",
             "<p>Start.</p>\n<h2>Heading</h2>\n<p>After.</p>\n<p>End.</p>\n",
         ),
+        // A whole number too large to parse as a `usize` clamps too.
+        (
+            "18446744073709551616",
+            "<p>Start.</p>\n<h2>Heading</h2>\n<p>After.</p>\n<p>End.</p>\n",
+        ),
     ] {
         assert_eq!(
             markdown_fragment_content(&formatdoc!(
