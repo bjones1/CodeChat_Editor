@@ -98,14 +98,67 @@ GitHub userid: Crazy24-x
 
 #### Last specification review
 
-### (Team member 3 name)
+### Alisher Toxanbayev
 
 GitHub userid: AlisherToxanbayev
 
 #### Contributions
 
+* Wrote the "Test cases" section of the specification: 28 cases, grouped into
+  default extent, top-level blocks, `following`, stored content, errors, and
+  keeping the cache current. Each gives a short Markdown document and the
+  blocks the fragment encloses, or the expected error. The section explains its
+  placeholder text (`## A`, `Para 1.`, ...) and refers to no other project
+  files.
+* Added the rule that a gather element ends a fragment's default extent, so
+  that a fragment in a section which ends with its own `<h4
+  data-gather="...">Implementation of ...</h4>` is no longer an error; updated
+  "Errors" and "Edge cases" to match.
+* Made a gather element in the tag's own block an error with any extent, so
+  that this rule takes precedence over the default extent, which always
+  encloses the tag's block.
+* Defined what counts as a heading: any top-level `h1` to `h6`, whether written
+  as an ATX heading, a setext heading, or raw HTML.
+* Wrote this section of the submission.
+
 #### Build and run test
+
+Prompting Claude Code (Opus 5.5) to check the build tools in the current git
+repo gave this result:
+
+* `cargo`, `cargo-nextest`, and `pnpm` are not installed, and there is no Rust
+  toolchain (`~/.cargo`, `~/.rustup`); only Node.js is present.
+* `./bt` runs the build tool through `cargo run`, so `./bt build` cannot start.
+
+Conclusion: the build and run are unverified on my machine until the Rust
+toolchain and pnpm are installed.
 
 #### Specification review rounds
 
+Rounds 1 and 2 used Claude Code (Opus 5.5); round 3 used a different LLM. All
+rounds reviewed `markdown-fragments-spec.md`.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 9        | Added the "Test cases" section; replaced file paths in the cases with prose and explained the placeholder text |
+| 2     | 13       | A gather element ends the default extent; defined what counts as a heading (ATX, setext, raw HTML); added 3 test cases for these rules |
+| 3     | 1        | A gather element in the tag's own block is an error with any extent, taking precedence over the default extent; added a test case |
+
 #### Last specification review
+
+Round 3, a review of `markdown-fragments-spec.md` by a different LLM, produced
+the following output (translated from Russian); strikethrough would indicate
+LLM output that I deemed incorrect or irrelevant, but I accepted its only
+finding.
+
+> I found one significant gap in the specification.
+>
+> * It doesn't define what happens when a `<fragment>` tag lies in a block
+>   which is, or contains, a gather element. For example, the tag may be
+>   inside a heading with `data-gather`, or inside a block quote holding such
+>   a heading. By the boundary rule, a gather block must not be part of the
+>   fragment, but the default rule also requires enclosing the block holding
+>   the tag. The errors section resolves this conflict only for `following`,
+>   although it can also arise with the default extent. The precedence should
+>   be stated explicitly: for example, that a fragment with a gather element in
+>   its own block is an error, regardless of how its extent is specified.
