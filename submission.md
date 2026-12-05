@@ -604,6 +604,445 @@ applied; edge-case finding 4 is a follow-up for the code's authors.
 Final submission
 ----------------
 
+### Armanzhan Onggarbay
+
+GitHub userid: aronggarbay
+
+#### Contributions
+
+Brought the introduction, rules and "Rationale" of "Fragments in Markdown
+documents" through two more specification review rounds, and reviewed the
+`following` attribute's implementation for Markdown fragments over three LLM
+review rounds, which made a `following` value too large to parse clamp instead
+of being called not a whole number.
+
+#### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 6 | No errors; option 1 defined as the section whose heading holds the tag; the end-of-document rule split from the before-the-first-heading rule; restatements of the general fragment rules replaced with references; edits join a fragment only after its tag; option 2's Markdown failure described precisely; the cost of enclosing an "Implementation of ..." gather subsection added |
+| 2 | 4 | No errors or omissions; all round 1 fixes confirmed; a fragment, not a heading, made the subject of the empty-section rule; option 2's text described as hoisted, not replaced; the full condition for option 2's HTML block given; a `following` count "must be updated" rather than "shifts" |
+
+#### Last specification review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context,
+working in its own git worktree) with `Review only these parts of the section
+"Fragments in Markdown documents" in server/src/processing/cache-spec.md: the
+introductory paragraph, the two rule bullets after it, and the "Rationale"
+subsection, writing findings to spec-review-r2.md.` produced the following
+output. The prompt went on to say that this is round 2 and what round 1 changed,
+to check those fixes first, to leave "Details", "Rendering a fragment's
+content" and "Testing" to the teammates who own them except for contradictions,
+not to ask again for material removed after instructor feedback, to check each
+claim against the code with throwaway tests and against `AGENTS.md`, to report
+only findings which would mislead a reader or an implementer and label smaller
+ones trivial, and to give the format of the review. All four findings were
+applied, so nothing is struck through.
+
+> Review of the introduction, rules and Rationale of "Fragments in Markdown documents" (round 2)
+> ==========================================================================================
+>
+> Scope
+> -----
+>
+> * Commit reviewed: `f527485` (branch `markdown-fragments`), file
+>   `server/src/processing/cache-spec.md`, section `<h3 id="cc-ZszaFgeYb4">`:
+>   the introductory paragraph (lines 222-228), the default rule and the
+>   `following="n"` rule (lines 230-241), and "#### Rationale" (lines 341-390).
+>   "Details", "Rendering a fragment's content" and "Testing" were read only to
+>   look for contradictions with these parts.
+> * Round 1 fixes: I read `git diff 890bbeb f527485` (it changes only
+>   `cache-spec.md`) and checked each of the six changes against the round 1
+>   findings, the code and the tests below.
+> * Context: the general section "Fragments and gather elements"
+>   (`cc-gKXTXIZnFm`) and `AGENTS.md` (the "Implementation of ..." gather
+>   convention and the Markdown style rules).
+> * Code checked in `server/src/processing.rs`: `markdown_fragment_range`,
+>   `render_markdown_fragment_content`, `heading_level`, `contains_node`, the
+>   `<fragment>` branch of `hydrating_walk_node`, `hoist_fragment_content`,
+>   `hydrate_html` and `hydrate_dom`.
+> * Throwaway tests: I appended `zz_r2_rules` (14 Markdown documents, printing
+>   `markdown_fragment_content`) and `zz_r2_option2` (5 documents, printing the
+>   translation, the saved-back source and the stored content) to
+>   `server/src/processing/tests.rs`. Both ran: "test result: ok. 2 passed; 0
+>   failed". I restored `tests.rs` with `git checkout --`, then ran the existing
+>   tests: `cargo test --lib markdown_fragment` gives "test result: ok. 22
+>   passed; 0 failed". `git status` is clean, and nothing was committed or
+>   edited.
+> * Style: every line of the reviewed parts is 80 columns or fewer (the only
+>   longer lines in the section are the Testing table's rows). The Markdown
+>   style matches `AGENTS.md`.
+>
+> Summary
+> -------
+>
+> All six round 1 fixes are in and correct. Option 1 is now identifiable and
+> matches what "subsumes option 1" claims. The cost paragraph names the gather
+> subsection problem. The Rationale points to the general section rather than
+> restating it. I found no errors and no omissions, and no contradiction with
+> "Details", "Rendering a fragment's content" or "Testing". Every rule in the two
+> bullets matches `markdown_fragment_range` and the test output. The four
+> findings are wording slips. Two of them come from wording I suggested in
+> round 1: a sentence of the default rule says a heading "encloses", and the
+> Option 2 paragraph gives an incomplete condition for the HTML-block failure.
+> The other two are in the Option 2 and cost paragraphs.
+>
+> Round 1 follow-up
+> -----------------
+>
+> | Round 1 finding | Status |
+> | --------------- | ------ |
+> | 1. Option 1 can't be identified | Fixed. "Everything in the section whose heading contains the tag, subsections included" matches what the default does for a tag in a heading (`R1`), so "subsumes option 1" now holds. |
+> | 2. Cost paragraph leaves out the gather convention | Fixed. The new sentence is accurate (`R12`, and `R13` for a tag mid-section) and refers to "Details" for the remedy rather than restating it. |
+> | 3. Ambiguous "such heading" | Fixed: the end-of-document rule is now its own sentence and applies to every fragment (`R2`, `R3`). The last sentence, which uses my suggested wording, says a heading encloses; see finding 1. |
+> | 4. Rationale restates the general section | Fixed. Both passages are now short references with an `<xref>`. |
+> | 5. "added to a section" too broad | Fixed (`R7` excludes `Before.`). Small wording issue: "after the fragment's tag join a fragment" introduces "the fragment" and then "a fragment"; "join it" reads better. Not counted as a finding. |
+> | 6. Option 2 "fails in Markdown itself" | Fixed as suggested, and "saving escapes it" holds (`O1`). The suggested condition was incomplete, though; see finding 3. |
+>
+> Errors
+> ------
+>
+> None found.
+>
+> Omissions and inaccuracies
+> --------------------------
+>
+> None found.
+>
+> Trivial
+> -------
+>
+> 1. **Trivial: "A heading ... encloses only itself" makes the heading the
+>    subject.**
+>    * Location: default-rule bullet, last sentence: "A heading followed
+>      directly by one which ends its section encloses only itself."
+>    * What's wrong: everywhere else in the bullet, a fragment encloses. The
+>      sentence means a fragment whose tag is in such a heading. I suggested this
+>      wording in round 1, so the slip is mine. A reader can work it out from
+>      "Placing the tag in a heading" three sentences earlier.
+>    * Evidence: `R5` (`## A <fragment id="frag"></fragment>` followed directly
+>      by `## B`) gives `"<h2>A </h2>\n"`. `R6` (`### A ...` followed by `# B`)
+>      gives `"<h3>A </h3>\n"`. The behavior is as described.
+>    * Suggested fix: "A fragment in a heading followed directly by one which ends
+>      its section encloses only that heading."
+>
+> 2. **Trivial: Option 2's text is never "replaced by backlinks", and the Client
+>    doesn't replace it.**
+>    * Location: Rationale, Option 2 paragraph: "the enclosed text would be
+>      replaced by backlinks in the Client, or hoisted out of the tag".
+>    * What's wrong: `hydrate_dom` calls `hoist_fragment_content(&dom)` first
+>      ("Everything below treats a `<fragment>` as empty, so this comes first").
+>      So the enclosed text is always moved out of the tag. Backlinks then fill
+>      the empty tag, and the text is never replaced. The Server does this, in
+>      `hydrate_dom`, not the Client; the Client only shows the result. Because
+>      of the "or", a reader may think option 2 loses the text. The general
+>      section says it doesn't: "Any content placed here is moved after the
+>      fragment's closing tag".
+>    * Evidence (`zz_r2_option2`, `O4`):
+>      `Inline <fragment id="frag">enclosed *text*</fragment> end.` translates to
+>      `<p>Inline <fragment contenteditable=false id=frag></fragment>enclosed <em>text</em> end.`
+>      and saves back as
+>      `"Inline <fragment id=\"frag\"></fragment>enclosed *text* end.\n"`. The
+>      text survives, after the tag.
+>    * Suggested fix: "Option 2 contradicts the rule that a fragment has no
+>      content (see `<xref ref="cc-gKXTXIZnFm"></xref>`): the enclosed text is
+>      hoisted out of the tag, so the tag could never mark where the text ends."
+>
+> 3. **Trivial: the HTML-block failure in Option 2 also needs a blank line
+>    before the tag.**
+>    * Location: Rationale, Option 2 paragraph: "unless a blank line follows it,
+>      a line holding only `<fragment id="x">` starts an HTML block, so the
+>      Markdown after it is left unparsed, and saving escapes it."
+>    * What's wrong: an HTML block of this kind can't interrupt a paragraph. If
+>      the tag's line directly follows a paragraph line, it is inline HTML in
+>      that paragraph. The Markdown after it is then parsed, and nothing is
+>      escaped. The paragraph's conclusion, "fragile", still holds, because that
+>      form changes the source differently. The stated condition is incomplete;
+>      I suggested it in round 1.
+>    * Evidence (`zz_r2_option2`):
+>      * `O1`: `"Before.\n\n<fragment id=\"frag\">\n*emph* text\n</fragment>\n\nAfter *b*.\n"`
+>        translates to
+>        `<p>Before.</p><fragment contenteditable=false id=frag></fragment> *emph* text <p>...`
+>        and saves as
+>        `"Before.\n\n<fragment id=\"frag\"></fragment> \\*emph\\* text\n\nAfter *b*.\n"`.
+>        This is the case the Rationale describes, and the claim holds.
+>      * `O3`: `"Before.\n<fragment id=\"frag\">\n*emph* text\n</fragment>\n\nAfter *b*.\n"`
+>        translates to
+>        `<p>Before. <fragment contenteditable=false id=frag></fragment> <em>emph</em> text<p>...`
+>        and saves as
+>        `"Before. <fragment id=\"frag\"></fragment> *emph* text\n\nAfter *b*.\n"`.
+>        The Markdown is parsed and not escaped, but the lines are joined into
+>        one.
+>    * Suggested fix: "It is also fragile in Markdown: on a line of its own after
+>      a blank line, `<fragment id="x">` starts an HTML block, so unless another
+>      blank line follows it, the Markdown after it is left unparsed, and saving
+>      escapes it."
+>
+> 4. **Trivial: "a `following` count ... shifts" suggests that the count
+>    adjusts.**
+>    * Location: Rationale, cost paragraph: "a `following` count, as in a source
+>      file, shifts when blocks are inserted in its range."
+>    * What's wrong: the count stays the same. The blocks it encloses change: an
+>      inserted block pushes the last enclosed block out. "Shifts" can be read as
+>      the count adjusting itself, which is the opposite of the cost meant.
+>      "Details" says the same thing correctly ("`following` also works, but
+>      needs updating as the section grows").
+>    * Evidence: `R10`
+>      (`P <fragment id="frag" following="1"></fragment>`, `One.`, `Two.`) gives
+>      `"<p>P </p>\n<p>One.</p>\n"`. `R11`, the same with `New.` inserted after
+>      the tag, gives `"<p>P </p>\n<p>New.</p>\n"`. `One.` drops out.
+>    * Suggested fix: "and that a `following` count, as in a source file, must be
+>      updated when blocks are inserted in its range."
+>
+> Verified claims
+> ---------------
+>
+> Each claim below was checked against the code and, where marked, by a test's
+> output:
+>
+> * Intro: a Markdown document's blocks are the top-level elements of its
+>   rendered HTML. `hydrate_html` takes `get_dom_root(&dom).children` after
+>   `hydrate_dom`, so this is after hoisting and before the gather lists are
+>   inserted. The kinds listed are each one block: `R14` (`following="5"`)
+>   stores `<p>`, `<blockquote>`, `<pre>`, `<table>`, `<hr>` and `<div>`, and not
+>   `Out.`.
+> * Default rule: the fragment runs from the block holding the tag to the next
+>   heading of the same or a higher level, and subsections join it (`R1`:
+>   `"<h2>A </h2>\n<p>One.</p>\n<h3>Sub</h3>\n<p>Two.</p>\n"`, which stops before
+>   `## B`). "Current section" is the innermost one (`R8`: a tag under `###`
+>   gives `"<p>P1 </p>\n<p>P2.</p>\n"`). Blocks before the tag are excluded
+>   (`R7`: `"<p>P </p>\n<p>After.</p>\n<h3>Sub</h3>\n<p>S.</p>\n"`).
+> * Default rule: a tag in a heading encloses that heading first, then its
+>   section, because `top_level[..=start]` includes the heading, which sets the
+>   section level (`R1`, `O5`).
+> * Default rule: before the first heading, every heading ends the fragment
+>   (`unwrap_or(6)`; `R4` stops at `######`). With no closing heading, the
+>   fragment runs to the end of the document (`R2`, `R3`). A heading followed
+>   directly by a closing heading encloses only itself (`R5`, `R6`; see
+>   finding 1).
+> * `following="n"` rule: the tag's block and the next `n` elements, and a heading
+>   doesn't stop the count (`R9`:
+>   `"<h2>A </h2>\n<h1>H1</h1>\n<h2>H2</h2>\n<p>P.</p>\n"`).
+> * Rationale: option 1 (the section with subsections) is what a tag in a heading
+>   gets (`R1`). Paragraphs added after the tag join, and those before it don't
+>   (`R7`). A gather subsection enclosed by default makes the content an error
+>   (`R12`, `R13`: `"<span class=\"cc-error\">a fragment may not contain a gather element</span>"`).
+> * Rationale: the empty tag survives the save round trip (`O5`:
+>   `"Parsing <fragment id=\"frag\"></fragment>\n----...\n\nText.\n"`). Hoisting
+>   moves content out of a tag (`O2`, `O4`). The tight form of option 2 is left
+>   unparsed and escaped on save (`O1`).
+> * Rationale: source fragments also begin at the tag's block and have no end
+>   tag, and `following` counts after that block (`following.unwrap_or(1)` in
+>   `hydrating_walk_node`). This matches the general section.
+> * Contradictions: none with "Details", "Rendering a fragment's content" or
+>   "Testing". The cost paragraph's "'Details' above gives the remedy" matches the
+>   last bullet of this section's "Details".
+>
+> Verdict
+> -------
+>
+> Accept. The rules and the Rationale match the implementation, and the round 1
+> fixes are correct. The four trivial findings are optional wording fixes. Two
+> of them correct wording I suggested in round 1.
+>
+> Summary: 4 findings (0 errors, 0 omissions, 4 trivial)
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 2 | No errors or omissions; the `FragmentHydration::following` doc covers the unused `Some(0)` of an unparsable value; a whole number too large for a `usize` clamps instead of being called not a whole number, with a test |
+| 2 | 1 | One error: the overflow arm also clamped values such as `99999999999999999999x`, since the parser reports an overflow before reading the rest; guarded with an all-digits check and tested |
+| 3 | 1 | No errors or omissions; the round 2 fix confirmed for signs, non-ASCII digits and source files; the overflow test given spaces and a `+` sign |
+
+#### Last implementation review
+
+Prompting Claude Opus 5.5 (a Claude Code agent started with no prior context,
+working in its own git worktree) with `Review the implementation of the
+following attribute for fragments in Markdown documents, writing findings to
+impl-review-r3.md.` produced the following output. The prompt also named the
+code and tests under review, and went on to say that this is round 3 and what
+rounds 1 and 2 changed, to verify round 2's fix first (including signs,
+non-ASCII digits and source files), to check the code against the "Fragments in
+Markdown documents" and "Fragments and gather elements" sections and
+`AGENTS.md`, to verify each finding with throwaway tests and edit no other
+file, to report only findings which would change behavior, make a test pass or
+fail wrongly, or mislead a reader and label smaller ones trivial, and to give
+the format of the review. Its one trivial finding was applied, so nothing is
+struck through.
+
+> Implementation review, round 3: `following` in Markdown fragments
+> =================================================================
+>
+> Scope
+> -----
+>
+> Commit reviewed: `9a985e2` (branch `markdown-fragments`), in the worktree
+> `wt-impl`. That commit applies round 2's one error. The review covers it and
+> then the whole scope again.
+>
+> Checked in `server/src/processing.rs`:
+>
+> * The parsing of `following` in the `<fragment>` branch of `hydrating_walk_node`
+>   (lines 2841-2878). This includes the new binding `count = following.trim()`
+>   (line 2850), the guarded `IntErrorKind::PosOverflow` arm and its comment
+>   (lines 2853-2868), and the computation of `end` with
+>   `saturating_add(following.unwrap_or(1))` (line 2893).
+> * The `FragmentHydration::following` field and its doc (line 2794).
+> * `markdown_fragment_range`'s `following` branch (line 2352) and its call from
+>   `render_markdown_fragment_content` (line 2300). Also its dispatch from
+>   `store_fragment_contents`: a fragment with `error` set never reaches either
+>   renderer.
+> * The removal of `is_markdown`. `hydrate_dom` (line 1717) and `WalkContext`
+>   (line 2749) have no such parameter or field. Both callers (lines 1098 and
+>   1704) match the signature. The only remaining `is_markdown` is an unrelated
+>   local in `translation.rs`.
+>
+> Checked in `server/src/processing/tests.rs`: `test_markdown_fragment_section`,
+> `_mid_section`, `_before_first_heading`, `_following`, `_following_values`
+> (with its new error value), `_contains_gather`, `_gathered`, and the helpers
+> `markdown_fragment_content` and `markdown_fragment_contents`. I also checked
+> `test_hydrate_fragment_following_overflow`, the source-file counterpart.
+>
+> I compared these against the following:
+>
+> * `cache-spec.md`, `cc-ZszaFgeYb4`: the default section rule, the
+>   `following="n"` rule, Details, and "Rendering a fragment's content".
+> * `cache-spec.md`, `cc-gKXTXIZnFm`: "`following` must be a whole number",
+>   `following="0"` valid, clamping, and "If the `following` value cannot be
+>   parsed to a whole number, an error message replaces the fragment content".
+> * The commenting rules in `AGENTS.md`: what to comment, no history, and 80-column
+>   wrapping.
+>
+> Method:
+>
+> * Read the diff of `9a985e2` and the code in scope.
+> * Appended a throwaway test to `tests.rs` and ran it with `--nocapture`. It
+>   printed each fragment's cached content for these `following` values:
+>   * In Markdown:
+>     * Sign cases: `"+"`, `"++1"`, `"++18446744073709551616"`,
+>       `"+-18446744073709551616"`, `"-18446744073709551616"`,
+>       `"-99999999999999999999"`, `"-0"`, `"+0"`.
+>     * Non-ASCII digits: an Arabic-Indic `"٣"`, a full-width `"１"`, and each
+>       appended to an overflowing value.
+>     * Overflow followed by something else: `"18446744073709551616+"`,
+>       `"99999999999999999999.5"`, `"99999999999999999999 1"`, and
+>       `"1844674407370955161 6"`.
+>     * Valid values: `"18446744073709551616"`, `" +18446744073709551616 "`, 30
+>       digits with leading zeros, the overflow wrapped in no-break spaces,
+>       `usize::MAX`, and `"2"`.
+>   * In a source file: `"1"`, `"18446744073709551616"`,
+>     `"99999999999999999999x"`, `"-99999999999999999999"`, `"+"`, and
+>     `"++18446744073709551616"`. Also `"+18446744073709551616"` with a gather
+>     element in a later block.
+>   * Then restored `tests.rs` with `git checkout -- server/src/processing/tests.rs`.
+> * `cargo test --lib processing::`: 111 passed, 0 failed.
+> * `cargo test --lib fragment_following`: 6 passed.
+> * `cargo test --lib test_markdown_fragment`: 22 passed.
+> * `cargo fmt --check`: clean.
+> * `cargo clippy --all-targets`: none of the warnings is in the scoped code. They
+>   are the same as in round 2: `map(_).unwrap_or_default()` at
+>   `processing.rs:2421` and `:2934` (the second is the `data-gather` parsing,
+>   which moved down 13 lines because the arm grew), plus `webserver.rs:2023` and
+>   the unused `tracing-subscriber`.
+> * Measured every line in lines 2836-2878: the only lines over 80 columns are
+>   code formatted by `rustfmt` (2847, 2865, 2872). No comment exceeds 80 columns.
+>
+> `git status` is clean.
+>
+> Summary
+> -------
+>
+> The round 2 fix is correct and complete. An overflowing value is now clamped
+> only when the trimmed value is all ASCII digits after one optional `+`. Every
+> other value gives the "must be a whole number" error the spec requires. That
+> covers a lone `+`, a doubled sign, a `-` sign, non-ASCII digits, and a non-digit
+> after an overflow. It holds in Markdown documents and in source files, since
+> the parsing is shared. Valid overflows still clamp, and a source-file fragment
+> that is clamped this way still reports a gather element at the end of the file.
+> The new comment on the arm describes the guard accurately and records the
+> parser behavior that makes it necessary, without history. The new test value
+> fails on the pre-fix code: round 2 recorded that code clamping
+> `"99999999999999999999x"` to the end of the document.
+>
+> The rest of the scope is unchanged since round 2 and still matches the spec. I
+> found one trivial gap in test coverage and nothing else.
+>
+> Round 2 follow-up
+> -----------------
+>
+> | Round 2 finding | Status |
+> | --------------- | ------ |
+> | 1. Error: an overflowing value that isn't a whole number is clamped instead of reported as an error | Fixed, as suggested. The guard at lines 2859-2865 requires all ASCII digits after an optional `+`. `"99999999999999999999x"` is in the error list of `test_markdown_fragment_following_values` (line 3666), with a comment saying why it's there. The comment on the arm now matches what the code checks. Every invalid edge case listed under Method gives the error, and the valid overflows still clamp; see the output below. |
+>
+> Selected output of the throwaway test (the error `<span>` is shortened to
+> `ERROR`, and the source-file lines show whether `let b = 2;` and the doc block
+> `Mid.` after it were enclosed):
+>
+> ```
+> REVIEW md "-99999999999999999999": ERROR ("-99999999999999999999")
+> REVIEW md "18446744073709551616٣": ERROR ("18446744073709551616٣")
+> REVIEW md "99999999999999999999１": ERROR ("99999999999999999999１")
+> REVIEW md "18446744073709551616+": ERROR ("18446744073709551616+")
+> REVIEW md "99999999999999999999 1": ERROR ("99999999999999999999 1")
+> REVIEW md "000000000018446744073709551616": "<p>One.</p>\n<p>Two.</p>\n<p>Three.</p>\n"
+> REVIEW md "\u{a0}18446744073709551616\u{a0}": "<p>One.</p>\n<p>Two.</p>\n<p>Three.</p>\n"
+> REVIEW src "18446744073709551616": ok; has b: true, has Mid: true
+> REVIEW src "99999999999999999999x": ERROR ("99999999999999999999x")
+> REVIEW src "-99999999999999999999": ERROR ("-99999999999999999999")
+> REVIEW src+gather: <span class="cc-error">a fragment may not contain a gather element</span>
+> ```
+>
+> Errors
+> ------
+>
+> None.
+>
+> Omissions and inaccuracies
+> --------------------------
+>
+> None.
+>
+> Trivial
+> -------
+>
+> 1. **The `+` branch of the overflow guard is untested.**
+>
+>    * Location: `processing.rs`, the `.strip_prefix('+').unwrap_or(count)` in the
+>      `PosOverflow` guard (lines 2861-2862). Tests:
+>      `test_markdown_fragment_following` (line 3384) and
+>      `test_markdown_fragment_following_values` (line 3662).
+>    * What's wrong: the only overflowing whole number in the tests is
+>      `"18446744073709551616"`, which has no sign. If the `strip_prefix('+')`
+>      call were dropped, `"+18446744073709551616"` would become an error while
+>      `"+5"` still parses. All tests would still pass. The code is correct today,
+>      so this only matters for a later regression.
+>    * Evidence (throwaway test, current code):
+>
+>      ```
+>      REVIEW md " +18446744073709551616 ": "<p>One.</p>\n<p>Two.</p>\n<p>Three.</p>\n"
+>      REVIEW md "+0": "<p>One.</p>\n"
+>      REVIEW md "+": "<span class=\"cc-error\">the \"following\" attribute (\"+\") must be a whole number</span>"
+>      REVIEW md "++18446744073709551616": "<span class=\"cc-error\">the \"following\" attribute (\"++18446744073709551616\") must be a whole number</span>"
+>      ```
+>
+>    * Suggested fix (optional): change the overflow case in
+>      `test_markdown_fragment_following` to `" +18446744073709551616 "`. That
+>      one value exercises the trim, the sign, and the clamp.
+>
+> Verdict
+> -------
+>
+> Approve. The round 2 error is fixed exactly as suggested. The fix gives the
+> spec's error for every non-whole-number value tried, and it still clamps
+> genuine whole numbers in both Markdown documents and source files. The tests in
+> scope pass, and `fmt` and `clippy` report nothing in the scoped code. The
+> `following` implementation, its comments, its tests, and the `is_markdown`
+> removal match `cc-ZszaFgeYb4`, `cc-gKXTXIZnFm`, and the `AGENTS.md` commenting
+> rules. The one trivial item is optional.
+>
+> Summary: 1 finding (0 errors, 0 omissions, 1 trivial)
+
 ### Nurlybek Orynbassar
 
 GitHub userid: noxfurry
