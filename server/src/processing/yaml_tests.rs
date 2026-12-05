@@ -191,18 +191,43 @@ fn test_yaml_12_preceded_metadata_like_text() {
 #[test]
 fn test_yaml_13_permitted_preceding_content() {
     let ordinary = html_to_md("<!-- c --> <p>x</p>").unwrap();
+    assert_eq!(ordinary, "<!-- c -->\n\nx\n");
     assert_eq!(
         html_to_md(&format!("<!-- c --> {}<p>x</p>", yaml("a"))).unwrap(),
         format!("---\na\n---\n\n{ordinary}")
+    );
+
+    let adjacent_text = "tail<p>x</p>";
+    assert_eq!(
+        html_to_md(&format!("{}{}", yaml("a"), adjacent_text)).unwrap(),
+        format!("---\na\n---\n\n{}", html_to_md(adjacent_text).unwrap())
     );
 }
 
 #[test]
 fn test_yaml_14_doctype_and_bom() {
-    assert_eq!(
-        html_to_md(&format!("\u{FEFF}<!doctype html>{}", yaml("a"))).unwrap(),
-        "---\na\n---\n"
-    );
+    for html in [
+        format!("\u{FEFF}<!doctype html>{}", yaml("a")),
+        format!("<!doctype html>\u{FEFF}{}", yaml("a")),
+    ] {
+        assert_eq!(html_to_md(&html).unwrap(), "---\na\n---\n");
+    }
+    for html in [
+        format!("<!-- c -->\u{FEFF}{}", yaml("a")),
+        format!("\u{FEFF}<!-- c -->{}", yaml("a")),
+    ] {
+        let markdown = html_to_md(&html).unwrap();
+        assert!(markdown.starts_with("---\na\n---\n"));
+        assert!(markdown.contains("<!-- c -->"));
+    }
+    assert!(is_yaml_error(&html_to_md(&format!(
+        "<!-- c -->\u{FEFF}\u{FEFF}{}",
+        yaml("a")
+    ))));
+    assert!(is_yaml_error(&html_to_md(&format!(
+        "<p>x</p>\u{FEFF}{}",
+        yaml("a")
+    ))));
 }
 
 #[test]
@@ -237,13 +262,10 @@ fn test_yaml_18_additional_yaml_element() {
 
 #[test]
 fn test_yaml_19_non_matching_type() {
-    for html in [
-        r#"<script type="APPLICATION/YAML">a</script>"#,
-        r#"<script type="application/yaml ">a</script>"#,
-    ] {
-        let markdown = html_to_md(html).unwrap();
-        assert!(!markdown.starts_with("---\n"), "{markdown:?}");
-    }
+    let uppercase = r#"<script type="APPLICATION/YAML">a</script>"#;
+    let whitespace = r#"<script type="application/yaml ">a</script>"#;
+    assert_eq!(html_to_md(uppercase).unwrap(), format!("{uppercase}\n"));
+    assert_eq!(html_to_md(whitespace).unwrap(), format!("{whitespace}\n"));
 }
 
 #[test]
@@ -261,13 +283,68 @@ fn test_yaml_21_crlf_payload() {
 }
 
 #[test]
+fn test_yaml_mixed_payload_line_endings() {
+    for (payload, expected) in [
+        ("a\r\nb", "---\na\nb\n---\n"),
+        ("a\rb", "---\na\nb\n---\n"),
+        ("a\r\nb\rc\n", "---\na\nb\nc\n---\n"),
+        ("a", "---\na\n---\n"),
+        ("a\n", "---\na\n---\n"),
+    ] {
+        assert_eq!(html_to_md(&yaml(payload)).unwrap(), expected);
+    }
+}
+
+#[test]
+fn test_yaml_markdown_mixed_line_endings() {
+    for markdown in [
+        "---\r\nname: demo\r\n---\r\n\r\nBody\r\n",
+        "---\rname: demo\r---\r\rBody\r",
+        "---\r\nname: demo\r---\n\nBody\n",
+    ] {
+        assert_eq!(
+            round_trip(markdown),
+            "---\nname: demo\n---\n\nBody\n",
+            "markdown {markdown:?}"
+        );
+    }
+}
+
+#[test]
 fn test_yaml_22_internal_and_trailing_boundaries() {
     assert_eq!(html_to_md(&yaml("a\n\nb\n")).unwrap(), "---\na\n\nb\n---\n");
 }
 
 #[test]
 fn test_yaml_23_blank_first_payload_line() {
-    assert!(is_yaml_error(&html_to_md(&yaml("\na"))));
+    for payload in ["\na", " \na", "\t\na", " \t\n a", "\r\na", "\ra"] {
+        assert!(
+            is_yaml_error(&html_to_md(&yaml(payload))),
+            "payload {payload:?} should be rejected"
+        );
+    }
+}
+
+#[test]
+fn test_yaml_dom_namespace_and_attribute_variants() {
+    for html in [
+        r#"<SCRIPT TYPE=application/yaml>a</SCRIPT>"#,
+        r#"<script class="metadata" type="application/yaml" data-x="1">a</script>"#,
+        r#"<script type=application/yaml>a</script>"#,
+        r#"<script   type = application/yaml >a</script>"#,
+        r#"<script type="application/yaml" type="other">a</script>"#,
+    ] {
+        assert_eq!(html_to_md(html).unwrap(), "---\na\n---\n");
+    }
+    let duplicate_other = r#"<script type="other" type="application/yaml">a</script>"#;
+    assert_eq!(
+        html_to_md(duplicate_other).unwrap(),
+        "<script type=\"other\">a</script>\n"
+    );
+    assert_eq!(
+        html_to_md(r#"<svg><script type="application/yaml">a</script></svg>"#).unwrap(),
+        r#"<svg><script type="application/yaml">a</script></svg>"#.to_string() + "\n"
+    );
 }
 
 #[test]
@@ -279,6 +356,10 @@ fn test_yaml_24_empty_payload() {
 fn test_yaml_25_delimiter_like_payload_lines() {
     assert!(is_yaml_error(&html_to_md(&yaml("a\n---  \nb"))));
     assert!(is_yaml_error(&html_to_md(&yaml("a\n... \nc"))));
+    assert_eq!(
+        html_to_md(&yaml("a\n---\tb\n")).unwrap(),
+        "---\na\n---\tb\n---\n"
+    );
 }
 
 #[test]
@@ -394,7 +475,14 @@ fn test_yaml_foreign_namespace_script() {
 fn test_yaml_split_yaml_element() {
     assert_eq!(
         split_yaml_element(&format!("{}<p>x</p>", yaml("a\nb"))),
-        ("a\nb", "<p>x</p>")
+        ("a\nb".to_string(), "<p>x</p>".to_string())
     );
-    assert_eq!(split_yaml_element("<p>x</p>"), ("", "<p>x</p>"));
+    assert_eq!(
+        split_yaml_element("<p>x</p>"),
+        (String::new(), "<p>x</p>".to_string())
+    );
+    assert_eq!(
+        split_yaml_element(r#"<script class="x" TYPE=application/yaml>a</script><p>x</p>"#),
+        ("a".to_string(), "<p>x</p>".to_string())
+    );
 }

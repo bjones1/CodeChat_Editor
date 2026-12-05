@@ -268,12 +268,48 @@ let yamlElement = "";
 
 // Split `html` into its leading YAML element (if any) and the remaining HTML.
 const splitYamlElement = (html: string): [string, string] => {
-    const match = /^<script type="application\/yaml">[^]*?<\/script>/.exec(
-        html,
-    );
-    return match === null
-        ? ["", html]
-        : [match[0], html.slice(match[0].length)];
+    const document = new DOMParser().parseFromString(html, "text/html");
+    let bomSeen = false;
+    let yamlElement: Element | null = null;
+    for (const child of document.body.childNodes) {
+        if (child instanceof Comment) {
+            continue;
+        }
+        if (child instanceof Text) {
+            let prefixOnly = true;
+            for (const character of child.textContent ?? "") {
+                if (character === "\uFEFF") {
+                    if (bomSeen) {
+                        prefixOnly = false;
+                        break;
+                    }
+                    bomSeen = true;
+                } else if (!" \t\n\f\r".includes(character)) {
+                    prefixOnly = false;
+                    break;
+                }
+            }
+            if (!prefixOnly) {
+                break;
+            }
+            continue;
+        }
+        if (
+            child instanceof HTMLElement &&
+            child.namespaceURI === "http://www.w3.org/1999/xhtml" &&
+            child.localName === "script" &&
+            child.getAttributeNS(null, "type") === "application/yaml"
+        ) {
+            yamlElement = child;
+        }
+        break;
+    }
+    if (yamlElement === null) {
+        return ["", html];
+    }
+    const yamlHtml = yamlElement.outerHTML;
+    yamlElement.remove();
+    return [yamlHtml, document.body.innerHTML];
 };
 
 // For debugging, allow the extension or server to run this routine by sending

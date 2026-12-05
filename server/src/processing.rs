@@ -547,17 +547,21 @@ pub fn codechat_for_web_to_source(
 // See the
 // [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
 //
-// True if this node is a YAML element: an HTML `<script>` whose `type` is
-// exactly `application/yaml`.
-fn is_yaml_element(node: &Rc<Node>) -> bool {
+// True if this node is an HTML `<script>` whose `type` attribute exactly
+// equals `application/yaml`.
+fn is_yaml_element(
+    // The parsed DOM node to inspect.
+    node: &Rc<Node>,
+) -> bool {
     match &node.data {
         NodeData::Element { name, attrs, .. } => {
             name.ns == ns!(html)
                 && &*name.local == "script"
-                && attrs
-                    .borrow()
-                    .iter()
-                    .any(|attr| &*attr.name.local == "type" && &*attr.value == "application/yaml")
+                && attrs.borrow().iter().any(|attr| {
+                    &*attr.name.ns == ""
+                        && &*attr.name.local == "type"
+                        && &*attr.value == "application/yaml"
+                })
         }
         _ => false,
     }
@@ -570,18 +574,73 @@ fn contains_yaml_element(node: &Rc<Node>) -> bool {
 
 /// Split a Markdown document's HTML into the payload of the YAML element which
 /// `markdown_document_to_html` places at its start (empty if there's none) and
-/// the remaining HTML. The Client keeps this element out of TinyMCE, so its DOM
-/// locations refer to the remaining HTML.
+/// the remaining HTML. Recognition uses the parsed DOM so tag and attribute
+/// spelling follows HTML parsing.
 #[must_use]
-pub fn split_yaml_element(html: &str) -> (&str, &str) {
-    const OPEN: &str = r#"<script type="application/yaml">"#;
-    const CLOSE: &str = "</script>";
-    if let Some(after_open) = html.strip_prefix(OPEN)
-        && let Some(end) = after_open.find(CLOSE)
-    {
-        return (&after_open[..end], &after_open[end + CLOSE.len()..]);
+pub fn split_yaml_element(
+    // The HTML to inspect and split.
+    html: &str,
+) -> (String, String) {
+    let Ok(document) = html_to_dom(html, None) else {
+        return (String::new(), html.to_string());
+    };
+    let root = get_dom_root(&document);
+    let mut bom_seen = false;
+    let mut repeated_bom = false;
+    let mut recognized_index = None;
+    for (index, child) in root.children.borrow().iter().enumerate() {
+        match &child.data {
+            NodeData::Comment { .. } | NodeData::Doctype { .. } => {}
+            NodeData::Text { contents } => {
+                let text = contents.borrow();
+                for character in text.chars() {
+                    match character {
+                        '\u{FEFF}' => {
+                            if bom_seen {
+                                repeated_bom = true;
+                            }
+                            bom_seen = true;
+                        }
+                        '\t' | '\n' | '\x0C' | '\r' | ' ' => {}
+                        _ => {
+                            recognized_index = Some(index);
+                            break;
+                        }
+                    }
+                }
+                if repeated_bom {
+                    recognized_index = None;
+                    break;
+                }
+                if recognized_index.is_some() {
+                    break;
+                }
+            }
+            _ => {
+                recognized_index = Some(index);
+                break;
+            }
+        }
     }
-    ("", html)
+    let Some(index) = recognized_index else {
+        return (String::new(), html.to_string());
+    };
+    let yaml_element = root.children.borrow()[index].clone();
+    if !is_yaml_element(&yaml_element) {
+        return (String::new(), html.to_string());
+    }
+    let payload: String = yaml_element
+        .children
+        .borrow()
+        .iter()
+        .filter_map(|child| match &child.data {
+            NodeData::Text { contents } => Some(contents.borrow().to_string()),
+            _ => None,
+        })
+        .collect();
+    root.children.borrow_mut().remove(index);
+    let remaining = dom_to_html(&document).unwrap_or_else(|_| html.to_string());
+    (payload, remaining)
 }
 
 /// Remove the YAML element which begins a Markdown document's DOM, returning
@@ -597,28 +656,46 @@ fn take_front_matter(
         ))
     };
     let root = get_dom_root(document);
-    // Find the first node which isn't a comment, a doctype, or ASCII whitespace
-    // (which, in the first node, may follow a BOM).
-    let first_index = root
-        .children
-        .borrow()
-        .iter()
-        .enumerate()
-        .position(|(index, child)| match &child.data {
-            NodeData::Comment { .. } | NodeData::Doctype { .. } => false,
+    // Find the first node which isn't a comment, a doctype, ASCII whitespace,
+    // or a single BOM. A second BOM makes the leading prefix invalid.
+    let mut bom_seen = false;
+    let mut repeated_bom = false;
+    let mut first_index = None;
+    for (index, child) in root.children.borrow().iter().enumerate() {
+        match &child.data {
+            NodeData::Comment { .. } | NodeData::Doctype { .. } => {}
             NodeData::Text { contents } => {
                 let text = contents.borrow();
-                let text = if index == 0 {
-                    text.strip_prefix('\u{FEFF}').unwrap_or(&text)
-                } else {
-                    &text
-                };
-                !text
-                    .chars()
-                    .all(|c| matches!(c, '\t' | '\n' | '\x0C' | '\r' | ' '))
+                let mut has_substantive_text = false;
+                for character in text.chars() {
+                    match character {
+                        '\u{FEFF}' => {
+                            if bom_seen {
+                                repeated_bom = true;
+                            }
+                            bom_seen = true;
+                        }
+                        '\t' | '\n' | '\x0C' | '\r' | ' ' => {}
+                        _ => {
+                            has_substantive_text = true;
+                            break;
+                        }
+                    }
+                }
+                if repeated_bom {
+                    break;
+                }
+                if has_substantive_text {
+                    first_index = Some(index);
+                    break;
+                }
             }
-            _ => true,
-        });
+            _ => {
+                first_index = Some(index);
+                break;
+            }
+        }
+    }
     let yaml_element = match first_index {
         Some(index) if is_yaml_element(&root.children.borrow()[index]) => {
             root.children.borrow_mut().remove(index)
@@ -1607,14 +1684,16 @@ fn markdown_to_html(markdown: &str) -> String {
 /// Return the YAML element (empty if there's no front matter) and the HTML of
 /// the rest of the document separately, since only the rest is sanitized.
 fn markdown_document_to_html(
+    // The Markdown document to convert.
     markdown: &str,
 ) -> Result<(String, String), SourceToCodeChatForWebError> {
+    let markdown = markdown.replace("\r\n", "\n").replace('\r', "\n");
     let mut events =
-        Parser::new_ext(markdown, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
+        Parser::new_ext(&markdown, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
     // Only a metadata block reported as the first event is front matter.
     let Some((Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)), _)) = events.next()
     else {
-        return Ok((String::new(), markdown_to_html(markdown)));
+        return Ok((String::new(), markdown_to_html(&markdown)));
     };
     let mut payload = String::new();
     let mut body = "";

@@ -37,6 +37,11 @@ Terms
   delimiters and their surrounding line terminators.
 * **YAML element**: an HTML `<script>` element whose `type` attribute exactly
   equals `application/yaml`, case-sensitive, with no surrounding whitespace.
+  The element must belong to the HTML namespace. The type attribute must belong
+  to the null namespace. Duplicate attributes, unquoted attributes, tag-name
+  case, and other attribute and namespace details follow the parsed DOM: the
+  HTML parser supplies the effective attributes, and namespaced attributes do
+  not match.
 
 Markdown to HTML
 ----------------
@@ -64,13 +69,21 @@ HTML to Markdown
 
 1. A matching element is a YAML element (see [Terms](#terms)). Extra attributes
    are allowed.
+   Duplicate `type` attributes are resolved by the HTML parser before
+   recognition. The effective null-namespace `type` attribute must exactly equal
+   `application/yaml`; an attribute in another namespace does not match.
 2. Recognize a matching element only at the start of the document. Comments,
    doctype declarations, ASCII whitespace (TAB, LF, FF, CR, SPACE), and a
    leading BOM may precede it; other preceding content means it is not at the
-   start.
+   start. Allow at most one BOM in the complete leading prefix. It may occur
+   at any position among comments, doctype declarations, and ASCII whitespace,
+   but repeated BOM characters reject recognition. Comments and declarations
+   do not reset or count as the BOM.
 3. A matching element in any other position, including any matching element in
    a doc block of a source file, and a second matching element, are explicit
    conversion errors. Never select or discard one silently.
+   A BOM after substantive text or after the document has already begun is not
+   leading-prefix content and therefore does not make a YAML element recognizable.
 4. Recognize and exclude elements on the parsed DOM before invoking the normal
    converter. Exclude exactly the recognized YAML element node from the HTML
    passed to the converter. Do not remove adjacent text nodes or comments. The
@@ -110,20 +123,31 @@ Preservation and error cases
 * Preserve payload characters and ordering, including indentation, spaces,
   comments, blank lines, non-ASCII text, and ampersands. Line endings follow
   the editor's existing handling (`eol_convert` in
-  `server/src/translation.rs`); reconstructed delimiter lines use LF.
+  `server/src/translation.rs`): LF and CRLF normalize to LF before HTML
+  reconstruction, bare CR normalizes to LF, and mixed line endings normalize
+  consistently to LF. Reconstructed Markdown delimiter lines always use LF;
+  when `EolType::Crlf` is selected for a source file, apply CRLF after the
+  payload and delimiters have been reconstructed.
 * An HTML payload whose first line is blank (empty or only spaces and tabs),
   including one starting with a line ending, is an explicit conversion error. An empty payload read from HTML is
   also an explicit conversion error.
 * The payload cannot contain a complete line consisting of `---` or `...`,
-  optionally followed by spaces. Both forms are closing delimiters; reconstructed
-  Markdown always uses the canonical `---` closing delimiter. A payload read
-  from HTML that contains such a line is an explicit conversion error.
+  optionally followed by ASCII spaces (U+0020). Tabs, other whitespace, and
+  text outside the complete line do not make it a closing delimiter. Both forms
+  are closing delimiters; reconstructed Markdown always uses the canonical
+  `---` closing delimiter. A payload read from HTML that contains such a line
+  is an explicit conversion error.
 * A front matter payload containing the case-insensitive sequence `</script`,
   the sequence `<!--`, or a NUL character cannot be represented in a script
   element: HTML parsing would end the element early, fail to end it, or replace
   NUL with U+FFFD. Markdown to HTML reports an
   explicit error through `SourceToCodeChatForWebError` instead of rendering the
   document, so the file is never saved without its front matter.
+  HTML-to-Markdown has no Markdown-to-HTML escape step: it preserves text in
+  the parsed script payload where the HTML parser makes it available, while
+  applying the NUL replacement and delimiter/blank-line rules above. A literal
+  `</script` cannot remain in a parsed script payload because it terminates the
+  element under HTML parsing.
 * HTML parsing of `type="application/yaml"` is exact and case-sensitive.
 * Do not reject a payload because it is invalid YAML. YAML validation is out of
   scope.

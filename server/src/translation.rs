@@ -1765,11 +1765,11 @@ impl TranslationTask {
 // (Windows style) line endings if `eol_type` requests it.
 fn eol_convert(s: String, eol_type: &EolType) -> String {
     if eol_type == &EolType::Crlf {
-        // There shouldn't be any Windows-style CRLFs -- but if there are,
-        // handle this nicely.
-        s.replace("\r\n", "\n").replace('\n', "\r\n")
+        s.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\n', "\r\n")
     } else {
-        s
+        s.replace("\r\n", "\n").replace('\r', "\n")
     }
 }
 
