@@ -2813,8 +2813,9 @@ struct FragmentHydration {
     /// document's fragment without one encloses the rest of its section.
     following: Option<usize>,
     /// When set, the fragment is in an error state detected during the walk (a
-    /// missing or invalid id, or an unparsable `following` attribute): the message replaces both the
-    /// hydrated tag content and the cached fragment content.
+    /// missing or invalid id, or an unparsable `following` attribute): the
+    /// message replaces both the hydrated tag content and the cached fragment
+    /// content.
     error: Option<String>,
     /// False when the fragment wasn't recorded in `FileFacts` (its id is
     /// missing, invalid, or auto-assigned during this pass), so no content may

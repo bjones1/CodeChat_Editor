@@ -2995,6 +2995,37 @@ fn test_markdown_fragment_extent() {
     }
 }
 
+// Verify the rules for top-level nodes other than elements: stray text counts
+// as a block, comments count as none and are kept only between enclosed blocks,
+// and duplicate ids share the first fragment's content.
+#[test]
+fn test_markdown_fragment_other_nodes() {
+    for (markdown, content) in [
+        (
+            "Start. <fragment id=\"f\" following=\"1\"></fragment>\n\n<div>a</div> tail\n\nEnd.\n",
+            "<p>Start. </p>\n<div>a</div>",
+        ),
+        (
+            "Start. <fragment id=\"f\" following=\"2\"></fragment>\n\n<div>a</div> tail\n\nEnd.\n",
+            "<p>Start. </p>\n<div>a</div> tail\n",
+        ),
+        (
+            "<!-- before -->\n\nA. <fragment id=\"f\" following=\"1\"></fragment>\n\n<!-- mid -->\n\nB.\n\n<!-- after -->\n\nC.\n",
+            "<p>A. </p>\n<!-- mid -->\n<p>B.</p>",
+        ),
+        (
+            "A. <fragment id=\"f\" following=\"0\"></fragment>\n\nB. <fragment id=\"f\" following=\"0\"></fragment>\n",
+            "<p>A. </p>",
+        ),
+    ] {
+        assert_eq!(
+            markdown_fragment_content(markdown, "f").as_deref(),
+            Some(content),
+            "{markdown}"
+        );
+    }
+}
+
 // Verify the examples in the cache spec's "Fragments in Markdown documents"
 // literally.
 #[test]

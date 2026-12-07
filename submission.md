@@ -130,15 +130,16 @@ that I deemed incorrect or irrelevant.
     fragment's `id`.
 
 
-Team member: Aruzhan Matzhan (GitHub: ar_matzhan)
--------------------------------------------------
+Team member: Aruzhan Matzhan (GitHub: belivinge-2; commits authored as ar_matzhan)
+------------------------------------------------------------------------------------
 
 ### Contribution (5 points)
 
 Wrote and revised the "Fragments in Markdown documents" section of
 `server/src/processing/cache-spec.md`, implemented it in
-`server/src/processing.rs` with Markdown fragment tests, and ran its two review
-rounds.
+`server/src/processing.rs` with Markdown fragment tests in
+`server/src/processing/tests.rs`, and ran the specification and implementation
+review rounds for it.
 
 ### Build and run check (5 points)
 
@@ -174,9 +175,9 @@ after it was rewritten and implemented on this branch.
 | ----- | -------- | ----------------- |
 | 1     | 9 (0 major, 3 medium, 4 minor, 2 nit); see `review.md`. Medium: the opening contradicted the details; it didn't say when blocks are counted relative to hydration; top-level non-element nodes and an unclosed `<fragment>` were undefined. | Named the source-file rules the section replaces and excluded Markdown in source-file doc blocks; computed boundaries before cache hydration; defined top-level text, unclosed tags, and comments; marked the intro and fragments section as source-file only; mentioned table cells; made the section an `h2`; wrote examples with full tags. |
 | 2     | 7 necessary (0 major, 1 medium, 4 minor, 2 nit), 5 optional; see below. Medium: saving an unclosed top-level `<fragment>` closes it, which may move a `following="0"` extent on reopening (unverified, no test). | Fixed finding 1 with option (a): a paragraph holding only `<fragment>` tags isn't a block. Corrected the phase order (after `<xref>` and backlink hydration, before gather lists); added the fragment-content cleaning rules to "HTML cleaning"; replaced "contributes nothing" and "verbatim"; defined a tag with no block after it; rewrote the Tests subsection. Also adopted the optional suggestions: updated stale comments, "ASCII whitespace", examples as separate documents, straight quotes. |
-| 3     | 5 necessary (0 major, 1 medium, 3 minor, 1 nit), 5 optional; see "Last review". All five checked and confirmed; findings 1 and 3 with a test. | Applied all five: a tag must be alone in its own paragraph (separated by blank lines), and a tag on a line next to paragraph text joins that paragraph; the no-heading fallback now says "at or before" and ends at the next heading; "as is" became "after cleaning", and the `contenteditable` cleaning rule is limited to `<span>` and `<xref>`; the Tests subsection describes what the tests cover instead of requiring a test per rule; the "Errors" wording now says a Markdown fragment is valid and an empty one shows only its "From …:" link. |
+| 3     | 5 necessary (0 major, 1 medium, 3 minor, 1 nit), 5 optional; see "Last specification review". All five checked and confirmed; findings 1 and 3 with a test. | Applied all five: a tag must be alone in its own paragraph (separated by blank lines), and a tag on a line next to paragraph text joins that paragraph; the no-heading fallback now says "at or before" and ends at the next heading; "as is" became "after cleaning", and the `contenteditable` cleaning rule is limited to `<span>` and `<xref>`; the Tests subsection describes what the tests cover instead of requiring a test per rule; the "Errors" wording now says a Markdown fragment is valid and an empty one shows only its "From …:" link. |
 
-### Last review (10 points)
+### Last specification review (10 points)
 
 Model: Claude Opus 5.5, run read-only. Effort: default (no separate effort
 setting was chosen). Input: the working-tree
@@ -257,6 +258,61 @@ Necessary findings: 5 (0 major, 1 medium, 3 minor, 1 nit). Optional: 5.
 | Round | Findings | Main changes recommended |
 | ----- | -------- | ------------------------ |
 | 1     | 5 necessary (0 major, 1 medium, 3 minor, 1 nit), 5 optional | Say "alone in its own paragraph" instead of "alone on its line"; make the no-heading fallback say "at or before"; replace "as is" with "after cleaning" and limit the `contenteditable` cleaning rule to `<span>`/`<xref>`; add the missing tests or relax "each rule needs a test"; fix the "Errors" wording. |
+
+
+### Implementation review rounds (10 points)
+
+The implementation reviewed is the Markdown fragment code in
+`server/src/processing.rs` (`FragmentSource`, `store_fragment_contents`,
+`render_markdown_fragment_content`, `holds_only_fragments`,
+`markdown_fragment_extent`, `heading_level`, `top_level_index`, `parent_of`,
+`nodes_outer_html`, and the `following` handling in `hydrating_walk_node`), the
+`Fragment` comments in `server/src/processing/cache.rs`, and
+`test_markdown_fragment_*` in `server/src/processing/tests.rs`, compared with
+the "Fragments in Markdown documents" section of the spec. Only one round has
+been run so far; I haven't yet repeated it until the findings were trivial.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 3 (0 major, 0 medium, 2 minor, 1 nit). Minor: a doc comment in `FragmentHydration::error` ran past the 80-column wrap; the spec's rules for stray top-level text, comments outside the enclosed blocks, and duplicate ids had no test. Nit: `parent_of` repeats the parent-reading idiom already in `insert_after`. | Re-wrapped the comment; added `test_markdown_fragment_other_nodes` (stray text as a block, comments before and after the enclosed blocks, duplicate ids) and a line about it in the spec's Tests subsection. The nit was left alone, since changing `insert_after` is outside this feature. After the changes `cargo nextest run --lib` passed 162 tests (1 skipped), and `cargo fmt --check` and `cargo clippy --all-targets` reported nothing. |
+
+### Last implementation review (10 points)
+
+Model and tool: Kasper, the command-line coding agent this repository's
+`AGENTS.md` is written for, working read-only on the code during the review
+(the edits above were made after it). The agent doesn't report which underlying
+model it runs on, so I can't name one here; replace this line with the model
+and effort setting if you rerun the review in a tool that shows them. This
+review is the only one so far, so it is also the last.
+
+Prompt: I didn't write a single reusable prompt for this round. I told the
+agent to run an implementation review of the Markdown fragment code now, and it
+interpreted that as: read the diff of `server/src/processing.rs`,
+`processing/cache.rs`, and `processing/tests.rs` against `main`, compare it to
+the spec section, run the Markdown fragment tests, `cargo fmt --check`, and
+`cargo clippy --all-targets`, and list problems.
+
+Output, condensed:
+
+1. **Minor: an over-long doc comment.** The `FragmentHydration::error` comment
+   in `server/src/processing.rs` was edited to remove the "fragment in a
+   Markdown document" case but one line was left longer than the file's
+   80-column wrap.
+2. **Minor: untested spec rules.** The spec requires that a top-level text node
+   which isn't whitespace-only counts as a block, that comments before the
+   first and after the last enclosed block are dropped, and that duplicate ids
+   share the first fragment's content. `test_markdown_fragment_*` didn't cover
+   them.
+3. **Nit: duplicated idiom.** `parent_of` repeats the `take` and `set` pair
+   which `insert_after` uses to read a node's parent without removing it.
+
+Checked and found consistent with the spec: the `following` default (the rest
+of the section for a Markdown document, 1 for a source file), the fallback
+level 7 before the first heading, rendering all contents before taking the
+cache lock so a serialization failure leaves the cache unchanged, the phase
+order in `hydrate_html` (store contents after `<xref>` hydration and before
+gather lists), and the gather-element-in-extent error. The six existing
+`test_markdown_fragment_*` tests passed.
 
 
 Team member: Dustin Johnson (GitHub: drj228)

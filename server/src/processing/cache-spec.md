@@ -452,7 +452,8 @@ a tag alone in its own paragraph (closed or not) and one with no block after it
 (`_extent`), errors, a tag in code, and an invalid `id` (`_errors`), a gather
 element in the extent, also nested and in the anchor block (`_gather`), raw HTML
 headings, a heading nested in a block quote, and a block added to a section
-(`_extent`, `_gathered`). Round-trip tests (`_round_trip`), including an
+(`_extent`, `_gathered`). Stray top-level text, comments outside the enclosed
+blocks, and duplicate ids are covered by `_other_nodes`. Round-trip tests (`_round_trip`), including an
 unclosed tag, go through the HTML-to-Markdown conversion on save, not only
 through hydration.
 
