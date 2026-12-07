@@ -1018,9 +1018,7 @@ pub fn source_to_codechat_for_web(
         },
         version,
         source: if lexer.language_lexer.lexer_name.as_str() == MARKDOWN_MODE {
-            // Document-only files are easy: just encode the contents. Fragments
-            // aren't supported in Markdown documents; `hydrate_html` reports
-            // them as errors.
+            // Document-only files are easy: just encode the contents.
             let dry_html = markdown_to_html(file_contents);
             let html = hydrate_html(&dry_html, file_path, &cache)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
@@ -1094,7 +1092,7 @@ pub fn source_to_codechat_for_web(
                 .count();
             let dom = doc_blocks_to_dom(&html, doc_block_count)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
-            let (dom, walk_context) = hydrate_dom(dom, file_path, &cache, false)
+            let (dom, walk_context) = hydrate_dom(dom, file_path, &cache)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
             // 4. Serialize and split on the separator, giving each doc block's
             //    hydrated HTML -- the form in which fragment contents are
@@ -1118,9 +1116,10 @@ pub fn source_to_codechat_for_web(
             //    outdated.
             store_fragment_contents(
                 &walk_context,
-                Some((&code_doc_block_arr, &doc_block_html)),
+                &FragmentSource::CodeDocBlocks(&code_doc_block_arr, &doc_block_html),
                 &cache,
-            );
+            )
+            .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
             // 6. Hydrate gather lists, now that every fragment's content --
             //    including those defined in this file -- is in the cache.
             hydrate_gathers(&walk_context, &cache)
@@ -1679,13 +1678,13 @@ fn contains_sentinel(
 /// Phases 1 and 2 update the cache, and each update may outdate other files;
 /// `Cache::mark_outdated` sees that every outdated file is re-rendered.
 ///
-/// This function runs all three phases for a Markdown document, where phase 2
-/// needs no doc block data (fragments aren't allowed in Markdown documents, so
-/// every fragment's content is an error message).
+/// This function runs all three phases for a Markdown document, whose fragments
+/// enclose top-level blocks of the DOM rather than code/doc blocks; see
+/// <xref ref="cc-JzLRfBr83U"></xref>.
 fn hydrate_html(html: &str, file: &Path, cache: &Arc<Mutex<Cache>>) -> io::Result<String> {
     let dom = nodes_to_dom(parse_doc_block(html)?)?;
-    let (dom, walk_context) = hydrate_dom(dom, file, cache, true)?;
-    store_fragment_contents(&walk_context, None, cache);
+    let (dom, walk_context) = hydrate_dom(dom, file, cache)?;
+    store_fragment_contents(&walk_context, &FragmentSource::Markdown(&dom), cache)?;
     hydrate_gathers(&walk_context, cache)?;
     dom_to_html(&dom)
 }
@@ -1703,8 +1702,6 @@ fn hydrate_dom(
     file: &Path,
     // The cache for the project containing this file.
     cache: &Arc<Mutex<Cache>>,
-    // True when this is a Markdown document, in which fragments aren't allowed.
-    is_markdown: bool,
     // The parsed, patched DOM plus the walk results needed by later phases.
 ) -> io::Result<(Rc<Node>, WalkContext)> {
     // Everything below treats a `<fragment>` as empty, so this comes first.
@@ -1740,7 +1737,6 @@ fn hydrate_dom(
     let mut walk_context = WalkContext {
         facts: FileFacts::default(),
         path,
-        is_markdown,
         auto_ids,
         doc_block_index: 0,
         xrefs: Vec::new(),
@@ -2073,41 +2069,212 @@ fn fragment_backlinks(
     Ok(children)
 }
 
+/// Where a file's fragments take their content from.
+enum FragmentSource<'a> {
+    /// A source file's code/doc blocks, paired with a map from the index of
+    /// each doc block in that slice to its hydrated HTML.
+    CodeDocBlocks(&'a [CodeDocBlock], &'a HashMap<usize, &'a str>),
+    /// A Markdown document's hydrated DOM, whose top-level nodes are its
+    /// blocks.
+    Markdown(&'a Rc<Node>),
+}
+
 /// Phase 2 of hydration: store each fragment's content in the cache, which
 /// marks the files containing gather elements listing changed fragments as
 /// outdated.
 fn store_fragment_contents(
     // The walk results from `hydrate_dom`.
     walk_context: &WalkContext,
-    // The file's code/doc blocks, paired with a map from the index of each doc
-    // block in that slice to its hydrated HTML. `None` for Markdown documents,
-    // where every fragment's content is an error message.
-    blocks: Option<(&[CodeDocBlock], &HashMap<usize, &str>)>,
+    // What the file's fragments enclose.
+    source: &FragmentSource,
     // The cache for the project containing this file.
     cache: &Arc<Mutex<Cache>>,
-) {
-    let mut cache_guard = cache.lock().unwrap();
-    // The ids whose content this pass has stored. Duplicates within this file
-    // share one entry in the cache, which holds the first in document order
-    // (see `Cache::commit_file`); storing each duplicate's content in turn
-    // would instead change that entry twice per pass, outdating every file
-    // which gathers the id each time this file is processed.
+    // An error only if a Markdown fragment's content can't be serialized; the
+    // cache is then left unchanged by this phase.
+) -> io::Result<()> {
+    // The ids whose content this pass stores. Duplicates within this file share
+    // one entry in the cache, which holds the first in document order (see
+    // `Cache::commit_file`); storing each duplicate's content in turn would
+    // instead change that entry twice per pass, outdating every file which
+    // gathers the id each time this file is processed.
     let mut stored_ids: HashSet<&str> = HashSet::new();
+    // Render every content before taking the lock, so that a failure leaves the
+    // cache alone.
+    let mut contents: Vec<(&str, String)> = Vec::new();
     for fragment in &walk_context.fragments {
         if !fragment.cached || !stored_ids.insert(&fragment.id) {
             continue;
         }
         let content = if let Some(message) = &fragment.error {
             error_html(message)
-        } else if let Some((code_doc_blocks, chunks)) = blocks {
-            render_fragment_content(fragment, walk_context, code_doc_blocks, chunks)
         } else {
-            // Unreachable: every fragment in a Markdown document has its
-            // `error` set during the walk.
-            error_html("fragments are not allowed in Markdown documents")
+            match source {
+                FragmentSource::CodeDocBlocks(code_doc_blocks, chunks) => {
+                    render_fragment_content(fragment, walk_context, code_doc_blocks, chunks)
+                }
+                FragmentSource::Markdown(dom) => {
+                    render_markdown_fragment_content(fragment, walk_context, dom)?
+                }
+            }
         };
-        cache_guard.update_fragment_content(&walk_context.path, &fragment.id, content);
+        contents.push((&fragment.id, content));
     }
+    let mut cache_guard = cache.lock().unwrap();
+    for (id, content) in contents {
+        cache_guard.update_fragment_content(&walk_context.path, id, content);
+    }
+    Ok(())
+}
+
+/// Render one fragment of a Markdown document: the cleaned HTML of the
+/// top-level blocks it encloses, per <xref ref="cc-JzLRfBr83U"></xref>. Its
+/// cross-references and math are already hydrated, while gather lists aren't
+/// yet inserted; the cleaning removes every `<fragment>` with its backlinks.
+fn render_markdown_fragment_content(
+    // The fragment to render.
+    fragment: &FragmentHydration,
+    // The walk results, which locate the document's gather elements.
+    walk_context: &WalkContext,
+    // The document's DOM, as `hydrate_dom` returned it.
+    dom: &Rc<Node>,
+    // The fragment's content, rendered as HTML.
+) -> io::Result<String> {
+    let root = get_dom_root(dom);
+    let children = root.children.borrow();
+    let Some((first, last)) = markdown_fragment_extent(fragment, &root, &children) else {
+        return Ok(String::new());
+    };
+    // A fragment may not contain a gather element, even a nested one; see
+    // `render_fragment_content`.
+    if walk_context.gathers.iter().any(|gather| {
+        top_level_index(gather, &root, &children)
+            .is_some_and(|index| (first..=last).contains(&index))
+    }) {
+        return Ok(error_html("a fragment may not contain a gather element"));
+    }
+    let enclosed: Vec<Rc<Node>> = children[first..=last]
+        .iter()
+        .filter(|child| !holds_only_fragments(child))
+        .cloned()
+        .collect();
+    let html = nodes_outer_html(&enclosed)?;
+    Ok(CLEAN_FRAGMENT_HTML.clean(&html).to_string())
+}
+
+/// True for a paragraph holding only `<fragment>` tags and whitespace, as a
+/// tag alone on its line produces, both as written and after a save closes an
+/// unclosed tag. Such a paragraph isn't a block, and isn't part of the content.
+fn holds_only_fragments(node: &Rc<Node>) -> bool {
+    get_node_tag_name(node) == Some("p")
+        && node
+            .children
+            .borrow()
+            .iter()
+            .all(|child| match &child.data {
+                NodeData::Element { .. } => get_node_tag_name(child) == Some("fragment"),
+                NodeData::Text { contents } => contents.borrow().trim_ascii().is_empty(),
+                _ => false,
+            })
+}
+
+/// Find the top-level nodes a Markdown document's fragment encloses, as the
+/// indices of the first and last in `children`; `None` if it encloses nothing.
+/// A *block* is a top-level element, other than a `<fragment>` or a paragraph
+/// holding only `<fragment>` tags, or a top-level text node holding more than
+/// whitespace; comments and whitespace between blocks are carried along, but
+/// not counted. A fragment whose tag isn't in a block (a tag alone on its line,
+/// closed or not) begins with the next block.
+fn markdown_fragment_extent(
+    // The fragment.
+    fragment: &FragmentHydration,
+    // The DOM's root element.
+    root: &Rc<Node>,
+    // The root's children.
+    children: &[Rc<Node>],
+    // The indices into `children` of the first and last enclosed nodes.
+) -> Option<(usize, usize)> {
+    let blocks: Vec<usize> = children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| match &child.data {
+            NodeData::Element { .. } => {
+                get_node_tag_name(child) != Some("fragment") && !holds_only_fragments(child)
+            }
+            NodeData::Text { contents } => !contents.borrow().trim_ascii().is_empty(),
+            _ => false,
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let tag_index = top_level_index(&fragment.node, root, children)?;
+    let anchor = blocks.iter().position(|&index| index >= tag_index)?;
+    let block_level = |block: usize| heading_level(&children[blocks[block]]);
+    let last = if let Some(following) = fragment.following {
+        anchor.saturating_add(following).min(blocks.len() - 1)
+    } else {
+        // The level of the section holding the anchor block, or 7 (so that any
+        // heading ends it) before the document's first heading.
+        let level = (0..=anchor).rev().find_map(block_level).unwrap_or(7);
+        (anchor + 1..blocks.len())
+            .find(|&block| block_level(block).is_some_and(|other| other <= level))
+            .map_or(blocks.len() - 1, |block| block - 1)
+    };
+    Some((blocks[anchor], blocks[last]))
+}
+
+/// The level of a heading element (1 for `<h1>`), or `None` for any other node.
+fn heading_level(node: &Rc<Node>) -> Option<usize> {
+    match get_node_tag_name(node)? {
+        "h1" => Some(1),
+        "h2" => Some(2),
+        "h3" => Some(3),
+        "h4" => Some(4),
+        "h5" => Some(5),
+        "h6" => Some(6),
+        _ => None,
+    }
+}
+
+/// The index in `children` of the top-level node which is or contains `node`;
+/// `None` if `node` isn't in the tree under `root`.
+fn top_level_index(
+    // The node to locate.
+    node: &Rc<Node>,
+    // The DOM's root element.
+    root: &Rc<Node>,
+    // The root's children.
+    children: &[Rc<Node>],
+) -> Option<usize> {
+    let mut current = node.clone();
+    loop {
+        let parent = parent_of(&current)?;
+        if Rc::ptr_eq(&parent, root) {
+            return children
+                .iter()
+                .position(|child| Rc::ptr_eq(child, &current));
+        }
+        current = parent;
+    }
+}
+
+/// A node's parent, if it has one.
+fn parent_of(node: &Rc<Node>) -> Option<Rc<Node>> {
+    // Read the parent link non-destructively: `Cell` only supports `take`.
+    let parent_weak = node.parent.take();
+    node.parent.set(parent_weak.clone());
+    parent_weak.and_then(|weak| weak.upgrade())
+}
+
+/// Serialize nodes, each including itself, back to an HTML string.
+fn nodes_outer_html(nodes: &[Rc<Node>]) -> io::Result<String> {
+    let mut bytes = vec![];
+    for node in nodes {
+        let so = SerializeOpts {
+            traversal_scope: TraversalScope::IncludeNode,
+            ..Default::default()
+        };
+        serialize(&mut bytes, &SerializableHandle::from(node.clone()), so)?;
+    }
+    String::from_utf8(bytes).map_err(io::Error::other)
 }
 
 /// Render one fragment's content: the hydrated HTML of the code/doc blocks it
@@ -2604,9 +2771,6 @@ struct WalkContext {
     facts: FileFacts,
     /// The canonicalized path of the file being hydrated.
     path: PathBuf,
-    /// True when hydrating a Markdown document, in which fragments aren't
-    /// allowed.
-    is_markdown: bool,
     /// The ids `assign_auto_ids` generated for this file's `id="*"` elements.
     /// These are excluded from `facts`: they belong to the cache only after the
     /// file carrying them is written and re-read.
@@ -2645,10 +2809,13 @@ struct FragmentHydration {
     /// number of blocks in the document; see
     /// `FragmentFact::code_doc_block_end_index`.
     end: usize,
+    /// The value of the `following` attribute, if present and valid. A Markdown
+    /// document's fragment without one encloses the rest of its section.
+    following: Option<usize>,
     /// When set, the fragment is in an error state detected during the walk (a
-    /// missing or invalid id, a fragment in a Markdown document, or an
-    /// unparsable `following` attribute): the message replaces both the
-    /// hydrated tag content and the cached fragment content.
+    /// missing or invalid id, or an unparsable `following` attribute): the
+    /// message replaces both the hydrated tag content and the cached fragment
+    /// content.
     error: Option<String>,
     /// False when the fragment wasn't recorded in `FileFacts` (its id is
     /// missing, invalid, or auto-assigned during this pass), so no content may
@@ -2687,15 +2854,17 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                 // aren't finalized during the walk -- so the caller stores it
                 // later via `Cache::update_fragment_content`.
                 if let Some(id) = id.filter(|id| !id.is_empty()) {
-                    // The `following` attribute selects how many code/doc
-                    // blocks after the current doc block the fragment encloses;
-                    // the default is 1.
+                    // The `following` attribute selects how many blocks after
+                    // the first one the fragment encloses: code/doc blocks after
+                    // the current doc block in a source file (default 1), or
+                    // top-level blocks after the anchor block in a Markdown
+                    // document (default: the rest of the section).
                     let (following, following_error) = match get_attr_value(child, "following") {
-                        None => (1, None),
+                        None => (None, None),
                         Some(following) => match following.trim().parse::<usize>() {
-                            Ok(count) => (count, None),
+                            Ok(count) => (Some(count), None),
                             Err(_) => (
-                                0,
+                                Some(0),
                                 Some(format!(
                                     "the \"following\" attribute (\"{following}\") must be a whole number"
                                 )),
@@ -2708,21 +2877,18 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                     // during this pass, which is otherwise hydrated normally
                     // (nothing can reference an id no file contains yet, so its
                     // backlinks are empty).
-                    let (error, cached) = if !is_css_identifier(&id) {
+                    let (error, cached) = if is_css_identifier(&id) {
+                        (following_error, true)
+                    } else {
                         (
                             Some(format!("\"{id}\" is not a valid CSS identifier")),
                             false,
                         )
-                    } else if walk_context.is_markdown {
-                        (
-                            Some("fragments are not allowed in Markdown documents".to_string()),
-                            true,
-                        )
-                    } else {
-                        (following_error, true)
                     };
                     let cached = cached && !walk_context.auto_ids.contains(&id);
-                    let end = walk_context.doc_block_index.saturating_add(following);
+                    let end = walk_context
+                        .doc_block_index
+                        .saturating_add(following.unwrap_or(1));
                     if cached {
                         walk_context.facts.fragments.push(FragmentFact {
                             id: id.clone(),
@@ -2736,6 +2902,7 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                         id,
                         start: walk_context.doc_block_index,
                         end,
+                        following,
                         error,
                         cached,
                     });
@@ -2748,6 +2915,7 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                         id: String::new(),
                         start: walk_context.doc_block_index,
                         end: walk_context.doc_block_index,
+                        following: None,
                         error: Some("a fragment requires an \"id\" attribute".to_string()),
                         cached: false,
                     });

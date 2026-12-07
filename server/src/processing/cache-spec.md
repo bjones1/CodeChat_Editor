@@ -20,9 +20,10 @@ CodeChat Editor. If not, see
 Cache spec
 ==========
 
-The cache stores the location (file name and ID) and content (inner HTML or
-code/doc blocks for fragments) of targets and fragments. Targets are HTML
-elements (excluding `<fragment>`s and `<xref>`s) with an ID.
+The cache stores the location (file name and ID) and content (inner HTML, or
+for fragments the enclosed code/doc blocks or Markdown blocks) of targets and
+fragments. Targets are HTML elements (excluding `<fragment>`s and `<xref>`s)
+with an ID.
 
 The goal of the cache is to support cross-references and gather elements, and to
 assist in ensuring that all IDs are unique within a project. This means that
@@ -142,12 +143,12 @@ example fragment tag, after cache hydration: `<fragment id="id1"
 contenteditable="false">See <a href="path/to/gather#bar">Bazzy things</a>, <a
 href="path/to/another/gather#zap">Zappy things</a></fragment>`. A fragment's
 content by default includes the content of the current doc block and the content
-of the following code/doc block; fragments are not allowed in Markdown documents
-(in this case, the fragment content consists of an error message). Fragments may
-include the `following` attribute to enclose a specific number of the following
-code/doc blocks; for example, `<fragment id="bar" following="3"></fragment>`
-includes the current doc block along with the next 3 code/doc blocks;
-`following` must be a whole number.
+of the following code/doc block. In a Markdown document, a fragment's extent
+is instead defined by the document's structure; see
+<xref ref="cc-JzLRfBr83U"></xref>. Fragments may include the `following`
+attribute to enclose a specific number of the following code/doc blocks; for
+example, `<fragment id="bar" following="3"></fragment>` includes the current doc
+block along with the next 3 code/doc blocks; `following` must be a whole number.
 
 Details:
 
@@ -161,20 +162,20 @@ Details:
   the resulting output for this in the list of fragments is an error message.
 * If a gather element refers to an `id` that wasn't found or is a duplicate, its
   content will be replaced by an error message.
-* Fragments store an HTML rendering of the code and doc blocks they contain,
-  excluding the content produced by hydrating the `<fragment>` tags, to avoid
+* Fragments store an HTML rendering of the blocks they contain, excluding the
+  content produced by hydrating the `<fragment>` tags, to avoid
   duplication and circular dependencies. Cross-references in this rendering are
   hydrated in the fragment's file, so their links lead from there; a gather
   element re-hydrates each which hydrated to a link so that it leads from the
   gather element's file instead. An error message reads the same anywhere, so
   it's kept as is. See layer 4 under <xref ref="cc-P-g5o100jN"></xref>: this
   exclusion is what keeps a gather element and the fragments it lists from
-  outdating each other forever. The HTML rendering of a fragment reproduces the
-  layout of the source it came from: each doc block includes its indent, each
-  line of a code block or the first line of a doc block is preceded by that
-  line's number, and the two are aligned -- a doc block and a line of code
-  indented equally in the source begin in the same column, with the line numbers
-  in a gutter of their own to the left of both.
+  outdating each other forever. The HTML rendering of a source file's fragment
+  reproduces the layout of the source it came from: each doc block includes its
+  indent, each line of a code block or the first line of a doc block is
+  preceded by that line's number, and the two are aligned -- a doc block and a
+  line of code indented equally in the source begin in the same column, with the
+  line numbers in a gutter of their own to the left of both.
 * The backlinks a `<fragment>` hydrates to are derived from the gather elements
   which list it: for each such element, its containing file, its `id`, and its
   inner HTML (the link text). A fragment's rendered output therefore depends on
@@ -184,9 +185,10 @@ Details:
   after the fragment's closing tag. Otherwise, the next save would erase it;
   this avoids data loss when a user first creates a fragment tag, but hasn't
   closed it.
-* A `<fragment following="0">` is valid; it contains only the current doc block.
-* The `following` attribute is clamped if it would exceed the number of code/doc
-  blocks in the document.
+* A `<fragment following="0">` is valid; in a source file, it contains only the
+  current doc block.
+* The `following` attribute is clamped if it would exceed the number of blocks
+  remaining in the document (code/doc blocks in a source file).
 * If the `following` value cannot be parsed to a whole number, an error message
   replaces the fragment content.
 * A gather element, as a type of `Target`, requires an `id`. A `data-gather`
@@ -220,6 +222,240 @@ things</h3>`:
 <h3 data-gather="cc-St8Bme4paE" id="cc-sOVPXHcva8">
   Implementation of Fragments and gather elements
 </h3>
+
+<h2 id="cc-JzLRfBr83U">Fragments in Markdown documents</h2>
+
+A `<fragment>` may be defined in a Markdown document as well as in a source
+file. The rules below replace the source-file rules in
+<xref ref="cc-gKXTXIZnFm"></xref> for fragment extent, what `following` counts,
+what `following="0"` contains, clamping `following`, and gather-list layout.
+All other rules in that section apply unchanged. They don't apply to Markdown
+inside a source file's doc blocks: a fragment there encloses code/doc blocks,
+even when its doc block contains headings.
+
+### Fragment boundaries
+
+Boundaries are computed on the HTML translated from Markdown, after content
+placed inside a `<fragment>` tag is moved after it and after `<xref>` and
+backlink hydration, but before gather lists are inserted, so the `<div>` a
+gather element hydrates to never counts as a block. Math and diagram rendering
+replace elements one for one, so they don't change the count.
+
+* A *top-level block* is an element child of that HTML's root, other than a
+  `<fragment>` or a paragraph holding only `<fragment>` tags and whitespace.
+  Text holding only ASCII whitespace between blocks is ignored. Examples include
+  paragraphs, headings, lists (with all their items), tables, block quotes, code
+  blocks, thematic breaks, and elements written in raw HTML. One raw HTML block
+  in the Markdown may therefore produce several top-level blocks.
+* Top-level nodes other than elements:
+  * A top-level text node which isn't whitespace-only, such as text a raw HTML
+    block leaves after an inline tag, counts as a block.
+  * A `<fragment>` tag written alone in its own paragraph, separated from
+    neighboring text by blank lines, with or without its closing tag, isn't a
+    block: written unclosed, the tag is itself at the top level; closed, it
+    forms a paragraph holding only the tag. A tag on a line directly before or
+    after paragraph text belongs to that paragraph, as Markdown joins them. Its
+    anchor block is the next block after it, and the paragraph isn't part of any
+    content. Saving closes an unclosed tag, so this rule keeps the extent across
+    a save. If no block follows the tag, the fragment encloses nothing; this is
+    not an error.
+  * Comments never count as blocks. Those between enclosed blocks are kept in
+    the content; those before the first or after the last enclosed block
+    aren't.
+* A *heading* is an `<h1>`-`<h6>` top-level block, whether written in Markdown
+  or HTML. Gather elements written as headings therefore count as headings. A
+  heading nested in a block quote, a list, or a raw HTML container such as
+  `<div>` isn't top-level, so it bounds nothing.
+* The *anchor block* is the top-level block which contains the `<fragment>`
+  tag. A tag inside a list item, table cell, or block quote anchors to the
+  whole list, table, or block quote, so `following="0"` there still encloses
+  the whole list, table, or block quote. A `<fragment>` tag in a code span or
+  fenced code block is text, so it defines no fragment.
+
+A fragment's extent is:
+
+* **Without `following`: the anchor block through the end of its section.**
+  The extent starts at the anchor block itself, not at the section's heading,
+  so blocks before the tag are never enclosed. It ends just before the next
+  heading of the same or a higher level (`#` is the highest) than the nearest
+  heading at or before the anchor block, or at the end of the document.
+  Subsections belong to the fragment. If no heading is at or before the anchor
+  block, the extent ends just before the next heading of any level.
+* **With `following="n"`: the anchor block and the next `n` top-level blocks**,
+  without treating headings as boundaries. `following` is clamped, and an
+  unparsable value is an error, as in a source file.
+
+The recommended placement is in a heading, as in `## Parsing <fragment
+id="parsing"></fragment>`: the fragment then encloses that heading and its whole
+section, subsections included. A tag alone in its own paragraph starts with
+the next block, so `following` counts from that block.
+
+The blocks in the extent are cleaned like any other fragment content (see
+<xref ref="cc-2dkkF9YJnL"></xref>); in particular, each `<fragment>` is removed
+with its backlinks, so a block which also held other text keeps only that text.
+A gather element shows a Markdown fragment's content as the document's own HTML
+after cleaning: without the line numbers, indents, or `cc-fragment-*` layout
+wrappers of a source file's fragment. A gathered heading keeps its level and,
+since cleaning strips its `id`, isn't a cross-reference target; cross-references
+in the content link from the gathering file, as for any fragment.
+
+### Dependencies
+
+A Markdown fragment adds no new layer and no new kind of dependency; the
+existing machinery in <xref ref="cc-P-g5o100jN"></xref> covers it:
+
+* The extent depends only on the document's own source, so `Fragment::content`
+  stays in layer 3: it is computed after `<xref>` hydration (layer 2). It
+  doesn't depend on backlinks (layer 4), which are hydrated before it but
+  removed by cleaning, or on gather lists (layer 5), which are inserted
+  afterwards.
+* Any edit which changes the extent or the enclosed blocks -- adding a block to
+  the section, changing a heading's level, adding a heading which ends the
+  section earlier -- changes `Fragment::content`, which outdates every file in
+  the fragment's `dependents`, as for a source file.
+* A cross-reference inside the extent makes the document a dependent of its
+  target, so a change to the target outdates the document, which changes the
+  fragment's content and in turn outdates the gathering files: the indirection
+  chain C → B → A, unchanged.
+* Backlinks follow the reverse edge described under "Gather elements: the
+  reverse edge"; whether the fragment lives in a Markdown document or a source
+  file doesn't matter to it.
+* A gather element in the same document as a fragment it lists needs no special
+  case: fragment contents are stored before gather lists are hydrated, so the
+  list sees the content from the same pass.
+
+### Interaction with gather elements
+
+* A gather element in any file may list fragments from Markdown documents and
+  source files alike.
+* A gather element inside a fragment's extent is an error, as in a source file:
+  each gather element which lists that fragment shows an error message for it.
+  A gather heading at the same or a higher level than the section's heading is
+  not inside the section; it ends it. A gather element nested in a block quote
+  is inside the extent as well. A `following` which stops before a gather
+  element avoids the error, but one in the anchor block can't be excluded; move
+  the tag to another block.
+* The `<fragment>` tag hydrates to backlinks in place, exactly as in a source
+  file, and those backlinks are excluded from `Fragment::content` (layer 4).
+* Extents may overlap; for example, two fragments without `following` in the
+  same section end at the same place, and the earlier one also encloses the
+  later one's blocks.
+
+### Errors
+
+This section adds no new error; a fragment in a Markdown document is valid. The
+existing errors apply unchanged: a missing or invalid `id`, a duplicate `id`, an
+unparsable `following`, and a gather element inside the extent. A fragment which
+encloses nothing, such as a tag alone on the last line of a document, is not an
+error; its stored content is empty, so a gather list shows only its "From …:"
+link.
+
+### Saving and reopening
+
+Boundaries aren't stored. They're recomputed from the saved Markdown each time
+the document is translated, so the saved source holds only the `<fragment>` tag
+the user wrote. Dehydration removes the backlinks and `contenteditable`, as in a
+source file, and the Faithful translation mode of the HTML-to-Markdown
+conversion keeps the tag as inline raw HTML (attribute order may change). An
+`id="*"` is replaced as described in auto-assignment of ids.
+
+The round trip must keep the tag in the same top-level block. In particular, a
+paragraph which holds only a `<fragment>` tag must be saved as its own
+paragraph, not merged into a neighbor, and an unclosed tag alone in its own
+paragraph is saved closed, as a paragraph holding only the tag; neither is a
+block. Reopening the file then reproduces the same extent. Edits which add,
+remove, or change the level of a heading, or add or remove blocks, change the
+extent on purpose. The resulting change to `Fragment::content` outdates gather
+elements listing the fragment by the existing rules.
+
+### Examples
+
+Each example below is a separate document.
+
+```markdown
+Intro text. <fragment id="intro"></fragment>
+
+## Install
+
+<fragment id="install"></fragment>
+
+Run `./bt install`. <fragment id="bt" following="0"></fragment>
+
+### Windows
+
+* Install `pwsh` first. <fragment id="win" following="0"></fragment>
+* Then rerun the command.
+
+## Run
+```
+
+* `intro`: no heading precedes it, so it contains `Intro text.` and stops at
+  `## Install`.
+* `install`: from the paragraph which held the tag through the end of the
+  `## Install` section: "Run `./bt install`.", `### Windows`, and its list,
+  stopping at `## Run`. The heading `## Install` precedes the tag, so it isn't
+  enclosed, and the paragraph holding only the tag isn't a block.
+* `bt`: only the paragraph "Run `./bt install`.", keeping the code formatting.
+* `win`: the whole two-item list, since the list is the anchor block.
+
+```markdown
+## Design <fragment id="design"></fragment>
+
+Rationale.
+
+<h3 id="notes" data-gather="bt win">Notes</h3>
+```
+
+* `design` contains the gather element `notes`, so every gather element listing
+  `design` shows an error for it. Writing `following="1"` instead limits it to
+  the heading and `Rationale.`.
+
+```markdown
+### Parsing <fragment id="parsing"></fragment>
+
+> #### Note
+>
+> Quoted text.
+
+#### Tokens
+
+## Output
+```
+
+* `parsing`: the heading `### Parsing`, the block quote, and `#### Tokens`,
+  stopping at `## Output`. The `####` heading inside the block quote isn't
+  top-level, so it neither ends the section nor counts as a heading.
+
+### Rationale
+
+The tag stays a single empty element, as in a source file, so hoisting, backlink
+hydration, dehydration, and the HTML-to-Markdown round trip on save need no
+change; a paragraph holding only tags isn't a block, so closing a tag on save
+doesn't move an extent. The extent follows the outline a reader already sees, so
+paragraphs added to a section join the fragment without edits, and no closing
+tag can go missing. A narrower fragment is written with `following`. The cost is
+that a tag in a long section may enclose more than intended, and that a
+`following` count shifts when blocks are inserted; the gathered content shows
+the rest of the section, which prompts the author to add `following`. Starting
+at the tag rather than at the section's heading lets a fragment skip a section's
+introduction; a tag in the heading still encloses the whole section. Showing the
+document's cleaned HTML keeps a quotation from a Markdown document looking like
+that document, since it has no source lines to number or indent.
+
+### Tests
+
+The unit tests translate a Markdown document through the same entry point as a
+source file and compare the complete stored content, or check that no fragment
+is stored. The tests are `test_markdown_fragment_*` in `processing/tests.rs`.
+They cover the examples above literally (`_spec_examples`), `following` values,
+a tag alone in its own paragraph (closed or not) and one with no block after it
+(`_extent`), errors, a tag in code, and an invalid `id` (`_errors`), a gather
+element in the extent, also nested and in the anchor block (`_gather`), raw HTML
+headings, a heading nested in a block quote, and a block added to a section
+(`_extent`, `_gathered`). Stray top-level text, comments outside the enclosed
+blocks, and duplicate ids are covered by `_other_nodes`. Round-trip tests
+(`_round_trip`), including an unclosed tag, go through the HTML-to-Markdown
+conversion on save, not only through hydration.
 
 Search (future work)
 --------------------
@@ -291,10 +527,10 @@ to track dependents of an id, so that files containing these dependencies can be
 marked `Outdated` (see below); these are sent to the `Cache::consumer_tx`
 channel for processing. Dependencies are tracked at file granularity, on the id
 rather than on the item defining it: `IdEntry::dependents` is the set of files
-whose rendered output depends on this id, by any means -- an `<xref ref="id">`
-or a `data-gather` list naming it. One uniform set suffices in all three
-`IdState`s because the typical action taken on a dependent is marking this file
-outdated (fragments also use their dependents to generate "See x" links).
+whose rendered output depends on this id, by either means -- an `<xref
+ref="id">` or a `data-gather` list naming it. One uniform set suffices in all
+three `IdState`s because the typical action taken on a dependent is marking this
+file outdated (fragments also use their dependents to generate "See x" links).
 
 Updating dependencies requires a definition of what constitutes a difference
 which would trigger outdating dependencies. The state which is checked for
@@ -389,6 +625,9 @@ HTML stored as cross-reference optional content, `Target` inner HTML, or as
 * `Fragment` content must preserve the `data-content` attribute of each
   `<xref>`, since a gather element re-hydrates the `<xref>` from it so that its
   link leads from the gather element's file.
+* `Fragment` content removes each `<fragment>` together with its contents (its
+  backlinks), keeps comments, strips `data-gather`, and keeps `contenteditable`
+  only on `<span>` and `<xref>`, and only when its value is `false`.
 
 <h5 data-gather="cc-3oEQyySkFc" id="cc-fSybbvuqQB">
   Implementation of HTML cleaning

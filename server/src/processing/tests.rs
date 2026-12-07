@@ -2894,23 +2894,311 @@ fn test_duplicate_fragment_in_one_file() {
     assert!(content.contains("First.") && !content.contains("Second."));
 }
 
-// Verify that a fragment in a Markdown document is an error.
+// Translate a Markdown document, returning the content cached for the given
+// fragment, or `None` if no content is cached for it.
+fn markdown_fragment_content(markdown: &str, id: &str) -> Option<String> {
+    let cache = Arc::new(Mutex::new(Cache::default()));
+    source_to_codechat_for_web(
+        markdown,
+        Path::new("foo.md"),
+        0.0,
+        false,
+        Some(cache.clone()),
+    )
+    .unwrap();
+    let cache = cache.lock().unwrap();
+    cache
+        .files
+        .get(Path::new("foo.md"))
+        .and_then(|file| file.fragments.get(id))
+        .map(|fragment| fragment.content.clone())
+}
+
+// Verify the extent of a fragment in a Markdown document, per the examples in
+// the cache spec's "Fragments in Markdown documents".
 #[test]
-fn test_hydrate_fragment_in_markdown() {
-    assert_eq!(
-        source_to_codechat_for_web(
-            "<fragment id=\"f\"></fragment>",
-            Path::new("foo.md"),
-            0.0,
-            false,
-            None
+fn test_markdown_fragment_extent() {
+    for (markdown, content) in [
+        // A tag in a heading encloses its section, subsections included.
+        (
+            "# T\n\nIntro.\n\n## A <fragment id=\"f\"></fragment>\n\nOne.\n\n### A.1\n\nTwo.\n\n## B\n\nThree.\n",
+            "<h2>A </h2>\n<p>One.</p>\n<h3>A.1</h3>\n<p>Two.</p>",
         ),
-        Ok(build_codechat_for_web(
-            MARKDOWN_MODE,
-            "<p><fragment contenteditable=false id=f><span class=cc-error>fragments are not allowed in Markdown documents</span></fragment>",
-            vec![]
-        ))
+        // A tag in a paragraph begins with that paragraph.
+        (
+            "## A\n\nSkipped.\n\nKept. <fragment id=\"f\"></fragment>\n\n* A list.\n\n# B\n",
+            "<p>Kept. </p>\n<ul>\n<li>A list.</li>\n</ul>",
+        ),
+        // A lower heading ends nothing; a higher one ends the section.
+        (
+            "### C <fragment id=\"f\"></fragment>\n\n#### C.1\n\n## D\n",
+            "<h3>C </h3>\n<h4>C.1</h4>",
+        ),
+        (
+            "## A <fragment id=\"f\"></fragment>\n\n## B\n\nText.\n",
+            "<h2>A </h2>",
+        ),
+        // A tag in a list item anchors to the whole list; before the first
+        // heading, any heading ends the fragment.
+        (
+            "* First.\n* Second <fragment id=\"f\"></fragment>\n\nAfter.\n\n###### Low\n",
+            "<ul>\n<li>First.</li>\n<li>Second </li>\n</ul>\n<p>After.</p>",
+        ),
+        // `following` counts blocks, headings included.
+        (
+            "Start. <fragment id=\"f\" following=\"0\"></fragment>\n\n## H\n\nAfter.\n",
+            "<p>Start. </p>",
+        ),
+        (
+            "Start. <fragment id=\"f\" following=\" 2 \"></fragment>\n\n## H\n\nAfter.\n\nEnd.\n",
+            "<p>Start. </p>\n<h2>H</h2>\n<p>After.</p>",
+        ),
+        // `following` is clamped at the end of the document.
+        (
+            "Start. <fragment id=\"f\" following=\"9\"></fragment>\n\nEnd.\n",
+            "<p>Start. </p>\n<p>End.</p>",
+        ),
+        // A raw HTML heading bounds a section; one in a block quote doesn't.
+        (
+            "## A <fragment id=\"f\"></fragment>\n\n> ## Quoted\n\n<h2>B</h2>\n\nAfter.\n",
+            "<h2>A </h2>\n<blockquote>\n<h2>Quoted</h2>\n</blockquote>",
+        ),
+        // Content inside the tag moves after it and is part of the content.
+        (
+            "Start <fragment id=\"f\" following=\"0\">inside</fragment>.\n\nEnd.\n",
+            "<p>Start inside.</p>",
+        ),
+        // A tag alone on its line, closed or not, isn't a block: it begins
+        // with the next block.
+        (
+            "<fragment id=\"f\" following=\"0\">\n\nNext.\n\nEnd.\n",
+            "<p>Next.</p>",
+        ),
+        (
+            "<fragment id=\"f\" following=\"0\"></fragment>\n\nNext.\n\nEnd.\n",
+            "<p>Next.</p>",
+        ),
+        // A tag with no block after it encloses nothing, without an error.
+        ("Text.\n\n<fragment id=\"f\"></fragment>\n", ""),
+        // Other fragments' backlinks, ids, and comments between blocks are
+        // cleaned as for a source file.
+        (
+            "<h2 id=\"a\">A <fragment id=\"f\"></fragment></h2>\n\n<!-- note -->\n\nText. <fragment id=\"g\"></fragment>\n",
+            "<h2>A </h2>\n<!-- note -->\n<p>Text. </p>",
+        ),
+    ] {
+        assert_eq!(
+            markdown_fragment_content(markdown, "f").as_deref(),
+            Some(content),
+            "{markdown}"
+        );
+    }
+}
+
+// Verify the rules for top-level nodes other than elements: stray text counts
+// as a block, comments count as none and are kept only between enclosed blocks,
+// and duplicate ids share the first fragment's content.
+#[test]
+fn test_markdown_fragment_other_nodes() {
+    for (markdown, content) in [
+        (
+            "Start. <fragment id=\"f\" following=\"1\"></fragment>\n\n<div>a</div> tail\n\nEnd.\n",
+            "<p>Start. </p>\n<div>a</div>",
+        ),
+        (
+            "Start. <fragment id=\"f\" following=\"2\"></fragment>\n\n<div>a</div> tail\n\nEnd.\n",
+            "<p>Start. </p>\n<div>a</div> tail\n",
+        ),
+        (
+            "<!-- before -->\n\nA. <fragment id=\"f\" following=\"1\"></fragment>\n\n<!-- mid -->\n\nB.\n\n<!-- after -->\n\nC.\n",
+            "<p>A. </p>\n<!-- mid -->\n<p>B.</p>",
+        ),
+        (
+            "A. <fragment id=\"f\" following=\"0\"></fragment>\n\nB. <fragment id=\"f\" following=\"0\"></fragment>\n",
+            "<p>A. </p>",
+        ),
+    ] {
+        assert_eq!(
+            markdown_fragment_content(markdown, "f").as_deref(),
+            Some(content),
+            "{markdown}"
+        );
+    }
+}
+
+// Verify the examples in the cache spec's "Fragments in Markdown documents"
+// literally.
+#[test]
+fn test_markdown_fragment_spec_examples() {
+    let install = "Intro text. <fragment id=\"intro\"></fragment>\n\n## Install\n\n<fragment id=\"install\"></fragment>\n\nRun `./bt install`. <fragment id=\"bt\" following=\"0\"></fragment>\n\n### Windows\n\n* Install `pwsh` first. <fragment id=\"win\" following=\"0\"></fragment>\n* Then rerun the command.\n\n## Run\n";
+    let list =
+        "<ul>\n<li>Install <code>pwsh</code> first. </li>\n<li>Then rerun the command.</li>\n</ul>";
+    let run = "<p>Run <code>./bt install</code>. </p>";
+    let design = "## Design <fragment id=\"design\"></fragment>\n\nRationale.\n\n<h3 id=\"notes\" data-gather=\"bt win\">Notes</h3>\n";
+    let parsing = "### Parsing <fragment id=\"parsing\"></fragment>\n\n> #### Note\n>\n> Quoted text.\n\n#### Tokens\n\n## Output\n";
+    for (markdown, id, content) in [
+        (install, "intro", "<p>Intro text. </p>".to_string()),
+        (install, "install", format!("{run}\n<h3>Windows</h3>\n{list}")),
+        (install, "bt", run.to_string()),
+        (install, "win", list.to_string()),
+        (
+            design,
+            "design",
+            "<span class=\"cc-error\">a fragment may not contain a gather element</span>"
+                .to_string(),
+        ),
+        (
+            &design.replace("id=\"design\">", "id=\"design\" following=\"1\">"),
+            "design",
+            "<h2>Design </h2>\n<p>Rationale.</p>".to_string(),
+        ),
+        (
+            parsing,
+            "parsing",
+            "<h3>Parsing </h3>\n<blockquote>\n<h4>Note</h4>\n<p>Quoted text.</p>\n</blockquote>\n<h4>Tokens</h4>".to_string(),
+        ),
+    ] {
+        assert_eq!(
+            markdown_fragment_content(markdown, id).as_deref(),
+            Some(content.as_str()),
+            "{id}"
+        );
+    }
+}
+
+// Verify that a fragment tag in code defines no fragment, and that an invalid
+// id or `following` value is an error, as in a source file.
+#[test]
+fn test_markdown_fragment_errors() {
+    assert_eq!(
+        markdown_fragment_content("`<fragment id=\"f\"></fragment>`\n", "f"),
+        None
     );
+    assert_eq!(
+        markdown_fragment_content("```\n<fragment id=\"f\"></fragment>\n```\n", "f"),
+        None
+    );
+    assert_eq!(
+        markdown_fragment_content("Text <fragment id=\"1f\"></fragment>\n", "1f"),
+        None
+    );
+    assert_eq!(
+        markdown_fragment_content("Text <fragment id=\"f\" following=\"x\"></fragment>\n", "f")
+            .as_deref(),
+        Some(
+            "<span class=\"cc-error\">the \"following\" attribute (\"x\") must be a whole number</span>"
+        )
+    );
+}
+
+// Verify that a gather element among the enclosed blocks, even a nested one,
+// makes the fragment's content an error, and that a `following` which stops
+// before it avoids the error.
+#[test]
+fn test_markdown_fragment_gather() {
+    let error = "<span class=\"cc-error\">a fragment may not contain a gather element</span>";
+    for (markdown, content) in [
+        (
+            "## A <fragment id=\"f\"></fragment>\n\nText.\n\n<h3 id=\"g\" data-gather=\"x\">G</h3>\n",
+            error,
+        ),
+        (
+            "## A <fragment id=\"f\"></fragment>\n\n> <span id=\"g\" data-gather=\"x\">G</span>\n",
+            error,
+        ),
+        (
+            "## A <fragment id=\"f\" following=\"1\"></fragment>\n\nText.\n\n<h3 id=\"g\" data-gather=\"x\">G</h3>\n",
+            "<h2>A </h2>\n<p>Text.</p>",
+        ),
+        // A gather element in the anchor block can't be excluded.
+        (
+            "Text <span id=\"g\" data-gather=\"x\">G</span> <fragment id=\"f\" following=\"0\"></fragment>\n",
+            error,
+        ),
+    ] {
+        assert_eq!(
+            markdown_fragment_content(markdown, "f").as_deref(),
+            Some(content),
+            "{markdown}"
+        );
+    }
+}
+
+// Verify that a gather element in one Markdown document lists a fragment from
+// another, which renders a backlink to it, and that adding a block to the
+// fragment's section outdates the gathering file.
+#[test]
+fn test_markdown_fragment_gathered() {
+    let cache = Arc::new(Mutex::new(Cache::default()));
+    let translate = |source: &str, path: &str| {
+        let translation =
+            source_to_codechat_for_web(source, Path::new(path), 0.0, false, Some(cache.clone()))
+                .unwrap();
+        let CodeMirrorDiffable::Plain(code_mirror) = translation.source else {
+            panic!("No diff!");
+        };
+        code_mirror.doc
+    };
+    let gathering = "<h3 id=\"gath\" data-gather=\"frag\">Gathered</h3>\n";
+    let fragment = "## A <fragment id=\"frag\"></fragment>\n\nOne.\n";
+    translate(fragment, "b.md");
+    assert_eq!(
+        translate(gathering, "a.md"),
+        "<h3 class=cc-gather data-gather=frag id=gath>Gathered</h3><div class=cc-gather-items contenteditable=false><p class=cc-gather-item-link>From <a href=b.md#frag>b.md</a>:<h2>A</h2><p>One.</div>"
+    );
+    assert_eq!(
+        translate(fragment, "b.md"),
+        "<h2>A <fragment contenteditable=false id=frag>See <a href=a.md#gath>Gathered</a></fragment></h2><p>One."
+    );
+    translate(
+        "## A <fragment id=\"frag\"></fragment>\n\nOne.\n\nTwo.\n",
+        "b.md",
+    );
+    assert_eq!(
+        cache.lock().unwrap().files[Path::new("a.md")].status,
+        FileStatus::Outdated
+    );
+}
+
+// Verify that saving a Markdown document keeps each fragment tag in its block,
+// including a tag alone in its own paragraph or left unclosed, so that
+// reopening it reproduces the same extent. (Level 1 and 2 headings are saved as
+// setext headings.)
+#[test]
+fn test_markdown_fragment_round_trip() {
+    for (source, saved) in [
+        (
+            "## A <fragment id=\"f\"></fragment>\n\nOne.\n\n## B\n",
+            "A <fragment id=\"f\"></fragment>\n------------------------------\n\nOne.\n\nB\n-\n",
+        ),
+        (
+            "Before.\n\n<fragment id=\"f\" following=\"1\"></fragment>\n\nAfter.\n\nEnd.\n",
+            "Before.\n\n<fragment following=\"1\" id=\"f\"></fragment>\n\nAfter.\n\nEnd.\n",
+        ),
+        (
+            "* First.\n* Second <fragment id=\"f\"></fragment>\n\nAfter.\n",
+            "* First.\n* Second <fragment id=\"f\"></fragment>\n\nAfter.\n",
+        ),
+        // Saving closes an unclosed tag alone on its line; the extent is kept.
+        (
+            "<fragment id=\"f\" following=\"0\">\n\nNext.\n\nEnd.\n",
+            "<fragment following=\"0\" id=\"f\"></fragment>\n\nNext.\n\nEnd.\n",
+        ),
+    ] {
+        let save = |source: &str| {
+            codechat_for_web_to_source(
+                &source_to_codechat_for_web(source, Path::new("foo.md"), 0.0, false, None).unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(save(source), saved, "{source}");
+        assert_eq!(save(saved), saved, "{saved}");
+        assert_eq!(
+            markdown_fragment_content(saved, "f"),
+            markdown_fragment_content(source, "f"),
+            "{source}"
+        );
+    }
 }
 
 // Verify that a fragment without an id -- whether its `id` attribute is missing
