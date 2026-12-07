@@ -3162,7 +3162,8 @@ fn test_markdown_fragment_gathered() {
 
 // Verify that saving a Markdown document keeps each fragment tag in its block,
 // including a tag alone in its own paragraph or left unclosed, so that
-// reopening it reproduces the same extent. (Level 1 and 2 headings are saved as setext headings.)
+// reopening it reproduces the same extent. (Level 1 and 2 headings are saved as
+// setext headings.)
 #[test]
 fn test_markdown_fragment_round_trip() {
     for (source, saved) in [

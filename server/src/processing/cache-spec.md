@@ -22,8 +22,8 @@ Cache spec
 
 The cache stores the location (file name and ID) and content (inner HTML, or
 for fragments the enclosed code/doc blocks or Markdown blocks) of targets and
-fragments. Targets are HTML
-elements (excluding `<fragment>`s and `<xref>`s) with an ID.
+fragments. Targets are HTML elements (excluding `<fragment>`s and `<xref>`s)
+with an ID.
 
 The goal of the cache is to support cross-references and gather elements, and to
 assist in ensuring that all IDs are unique within a project. This means that
@@ -162,8 +162,8 @@ Details:
   the resulting output for this in the list of fragments is an error message.
 * If a gather element refers to an `id` that wasn't found or is a duplicate, its
   content will be replaced by an error message.
-* Fragments store an HTML rendering of the blocks they contain,
-  excluding the content produced by hydrating the `<fragment>` tags, to avoid
+* Fragments store an HTML rendering of the blocks they contain, excluding the
+  content produced by hydrating the `<fragment>` tags, to avoid
   duplication and circular dependencies. Cross-references in this rendering are
   hydrated in the fragment's file, so their links lead from there; a gather
   element re-hydrates each which hydrated to a link so that it leads from the
@@ -171,11 +171,11 @@ Details:
   it's kept as is. See layer 4 under <xref ref="cc-P-g5o100jN"></xref>: this
   exclusion is what keeps a gather element and the fragments it lists from
   outdating each other forever. The HTML rendering of a source file's fragment
-  reproduces the layout of the source it came from: each doc block includes its indent, each
-  line of a code block or the first line of a doc block is preceded by that
-  line's number, and the two are aligned -- a doc block and a line of code
-  indented equally in the source begin in the same column, with the line numbers
-  in a gutter of their own to the left of both.
+  reproduces the layout of the source it came from: each doc block includes its
+  indent, each line of a code block or the first line of a doc block is
+  preceded by that line's number, and the two are aligned -- a doc block and a
+  line of code indented equally in the source begin in the same column, with the
+  line numbers in a gutter of their own to the left of both.
 * The backlinks a `<fragment>` hydrates to are derived from the gather elements
   which list it: for each such element, its containing file, its `id`, and its
   inner HTML (the link text). A fragment's rendered output therefore depends on
@@ -453,9 +453,9 @@ a tag alone in its own paragraph (closed or not) and one with no block after it
 element in the extent, also nested and in the anchor block (`_gather`), raw HTML
 headings, a heading nested in a block quote, and a block added to a section
 (`_extent`, `_gathered`). Stray top-level text, comments outside the enclosed
-blocks, and duplicate ids are covered by `_other_nodes`. Round-trip tests (`_round_trip`), including an
-unclosed tag, go through the HTML-to-Markdown conversion on save, not only
-through hydration.
+blocks, and duplicate ids are covered by `_other_nodes`. Round-trip tests
+(`_round_trip`), including an unclosed tag, go through the HTML-to-Markdown
+conversion on save, not only through hydration.
 
 Search (future work)
 --------------------
@@ -527,11 +527,10 @@ to track dependents of an id, so that files containing these dependencies can be
 marked `Outdated` (see below); these are sent to the `Cache::consumer_tx`
 channel for processing. Dependencies are tracked at file granularity, on the id
 rather than on the item defining it: `IdEntry::dependents` is the set of files
-whose rendered output depends on this id, by either means -- an
-`<xref ref="id">` or a `data-gather` list naming it. One uniform set
-suffices in all three `IdState`s because the typical action taken on a
-dependent is marking this file outdated (fragments also use their dependents to
-generate "See x" links).
+whose rendered output depends on this id, by either means -- an `<xref
+ref="id">` or a `data-gather` list naming it. One uniform set suffices in all
+three `IdState`s because the typical action taken on a dependent is marking this
+file outdated (fragments also use their dependents to generate "See x" links).
 
 Updating dependencies requires a definition of what constitutes a difference
 which would trigger outdating dependencies. The state which is checked for
