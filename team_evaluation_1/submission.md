@@ -220,10 +220,10 @@ tracked file changed.
 
 #### Last specification review
 
-Prompting (to be added) with `Review the sections named "Overview" and
-"Sign-in and access control" in team_evaluation_1/spec.md, writing findings to
-review.md` produced the following output; strikethrough indicates output that
-I deemed incorrect or irrelevant.
+Prompting Claude Opus 5.5, extra high effort, with `Review the sections named
+"Overview" and "Sign-in and access control" in team_evaluation_1/spec.md,
+writing findings to review.md` produced the following output; strikethrough
+indicates output that I deemed incorrect or irrelevant.
 
 > Scope: `team_evaluation_1/spec.md`, lines 24-606 (sections "Overview" and
 > "Sign-in and access control"). Line numbers refer to commit `679e5b9`. Other
