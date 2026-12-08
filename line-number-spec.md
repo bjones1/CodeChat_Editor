@@ -89,9 +89,9 @@ All in `server/src/processing.rs` unless noted.
    normalizing and comparing. Otherwise every Client edit which shifts lines
    makes the Server send a re-translation, and `minify` keeps a space next to
    a marker which it trims without one.
-8. `send_re_translation` (`translation.rs`): when a re-translation is sent
-   anyway (something besides markers differs), keep the Client's contents for
-   each doc block which `compare_html` finds equal. A new marker in the doc
+8. `send_re_translation` (`translation.rs`): when a source-file
+   re-translation is sent anyway, keep the Client's contents for each doc
+   block which `compare_html` finds equal. A new marker in the doc
    block being edited would otherwise mark TinyMCE dirty and shift the child
    index the Client uses to restore the caret. Markers in the Client may be
    stale after a Client edit until the next translation which isn't a
@@ -132,8 +132,9 @@ Client changes
 Tests
 -----
 
-In `server/src/processing/tests.rs` (exact expected HTML) and
-`server/src/translation.rs`:
+The Server tests in `server/src/processing/tests.rs` and
+`server/src/translation.rs` check the expected HTML and comparison behavior.
+The browser tests run from `server/tests/overall.rs`.
 
 | Input | Expected |
 | --- | --- |
@@ -151,7 +152,7 @@ In `server/src/processing/tests.rs` (exact expected HTML) and
 | `<iframe` tag spanning two lines, then prose; `</iframe>` on a line of its own; an `<iframe>` line, a blank line, more text; a line which closes one `<iframe>` and opens another; `<script>` or `<textarea>` whose text holds `<iframe`; a `<title_x>` line, which isn't `<title>`; `<wc-mermaid>` over three lines; a JavaScript doc block which leaves `<wc-mermaid>` open | No marker inside any of these elements; the text after each element is marked, as is the next doc block |
 | Save a translated file with markers (Markdown and JavaScript), also with a line which starts with `2.` | The same source as a save without markers: the input, except that htmd moves `2.` off the start of a line |
 | `compare_html` on HTML that differs only in markers, also with a marker before an `<iframe>` which TinyMCE wrapped in a paragraph, and with a space before a marker at the end of a block | Equal |
-| Re-translation whose doc block differs only in markers | The Client's contents are kept; browser tests `overall_1::test_client_updates` and `overall_3::test_8` fail without this |
+| Source-file re-translation whose doc block differs only in markers | The Client's contents are kept; browser tests `overall_1::test_client_updates` and `overall_3::test_8` fail without this |
 | Browser: Enter at the start of a paragraph, then Enter in the empty paragraph it leaves (`overall_3::test_8`) | The empty paragraph is saved as `<p><br></p>`, as without markers, and can be entered |
 
 Existing expected HTML in `processing/tests.rs`, `ide/vscode/tests.rs` and
@@ -160,6 +161,12 @@ expectations exactly, except that diff lengths grow by the markers' length.
 Tests that call `markdown_to_html` directly pass an empty list and don't
 change. Checked by hand in TinyMCE: the clipboard change; Enter in a list
 item, before a later line of a paragraph and before a marker; typing next to
-a marker. The caret changes have no test.
+a marker. The doc-block edge walk was also checked directly with browser
+DOM ranges. These checks leave two known Client limitations:
+
+- A Markdown re-translation can shift the restored caret when a marker inserted
+  before the saved child index changes which node that index selects.
+- TinyMCE's HTML export normalizes a non-breaking space immediately before a
+  marker even when the author entered it intentionally.
 
 <h2 id="cc-FekMIBZOuZ" data-gather="cc-Ux5oCqGB58 cc-xUdLzouspj cc-ehJC2b6tRN cc-LVzecWlvge cc-GYm4GGc5ha cc-3Q7ZgTnUbT cc-fHkfDh9IcD cc-AZYIpZE6s0 cc-fI5iKBnJat cc-yDqinUyTF3">Implementation of Markdown source line numbers</h2>

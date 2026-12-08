@@ -593,18 +593,38 @@ GitHub userid: aarginbekov
 
 #### Contributions
 
-Ran specification review round 9 and implementation review rounds 12–14,
-clarified the marker expectations, fixed caret placement at doc-block edges,
-and repaired the browser search test.
+Clarified source-file re-translation and test coverage in final specification
+review rounds 10–11, fixed caret placement at doc-block edges, and repaired
+the browser search test during implementation review.
 
 #### Specification review rounds
 
-Round 9 is recorded in the draft section above. The test table now lists the
-marker numbers for code or raw HTML, display math and metadata separately.
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 10 | 4 | Scoped doc-block reuse to source files, identified where the browser tests live, and documented the two verified Client limitations affecting caret restoration and non-breaking spaces. |
+| 11 | 0 | Rechecked the revised statements against the re-translation and TinyMCE code and confirmed that the browser tests are listed separately from Server tests. |
 
 #### Last specification review
 
-Round 9 (OpenAI GPT-6 in Codex). See the prompt and output in the draft section.
+LLM: OpenAI GPT-6 (Codex).
+
+Prompt: "Re-review the revised source-file re-translation rule, the Tests
+section, and the two Client limitations in `line-number-spec.md`. Check
+these statements against `server/src/translation.rs`,
+`client/src/CodeChatEditor.mts`, `client/src/tinymce-config.mts`, and
+`server/tests/overall.rs`. Report any remaining concrete mismatch in those
+changes."
+
+Output:
+
+> No remaining mismatch in the revised statements. The Server reuses the
+> Client's contents for individual source-file doc blocks when their HTML
+> compares equal. The Markdown document path replaces the editor content
+> and restores the selection by child index, so an added marker can still
+> shift that index. TinyMCE normalizes any non-breaking space immediately
+> before a marker during HTML export. The browser tests are registered
+> separately from the Server tests, and the edge-walk DOM check has a
+> different scope from re-translation selection restoration.
 
 #### Implementation review rounds
 
@@ -654,6 +674,10 @@ passed, one failed and six ignored. The search regression passed, including
 the assertion that the marker remained in the editor DOM. The one failure,
 `test_edit_preserves_cursor_scroll_in_large_doc_block`, passed when rerun on
 its own. The separate builder test passed.
+
+After final specification review, all four focused browser tests passed:
+`test_client_updates`, `test_search_across_line_marker`, `overall_3::test_8`
+and `test_cursor_home_from_code_after_doc_block`.
 
 ### Aslan Tasmagambetov
 
