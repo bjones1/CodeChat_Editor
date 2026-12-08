@@ -2,3 +2,5 @@ allowBuilds:
   esbuild: true
 onlyBuiltDependencies:
   - esbuild
+patchedDependencies:
+  tinymce@8.10.1: patches/tinymce@8.10.1.patch

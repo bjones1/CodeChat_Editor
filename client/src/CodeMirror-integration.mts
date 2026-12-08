@@ -537,7 +537,7 @@ class DocBlockWidget extends WidgetType {
             // Save the cursor location before the update, then restore it
             // afterwards, if TinyMCE has focus.
             const sel = tinymceInstance()!.hasFocus()
-                ? saveSelection()
+                ? saveSelection(true)
                 : undefined;
             tinymceInstance()!.setContent(this.contents);
             if (sel !== undefined) {
@@ -1254,13 +1254,23 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                             // TinyMCE's own init happens to put it (its start).
                             // Anchoring on a text node instead keeps the
                             // walk -- and thus the edge placement -- intact.
+                            // Skip hidden line markers in the direction of
+                            // the walk, including at the end of the block.
+                            // <fragment id="cc-fI5iKBnJat"></fragment>
                             let edgeNode: Node = contents;
-                            while (
-                                atEnd ? edgeNode.lastChild : edgeNode.firstChild
-                            ) {
-                                edgeNode = atEnd
-                                    ? edgeNode.lastChild!
-                                    : edgeNode.firstChild!;
+                            while (true) {
+                                let child = atEnd
+                                    ? edgeNode.lastChild
+                                    : edgeNode.firstChild;
+                                while (child?.nodeName === "L-N") {
+                                    child = atEnd
+                                        ? child.previousSibling
+                                        : child.nextSibling;
+                                }
+                                if (!child) {
+                                    break;
+                                }
+                                edgeNode = child;
                             }
                             if (edgeNode.nodeType === Node.TEXT_NODE) {
                                 const offset = atEnd
@@ -1504,7 +1514,7 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                         // The code which moves TinyMCE into this div disturbs
                         // all the nodes, which causes it to loose a selection
                         // tied to a specific node.
-                        const sel = saveSelection();
+                        const sel = saveSelection(true);
                         // With the selection saved, it's safe to replace the
                         // contenteditable div with the TinyMCE instance (which
                         // would otherwise wipe the selection).

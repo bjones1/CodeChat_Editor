@@ -66,6 +66,121 @@ use test_utils::{cast, prep_test_dir};
 // CodeChat, plain, PDF), use hyperlinks, perform edits on code and doc blocks.
 make_test!(test_server, test_server_core);
 
+// Verify TinyMCE search, caret restoration, and export around line markers.
+make_test!(
+    test_search_across_line_marker,
+    test_search_across_line_marker_core
+);
+
+async fn test_search_across_line_marker_core(
+    codechat_server: CodeChatEditorServerLog,
+    driver: WebDriver,
+    test_dir: PathBuf,
+) -> Result<(), WebDriverError> {
+    perform_loadfile(
+        &codechat_server,
+        &test_dir,
+        "test.md",
+        Some(("First line\nsecond line\n".to_string(), 1.0)),
+        true,
+        6.0,
+    )
+    .await;
+    select_codechat_iframe(&driver).await;
+    let content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await?;
+    content.click().await?;
+    let result = driver
+        .execute(
+            r#"
+            const editor = window.tinymce.get(0);
+            const body = editor.getBody();
+            const search = editor.plugins.searchreplace;
+            const marker = [...body.querySelectorAll("l-n")]
+                .find(node => node.textContent === "2");
+            if (!marker) throw new Error("Second-line marker missing");
+
+            const markerMatches = search.find("2", true, false);
+            search.done(false);
+            const phraseMatches = search.find("line second", true, false);
+            if (phraseMatches === 1) search.replace("replacement", true, true);
+            search.done(false);
+            return {
+                markerMatches,
+                phraseMatches,
+                text: body.innerText.trim(),
+                marker: body.contains(marker) ? marker.textContent : null,
+            };
+            "#,
+            vec![],
+        )
+        .await?;
+    assert_eq!(
+        result.json(),
+        &serde_json::json!({
+            "markerMatches": 0,
+            "phraseMatches": 1,
+            "text": "First replacement line",
+            "marker": "2",
+        })
+    );
+
+    let result = driver
+        .execute_async(
+            r#"
+            const done = arguments[0];
+            const editor = window.tinymce.get(0);
+            const body = editor.getBody();
+            const setDocument = (doc, isReTranslation) =>
+                window.CodeChatEditor.openLp({
+                    metadata: { mode: "markdown" },
+                    version: 1,
+                    source: { Plain: { doc, doc_blocks: [] } },
+                }, isReTranslation);
+            (async () => {
+                await setDocument("<p>one <em>two</em></p>", false);
+                editor.focus();
+                editor.selection.setCursorLocation(body.querySelector("em").firstChild, 1);
+                await setDocument("<p><l-n>1</l-n>one <em>two</em></p>", true);
+                const caret = window.getSelection();
+                const nestedCaret = [caret.anchorNode.nodeValue, caret.anchorOffset];
+
+                await setDocument("<p>one two</p>", false);
+                editor.selection.setCursorLocation(body.querySelector("p").firstChild, 5);
+                await setDocument("<p>one <l-n>2</l-n>two</p>", true);
+                const splitCaret = [caret.anchorNode.nodeValue, caret.anchorOffset];
+
+                const clipboard = editor.dispatch("GetContent", {
+                    content: "one&nbsp;<l-n>2</l-n>two", selection: true, format: "html",
+                }).content;
+                const saved = editor.dispatch("GetContent", {
+                    content: "one&nbsp;<l-n>2</l-n>two", selection: false, format: "html",
+                }).content;
+                const split = document.createElement("div");
+                split.innerHTML = "<p><l-n>1</l-n>one<l-n>2</l-n><br><l-n>3</l-n></p><p>two</p>";
+                editor.dispatch("NewBlock", { newBlock: split.lastElementChild });
+                const marker = (block) => [...block.querySelectorAll("l-n")].map(n => n.textContent);
+                done({ nestedCaret, splitCaret, clipboard, saved,
+                    beforeSplit: marker(split.firstElementChild),
+                    afterSplit: marker(split.lastElementChild) });
+            })().catch(error => done({ error: String(error) }));
+            "#,
+            vec![],
+        )
+        .await?;
+    assert_eq!(
+        result.json(),
+        &serde_json::json!({
+            "nestedCaret": ["two", 1],
+            "splitCaret": ["two", 1],
+            "clipboard": "one&nbsp;two",
+            "saved": "one <l-n>2</l-n>two",
+            "beforeSplit": ["1"],
+            "afterSplit": ["2", "3"],
+        })
+    );
+    Ok(())
+}
+
 // Some of the thirtyfour calls are marked as deprecated, though they aren't
 // marked that way in the Selenium docs.
 #[allow(deprecated)]
@@ -101,7 +216,7 @@ async fn test_server_core(
     let doc_block_contents = driver.query(By::Css(contents_css)).first().await.unwrap();
     assert_eq!(
         doc_block_contents.inner_html().await.unwrap(),
-        "<p>Test</p>"
+        "<p><l-n>1</l-n>Test</p>"
     );
 
     // Focus it.
@@ -346,7 +461,7 @@ async fn test_server_core(
     let doc_block_contents = driver.query(By::Css(contents_css)).first().await.unwrap();
     assert_eq!(
         doc_block_contents.inner_html().await.unwrap(),
-        "<p>Testfood</p>"
+        "<p><l-n>1</l-n>Testfood</p>"
     );
     let code_line = driver.query(By::Css(code_line_css)).first().await.unwrap();
     assert_eq!(code_line.inner_html().await.unwrap(), "code()bark");
@@ -413,7 +528,7 @@ async fn test_server_core(
     let body_content = driver.query(By::Css(DOC_BLOCK_CSS)).first().await.unwrap();
     assert_eq!(
         body_content.inner_html().await.unwrap(),
-        "<p>A <strong>markdown</strong> file.</p>"
+        "<p><l-n>1</l-n>A <strong>markdown</strong> file.</p>"
     );
 
     // Perform edits.
@@ -487,7 +602,7 @@ async fn test_server_core(
     );
     assert_eq!(
         body_content.inner_html().await.unwrap(),
-        "<p>food A <strong>markdown</strong> file.</p>"
+        "<p><l-n>1</l-n>food A <strong>markdown</strong> file.</p>"
     );
 
     // Wait for a cursor update produced by the edit.

@@ -400,7 +400,7 @@ const _openLp = async (
                 // Save the cursor location before the update, then restore it
                 // afterwards, if TinyMCE has focus.
                 const sel = tinymceInstance()!.hasFocus()
-                    ? saveSelection()
+                    ? saveSelection(true)
                     : undefined;
                 docContent =
                     "Plain" in source
@@ -514,7 +514,28 @@ const saveLp = async (
     return update;
 };
 
-export const saveSelection = () => {
+// Treat adjacent text nodes as a single run so inserting a hidden marker in
+// the middle of text cannot change its logical child index or caret offset.
+// <fragment id="cc-yDqinUyTF3"></fragment>
+const selectionChildGroups = (parent: Node, end = parent.childNodes.length) => {
+    const groups: Node[][] = [];
+    for (const child of Array.from(parent.childNodes).slice(0, end)) {
+        if (child.nodeName === "L-N") {
+            continue;
+        }
+        const last = groups.at(-1);
+        if (child instanceof Text && last?.[0] instanceof Text) {
+            last.push(child);
+        } else {
+            groups.push([child]);
+        }
+    }
+    return groups;
+};
+
+// Marker-independent positions are internal to a DOM replacement. The Server
+// still expects the actual DOM indices when converting a caret to a line.
+export const saveSelection = (ignoreLineMarkers = false) => {
     // Changing the text inside TinyMCE causes it to loose a selection tied to a
     // specific node. So, instead store the selection as an array of indices in
     // the childNodes array of each element: for example, a given selection is
@@ -524,11 +545,29 @@ export const saveSelection = () => {
     // in this node is placed in `selectionOffset`.)
     const sel = window.getSelection();
     const selectionPath = [];
-    const selectionOffset = sel?.anchorOffset;
+    let selectionOffset = sel?.anchorOffset;
     if (sel?.anchorNode) {
+        let anchor = sel.anchorNode;
+        if (ignoreLineMarkers) {
+            const marker = (
+                anchor instanceof Element ? anchor : anchor.parentElement
+            )?.closest("l-n");
+            if (marker?.parentNode) {
+                selectionOffset = Array.from(
+                    marker.parentNode.childNodes,
+                ).indexOf(marker);
+                anchor = marker.parentNode;
+            }
+            if (anchor instanceof Element) {
+                selectionOffset = selectionChildGroups(
+                    anchor,
+                    selectionOffset,
+                ).length;
+            }
+        }
         // Find a path from the selection back to the containing div.
         for (
-            let currentNode = sel.anchorNode;
+            let currentNode = anchor;
             // Continue until we find the div which contains the doc block
             // contents: either it's not an element (such as a div), ...
             !(currentNode instanceof Element) ||
@@ -551,9 +590,25 @@ export const saveSelection = () => {
                     selectionOffset: undefined,
                 };
             }
-            selectionPath.unshift(
-                Array.prototype.indexOf.call(p.childNodes, currentNode),
-            );
+            if (ignoreLineMarkers) {
+                const groups = selectionChildGroups(p);
+                const index = groups.findIndex((group) =>
+                    group.includes(currentNode),
+                );
+                selectionPath.unshift(index);
+                if (currentNode === anchor && anchor instanceof Text) {
+                    for (const preceding of groups[index]) {
+                        if (preceding === anchor) {
+                            break;
+                        }
+                        selectionOffset! += (preceding as Text).length;
+                    }
+                }
+            } else {
+                selectionPath.unshift(
+                    Array.prototype.indexOf.call(p.childNodes, currentNode),
+                );
+            }
         }
     }
     return { selectionPath, selectionOffset };
@@ -572,25 +627,35 @@ export const restoreSelection = ({
     // the selected node.
     if (selectionPath.length && typeof selectionOffset === "number") {
         let selectionNode: Node = tinymceInstance()!.getContentAreaContainer();
-        // Avoid mutating `selectionPath` by making a copy of it.
-        const selectionPathCopy = [...selectionPath];
-        while (selectionPathCopy.length) {
-            const newSelectionNode =
-                selectionNode.childNodes[selectionPathCopy.shift()!];
+        let offset = selectionOffset;
+        for (const index of selectionPath) {
+            const group = selectionChildGroups(selectionNode)[index];
             // If we get lost during the descent, then stop just before that.
-            if (!(newSelectionNode instanceof Node)) {
+            if (!group) {
                 break;
             }
-            selectionNode = newSelectionNode;
+            selectionNode = group[0];
+            for (const node of group) {
+                selectionNode = node;
+                if (
+                    !(node instanceof Text) ||
+                    offset <= node.length ||
+                    node === group.at(-1)
+                ) {
+                    break;
+                }
+                offset -= node.length;
+            }
         }
-        // In case of edits, avoid an offset past the end of the node. Note that
-        // the maximum value is `length`, not `length - 1`, which represents a
-        // selection at the very end of the text node.
-        const finalSelectionOffset = Math.min(
-            selectionOffset,
-            selectionNode.nodeValue?.length ?? 0,
-        );
-        // Use that to set the selection.
+        const nextChild = selectionChildGroups(selectionNode)[offset]?.[0];
+        const finalSelectionOffset =
+            selectionNode instanceof CharacterData
+                ? Math.min(offset, selectionNode.length)
+                : nextChild
+                  ? Array.from(selectionNode.childNodes).indexOf(
+                        nextChild as ChildNode,
+                    )
+                  : selectionNode.childNodes.length;
         tinymceInstance()!.selection.setCursorLocation(
             selectionNode,
             finalSelectionOffset,
