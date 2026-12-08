@@ -247,10 +247,11 @@ Details:
   no block. A fragment inside a list, a block quote, a table, or an HTML
   container such as `<div>` begins with that entire top-level block, so it can't
   enclose a single list item, row, or quoted paragraph.
-* Only a top-level heading ends a section, whether written in ATX, setext, or
-  HTML syntax, such as a gather element's `<h3 id="..." data-gather="...">`. A
-  heading nested in another block ends nothing and starts no section: a
-  fragment in it belongs to the section of the top-level block containing it.
+* Only a top-level heading in the rendered HTML ends a section, whether written
+  in ATX, setext, or HTML syntax, such as a gather element's `<h3 id="..."
+  data-gather="...">`. A heading nested in another block ends nothing and
+  starts no section: a fragment in it belongs to the section of the top-level
+  block containing it.
 * A tag in a paragraph of its own, set off by blank lines, still makes that
   paragraph a block, empty in the gathered content, and the fragment begins with
   it. By default the fragment then runs to the end of the section that paragraph
