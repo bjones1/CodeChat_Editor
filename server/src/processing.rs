@@ -69,7 +69,7 @@ use markup5ever_rcdom::{Node, NodeData, RcDom, SerializableHandle};
 use minify_html;
 use path_slash::PathBufExt as _;
 use phf::phf_map;
-use pulldown_cmark::{Options, Parser, html};
+use pulldown_cmark::{Event, MetadataBlockKind, Options, Parser, Tag, TagEnd, html};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -499,9 +499,18 @@ pub fn codechat_for_web_to_source(
         let converter = HtmlToMarkdownWrapped::new(&html_to_markdown);
         let tree = html_to_dom(&code_mirror.doc, None)?;
         dehydrating_walk_node(&tree)?;
-        return converter
+        let front_matter =
+            take_front_matter(&tree).map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed)?;
+        let markdown = converter
             .convert(&tree)
-            .map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed);
+            .map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed)?;
+        // Prepend front matter after word wrapping, so dprint never changes
+        // it, with one blank line before any following Markdown.
+        return Ok(match front_matter {
+            None => markdown,
+            Some(front_matter) if markdown.is_empty() => front_matter,
+            Some(front_matter) => front_matter + "\n" + &markdown,
+        });
     }
     let code_doc_block_vec_html = code_mirror_to_code_doc_blocks(code_mirror);
     let mut code_doc_block_vec = doc_block_html_to_markdown(code_doc_block_vec_html, None)
@@ -530,6 +539,216 @@ pub fn codechat_for_web_to_source(
     }
     code_doc_block_vec_to_source(&code_doc_block_vec, lexer)
         .map_err(CodechatForWebToSourceError::CannotTranslateCodeChat)
+}
+
+// YAML front matter
+// -----------------
+//
+// See the
+// [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
+//
+// True if this node is an HTML `<script>` whose `type` attribute exactly
+// equals `application/yaml`.
+fn is_yaml_element(
+    // The parsed DOM node to inspect.
+    node: &Rc<Node>,
+) -> bool {
+    match &node.data {
+        NodeData::Element { name, attrs, .. } => {
+            name.ns == ns!(html)
+                && &*name.local == "script"
+                && attrs.borrow().iter().any(|attr| {
+                    &*attr.name.ns == ""
+                        && &*attr.name.local == "type"
+                        && &*attr.value == "application/yaml"
+                })
+        }
+        _ => false,
+    }
+}
+
+// True if this node or any of its descendants is a YAML element.
+fn contains_yaml_element(node: &Rc<Node>) -> bool {
+    let in_template = match &node.data {
+        NodeData::Element {
+            template_contents, ..
+        } => template_contents
+            .borrow()
+            .as_ref()
+            .is_some_and(|contents| contains_yaml_element(contents)),
+        _ => false,
+    };
+    is_yaml_element(node) || in_template || node.children.borrow().iter().any(contains_yaml_element)
+}
+
+/// Split a Markdown document's HTML into the payload of the YAML element which
+/// `markdown_document_to_html` places at its start (empty if there's none) and
+/// the remaining HTML. Recognition uses the parsed DOM so tag and attribute
+/// spelling follows HTML parsing.
+#[must_use]
+pub fn split_yaml_element(
+    // The HTML to inspect and split.
+    html: &str,
+) -> (String, String) {
+    let Ok(document) = html_to_dom(html, None) else {
+        return (String::new(), html.to_string());
+    };
+    let root = get_dom_root(&document);
+    let mut bom_seen = false;
+    let mut repeated_bom = false;
+    let mut recognized_index = None;
+    for (index, child) in root.children.borrow().iter().enumerate() {
+        match &child.data {
+            NodeData::Comment { .. } | NodeData::Doctype { .. } => {}
+            NodeData::Text { contents } => {
+                let text = contents.borrow();
+                for character in text.chars() {
+                    match character {
+                        '\u{FEFF}' => {
+                            if bom_seen {
+                                repeated_bom = true;
+                            }
+                            bom_seen = true;
+                        }
+                        '\t' | '\n' | '\x0C' | '\r' | ' ' => {}
+                        _ => {
+                            recognized_index = Some(index);
+                            break;
+                        }
+                    }
+                }
+                if repeated_bom {
+                    recognized_index = None;
+                    break;
+                }
+                if recognized_index.is_some() {
+                    break;
+                }
+            }
+            _ => {
+                recognized_index = Some(index);
+                break;
+            }
+        }
+    }
+    let Some(index) = recognized_index else {
+        return (String::new(), html.to_string());
+    };
+    let yaml_element = root.children.borrow()[index].clone();
+    if !is_yaml_element(&yaml_element) {
+        return (String::new(), html.to_string());
+    }
+    let payload: String = yaml_element
+        .children
+        .borrow()
+        .iter()
+        .filter_map(|child| match &child.data {
+            NodeData::Text { contents } => Some(contents.borrow().to_string()),
+            _ => None,
+        })
+        .collect();
+    root.children.borrow_mut().remove(index);
+    let remaining = dom_to_html(&document).unwrap_or_else(|_| html.to_string());
+    (payload, remaining)
+}
+
+/// Remove the YAML element which begins a Markdown document's DOM, returning
+/// it as Markdown front matter; return `None` if the document has no YAML
+/// element.
+fn take_front_matter(
+    // A DOM returned by `html_to_dom`.
+    document: &Rc<Node>,
+) -> Result<Option<String>, HtmlToMarkdownWrappedError> {
+    let error = |message: &str| {
+        Err(HtmlToMarkdownWrappedError::YamlFrontMatter(
+            message.to_string(),
+        ))
+    };
+    let root = get_dom_root(document);
+    // Find the first node which isn't a comment, a doctype, ASCII whitespace,
+    // or a single BOM. A second BOM makes the leading prefix invalid.
+    let mut bom_seen = false;
+    let mut repeated_bom = false;
+    let mut first_index = None;
+    for (index, child) in root.children.borrow().iter().enumerate() {
+        match &child.data {
+            NodeData::Comment { .. } | NodeData::Doctype { .. } => {}
+            NodeData::Text { contents } => {
+                let text = contents.borrow();
+                let mut has_substantive_text = false;
+                for character in text.chars() {
+                    match character {
+                        '\u{FEFF}' => {
+                            if bom_seen {
+                                repeated_bom = true;
+                            }
+                            bom_seen = true;
+                        }
+                        '\t' | '\n' | '\x0C' | '\r' | ' ' => {}
+                        _ => {
+                            has_substantive_text = true;
+                            break;
+                        }
+                    }
+                }
+                if repeated_bom {
+                    break;
+                }
+                if has_substantive_text {
+                    first_index = Some(index);
+                    break;
+                }
+            }
+            _ => {
+                first_index = Some(index);
+                break;
+            }
+        }
+    }
+    let yaml_element = match first_index {
+        Some(index) if is_yaml_element(&root.children.borrow()[index]) => {
+            root.children.borrow_mut().remove(index)
+        }
+        _ => {
+            return if contains_yaml_element(&root) {
+                error("a YAML element must begin the document")
+            } else {
+                Ok(None)
+            };
+        }
+    };
+    if contains_yaml_element(&root) {
+        return error("a document can't contain a second YAML element");
+    }
+
+    // The payload is the element's text.
+    let payload: String = yaml_element
+        .children
+        .borrow()
+        .iter()
+        .filter_map(|child| match &child.data {
+            NodeData::Text { contents } => Some(contents.borrow().to_string()),
+            _ => None,
+        })
+        .collect();
+    if payload.is_empty() {
+        return error("the payload is empty");
+    }
+    if payload
+        .split('\n')
+        .next()
+        .is_some_and(|line| line.chars().all(|c| c == ' ' || c == '\t'))
+    {
+        return error("the payload's first line is blank");
+    }
+    if payload.split('\n').any(|line| {
+        let line = line.trim_end_matches(' ');
+        line == "---" || line == "..."
+    }) {
+        return error("the payload contains a closing delimiter line");
+    }
+    let line_ending = if payload.ends_with('\n') { "" } else { "\n" };
+    Ok(Some(format!("---\n{payload}{line_ending}---\n")))
 }
 
 /// Return the byte index of `s[utf_16_index]`, where the indexing operation is
@@ -645,6 +864,8 @@ pub enum HtmlToMarkdownWrappedError {
     WordWrapFailed(#[from] FormatError),
     #[error("line width exceeds u32::MAX")]
     LineWidthOverflow(#[from] std::num::TryFromIntError),
+    #[error("invalid YAML front matter: {0}")]
+    YamlFrontMatter(String),
 }
 
 impl<'a> HtmlToMarkdownWrapped<'a> {
@@ -735,6 +956,12 @@ pub fn doc_block_html_to_markdown(
             last_doc_block_index = Some(index);
             let tree = html_to_dom(&doc_block.contents, dom_location)?;
             dehydrating_walk_node(&tree)?;
+            // Only a Markdown document has front matter.
+            if contains_yaml_element(&tree) {
+                return Err(HtmlToMarkdownWrappedError::YamlFrontMatter(
+                    "a doc block can't contain a YAML element".to_string(),
+                ));
+            }
 
             // Calculate the total delimiter width: the delimiter width plus the
             // extra space after it. Special case: an empty delimiter means
@@ -1021,10 +1248,12 @@ pub fn source_to_codechat_for_web(
             // Document-only files are easy: just encode the contents. Fragments
             // aren't supported in Markdown documents; `hydrate_html` reports
             // them as errors.
-            let dry_html = markdown_to_html(file_contents);
+            let (front_matter, dry_html) = markdown_document_to_html(file_contents)?;
             let html = hydrate_html(&dry_html, file_path, &cache)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
-            let html = minify(&html)?;
+            // Add the YAML element after sanitization: Ammonia removes every
+            // `<script>`, and only this one, made here, is trusted.
+            let html = front_matter + &minify(&html)?;
             CodeMirrorDiffable::Plain(CodeMirror {
                 doc: html,
                 doc_blocks: vec![],
@@ -1448,10 +1677,65 @@ fn markdown_to_html(markdown: &str) -> String {
     // htmd (which converts HTML back to Markdown) doesn't support smart
     // punctuation.
     options.remove(Options::ENABLE_SMART_PUNCTUATION);
+    // Only a Markdown document's front matter is metadata (see
+    // `markdown_document_to_html`); elsewhere, a `---` block is ordinary
+    // Markdown.
+    options.remove(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
     let parser = Parser::new_ext(markdown, options);
     let mut html_output = String::new();
     html::push_html(&mut html_output, parser);
     html_output
+}
+
+/// Convert a Markdown document to HTML, rendering its YAML front matter as a
+/// `<script type="application/yaml">` element; see the
+/// [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
+/// Return the YAML element (empty if there's no front matter) and the HTML of
+/// the rest of the document separately, since only the rest is sanitized.
+fn markdown_document_to_html(
+    // The Markdown document to convert.
+    markdown: &str,
+) -> Result<(String, String), SourceToCodeChatForWebError> {
+    let markdown = markdown.replace("\r\n", "\n").replace('\r', "\n");
+    let mut events =
+        Parser::new_ext(&markdown, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
+    // Only a metadata block reported as the first event is front matter.
+    let Some((Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)), _)) = events.next()
+    else {
+        return Ok((String::new(), markdown_to_html(&markdown)));
+    };
+    let mut payload = String::new();
+    let mut body = "";
+    for (event, range) in events {
+        match event {
+            Event::Text(text) => payload.push_str(&text),
+            Event::End(TagEnd::MetadataBlock(_)) => {
+                body = &markdown[range.end..];
+                break;
+            }
+            _ => {}
+        }
+    }
+    // Remove the final line ending.
+    if payload.ends_with('\n') {
+        payload.pop();
+    }
+    // HTML can't represent these inside a `<script>`: `</script` ends it early,
+    // `<!--` can keep it from ending, and NUL becomes U+FFFD. Refuse rather
+    // than lose the front matter on save.
+    if payload.to_ascii_lowercase().contains("</script")
+        || payload.contains("<!--")
+        || payload.contains('\0')
+    {
+        return Err(SourceToCodeChatForWebError::ParseFailed(
+            "YAML front matter containing `</script`, `<!--`, or NUL can't be represented in HTML"
+                .to_string(),
+        ));
+    }
+    Ok((
+        format!(r#"<script type="application/yaml">{payload}</script>"#),
+        markdown_to_html(body),
+    ))
 }
 
 // Mark the current cursor position with a
@@ -3611,3 +3895,5 @@ pub fn diff_code_mirror_doc_blocks(
 // -----
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod yaml_tests;

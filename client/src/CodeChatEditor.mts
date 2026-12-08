@@ -258,6 +258,60 @@ const openLp = async (
 // incorrect results. This text is the unmodified content sent from the IDE.
 let docContent = "";
 
+// The `<script type="application/yaml">` element holding a Markdown document's
+// YAML front matter, or an empty string. The Server places it at the start of
+// `docContent`. TinyMCE's sanitizer removes every `<script>`, so this element
+// stays out of TinyMCE: the editor receives the rest of `docContent`, and
+// saving puts this element back in front. See the
+// [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
+let yamlElement = "";
+
+// Split `html` into its leading YAML element (if any) and the remaining HTML.
+const splitYamlElement = (html: string): [string, string] => {
+    const document = new DOMParser().parseFromString(html, "text/html");
+    let bomSeen = false;
+    let yamlElement: Element | null = null;
+    for (const child of document.body.childNodes) {
+        if (child instanceof Comment) {
+            continue;
+        }
+        if (child instanceof Text) {
+            let prefixOnly = true;
+            for (const character of child.textContent ?? "") {
+                if (character === "\uFEFF") {
+                    if (bomSeen) {
+                        prefixOnly = false;
+                        break;
+                    }
+                    bomSeen = true;
+                } else if (!" \t\n\f\r".includes(character)) {
+                    prefixOnly = false;
+                    break;
+                }
+            }
+            if (!prefixOnly) {
+                break;
+            }
+            continue;
+        }
+        if (
+            child instanceof HTMLElement &&
+            child.namespaceURI === "http://www.w3.org/1999/xhtml" &&
+            child.localName === "script" &&
+            child.getAttributeNS(null, "type") === "application/yaml"
+        ) {
+            yamlElement = child;
+        }
+        break;
+    }
+    if (yamlElement === null) {
+        return ["", html];
+    }
+    const yamlHtml = yamlElement.outerHTML;
+    yamlElement.remove();
+    return [yamlHtml, document.body.innerHTML];
+};
+
 // For debugging, allow the extension or server to run this routine by sending
 // the appropriate message.
 const doDebug = () => {
@@ -358,7 +412,9 @@ const _openLp = async (
                 // in`source.doc`. We don't need the CodeMirror editor at all;
                 // instead, treat it like a single doc block contents div.
                 docContent = source.Plain.doc;
-                codechatBody.innerHTML = `<div class="CodeChat-doc-contents" spellcheck="true" tabindex="-1">${docContent}</div>`;
+                const [yaml, editableHtml] = splitYamlElement(docContent);
+                yamlElement = yaml;
+                codechatBody.innerHTML = `<div class="CodeChat-doc-contents" spellcheck="true" tabindex="-1">${editableHtml}</div>`;
                 await init({
                     selector: ".CodeChat-doc-contents",
                     // In the doc-only mode, add auto update functionality.
@@ -406,7 +462,9 @@ const _openLp = async (
                     "Plain" in source
                         ? source.Plain.doc
                         : applyDiffStr(docContent, source.Diff.doc);
-                tinymceInstance()!.setContent(docContent);
+                const [yaml, editableHtml] = splitYamlElement(docContent);
+                yamlElement = yaml;
+                tinymceInstance()!.setContent(editableHtml);
                 if (sel !== undefined) {
                     restoreSelection(sel);
                 }
@@ -483,8 +541,10 @@ const saveLp = async (
             try {
                 // To save a document only, simply get the HTML from the only
                 // Tiny MCE div. Update the `doc_contents` to stay in sync with
-                // the Server.
-                docContent = tinymceInstance()!.save({ format: "raw" });
+                // the Server. Put the YAML element, which TinyMCE never sees,
+                // back in front.
+                docContent =
+                    yamlElement + tinymceInstance()!.save({ format: "raw" });
                 // The `save()` flushes any duplicate `Dirty` events. After
                 // this, following `Dirty` events are genuine.
                 ignoreTinyMceDirty = false;
