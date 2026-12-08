@@ -142,12 +142,12 @@ example fragment tag, after cache hydration: `<fragment id="id1"
 contenteditable="false">See <a href="path/to/gather#bar">Bazzy things</a>, <a
 href="path/to/another/gather#zap">Zappy things</a></fragment>`. A fragment's
 content by default includes the content of the current doc block and the content
-of the following code/doc block; fragments are not allowed in Markdown documents
-(in this case, the fragment content consists of an error message). Fragments may
-include the `following` attribute to enclose a specific number of the following
-code/doc blocks; for example, `<fragment id="bar" following="3"></fragment>`
-includes the current doc block along with the next 3 code/doc blocks;
-`following` must be a whole number.
+of the following code/doc block. Fragments may include the `following` attribute
+to enclose a specific number of the following code/doc blocks; for example,
+`<fragment id="bar" following="3"></fragment>` includes the current doc block
+along with the next 3 code/doc blocks; `following` must be a whole number. A
+fragment in a Markdown document encloses part of that document instead; see
+<xref ref="cc-ZszaFgeYb4"></xref>.
 
 Details:
 
@@ -216,6 +216,182 @@ things</h3>`:
   (last item content)
 </div>
 ```
+
+<h3 id="cc-ZszaFgeYb4">Fragments in Markdown documents</h3>
+
+This section applies to Markdown documents, not to Markdown in a source file's
+doc blocks: a fragment there encloses code/doc blocks as described above, even
+when its doc block contains headings. A Markdown document has no code/doc
+blocks. Its unit of structure is instead the section which a heading introduces,
+and its blocks are the top-level elements of its rendered HTML: paragraphs,
+headings, lists, block quotes, code blocks, tables, and so on. A fragment in a
+Markdown document encloses:
+
+* By default, the block containing the `<fragment>` tag through the end of the
+  current section -- everything before the next heading of the same or a higher
+  level, where `#` is higher than `##`. Subsections belong to the fragment.
+  Placing the tag in a heading, such as `## Parsing <fragment
+  id="parsing"></fragment>`, therefore encloses that heading, which the gathered
+  content shows first, and its entire section. This is the recommended
+  placement. A fragment before the document's first heading ends at the first
+  heading of any level. A fragment with no heading after it which ends its
+  section runs to the end of the document. A fragment in a heading followed
+  directly by one which ends its section encloses only that heading.
+* With `following="n"`, the block containing the tag and the next `n` blocks,
+  as in a source file. A heading counts as a block and doesn't stop the count.
+
+Details:
+
+* Blocks are counted in the rendered HTML, not in the Markdown source: a blank
+  line, a link reference definition, or a comment renders no element, so it is
+  no block. A fragment inside a list, a block quote, a table, or an HTML
+  container such as `<div>` begins with that entire top-level block, so it can't
+  enclose a single list item, row, or quoted paragraph.
+* Only a top-level heading in the rendered HTML ends a section, whether written
+  in ATX, setext, or HTML syntax, such as a gather element's `<h3 id="..."
+  data-gather="...">`. A heading nested in another block ends nothing and
+  starts no section: a fragment in it belongs to the section of the top-level
+  block containing it.
+* A tag in a paragraph of its own, set off by blank lines, still makes that
+  paragraph a block, empty in the gathered content, and the fragment begins with
+  it. By default the fragment then runs to the end of the section that paragraph
+  is in: a heading just below it of the same or a higher level ends it at once,
+  while a lower-level heading and its subsection join it. Place the tag in the
+  heading, or anywhere inside the block it should start, instead. A Markdown
+  code block or a thematic break can't hold a tag, so a fragment starting at one
+  needs a tag paragraph just before it; add `following="1"` to enclose only that
+  block.
+* Fragments may overlap or nest; each encloses its own blocks.
+* The rules in the "Details" list of <xref ref="cc-gKXTXIZnFm"></xref> apply,
+  reading "block" for "code/doc block" and "doc block", except its sentences on
+  reproducing a source file's layout. Under the rule that a fragment may not
+  contain a gather element, a `following` which stops before the gather element
+  avoids the error, but a gather element in the tag's own top-level block can't
+  be excluded; move the tag to another block instead. A fragment in a section's
+  heading encloses, by default, an "Implementation of ..." gather heading in a
+  subsection, as `AGENTS.md` places it. In a Markdown document, write that
+  gather heading at the section's own level instead, so that it ends the
+  section; `following` also works, but needs updating as the section grows.
+
+#### Rendering a fragment's content
+
+A Markdown fragment's content is the outer HTML of each enclosed block, in
+document order, cleaned as for any fragment (see
+<xref ref="cc-2dkkF9YJnL"></xref>). The comments and whitespace between
+enclosed blocks come along, as do those following the last one, up to the next
+block outside the fragment; those preceding the first enclosed block don't. The
+result is the document's own HTML, not a reproduction of its source: it has
+none of the `cc-fragment-*` wrappers, line numbers, or indents of a source
+file's fragment.
+
+A heading therefore keeps its level: a `##` section gathered under an `<h4>`
+still shows an `<h2>`. The gathered copy is a quotation of the original, so its
+outline isn't renumbered to fit the gathering document.
+
+<h4 id="cc-MvsDHHHWVW">Testing</h4>
+
+The tests for Markdown fragments are unit tests in
+`server/src/processing/tests.rs`, named `test_markdown_fragment_*`, plus
+`test_hydrate_fragment_in_markdown`, which checks a tag alone in its paragraph:
+its hydrated tag, its save back to source, and its stored content. Each test
+translates one or more Markdown documents with `source_to_codechat_for_web`,
+using a new cache or none, so tests do not share state. There is no browser
+test: browser tests run slowly, and the Client handles a fragment tag in a
+Markdown document as it does in a source file.
+
+Each test checks at least one of these results:
+
+* The content the cache stores for the fragment, which is what a gather element
+  displays. Most tests check this, since it shows exactly which blocks the
+  fragment encloses.
+* The translated document, when a rule concerns what the document itself
+  shows: the fragment's tag, its backlinks, an error in the tag, or a gather
+  list.
+* The cache's record of a file: no fragment stored for an invalid `id` or a tag
+  in code, or a gathering file marked outdated.
+
+Tests compare complete values, not substrings, or make sure that no fragment
+is stored, so that an extra or a missing block fails the test. Stored content is
+not minified: a heading which held the tag keeps the space that preceded the
+tag, as in `<h2>A </h2>`; the translated document is minified, so its gather
+list shows `<h2>A</h2>`.
+
+Each test name below omits the `test_markdown_fragment` prefix, except
+`test_hydrate_fragment_in_markdown`. The tests `_gathered` and `_section_grows`
+involve several documents, which they translate in order with one shared cache.
+A document's gather list shows a fragment from another document only after that
+document is in the cache, and a fragment's backlinks show a gather element in
+another document only after that one is; these tests therefore translate a
+document again after the document it depends on.
+
+The tests for each rule are:
+
+| Rule | Tests |
+| ---- | ----- |
+| Where a section ends | `_section`, `_mid_section`, `_before_first_heading`, `_section_end`, `_section_grows` |
+| `following` | `_following`, `_following_counts_only_elements`, `_following_skips_link_definitions` |
+| Top-level blocks and headings | `_before_first_heading`, `_nested_block`, `_heading_bounds` |
+| A tag alone in its paragraph, or in code | `test_hydrate_fragment_in_markdown`, `_section_end`, `_in_code` |
+| Nested fragments | `_nested_sections` |
+| Rendering a fragment's content | `_comments_at_edges`, `_following_counts_only_elements`, `_nested_sections`, `_gathered` |
+| A gather element among the enclosed blocks | `_contains_gather`, `_contains_nested_gather`, `_gather_in_own_block` |
+| Some rules shared with source files | `_invalid_id`, `_following_values`, `_following_error_in_tag`, `_hoisted_content`, `_gather_same_file`, `_section_grows` |
+
+A change to these rules needs a matching change to these tests.
+
+#### Rationale
+
+Four definitions of a Markdown fragment were considered:
+
+1. Everything in the section whose heading contains the tag, subsections
+   included.
+2. Only the text inside the fragment tag, as in `<fragment id="x">enclosed
+   text</fragment>`.
+3. Everything from the tag until a new end-of-fragment tag.
+4. Everything from the block holding the tag to the end of the current section,
+   with `following` selecting a precise number of blocks instead. This is the
+   definition chosen.
+
+Option 4 is consistent with fragments in source files (see
+<xref ref="cc-gKXTXIZnFm"></xref>), which also begin at the tag's block, extend
+forward, and have no closing marker. A Markdown fragment uses the section as its
+natural default and gives `following` the same meaning, so a user who knows
+fragments in source files learns only one new default. It also subsumes option
+1: a fragment in a heading encloses exactly that heading's section, while one
+placed later in a section can skip the section's introduction.
+
+It holds up as a document is edited. Paragraphs or subsections added to a
+section after a fragment's tag join it automatically when it has no `following`,
+and there are no paired tags to keep balanced. The fragment's extent follows the
+document's outline, which a reader already sees. Finally, the tag remains a
+single, empty element, so hoisting, backlink hydration, dehydration, and the
+HTML-to-Markdown round trip on save all work without change.
+
+Option 2 contradicts the rule that a fragment has no content (see
+<xref ref="cc-gKXTXIZnFm"></xref>): the enclosed text is hoisted out of the tag,
+so the tag could never mark where the text ends. It is also fragile in Markdown:
+on a line of its own after a blank line, `<fragment id="x">` starts an HTML
+block, so unless another blank line follows it, the Markdown after it is left
+unparsed, and saving escapes it.
+
+Option 3 needs paired tags, each pair able to go wrong in new ways -- a missing
+end tag, an end tag with no start, overlapping or nested pairs -- and each would
+need its own error. In a WYSIWYG editor, the empty end tag is easy to delete or
+move without noticing. Source fragments have no end tag, so this would also make
+the two kinds of fragment inconsistent. The case it serves, a fragment narrower
+than its section, is covered by `following` without these failure modes.
+
+The cost of this choice is that a fragment in a long section may enclose more
+than its author meant, and that a `following` count, as in a source file, must
+be updated when blocks are inserted in its range. The default keeps the first
+case visible: the gathered content shows the whole section, prompting the author
+to add `following`. The default also encloses a gather subsection, such as the
+"Implementation of ..." heading which `AGENTS.md` places after a specification,
+which makes the fragment an error; "Details" above gives the remedy.
+
+<h4 data-gather="cc-ESj0YpSZci cc-4vz03vBRfB" id="cc-tyu1UonAwj">
+  Implementation of Fragments in Markdown documents
+</h4>
 
 <h3 data-gather="cc-St8Bme4paE" id="cc-sOVPXHcva8">
   Implementation of Fragments and gather elements
