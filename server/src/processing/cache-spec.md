@@ -402,7 +402,8 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   list, so that its links lead from the gathering file, leaving error messages
   as they are. This adds no dependency: the fragment's content holds the list as
   rendered, so any change to the outline changes that content, which outdates
-  the gathering file.
+  the gathering file. The exception is the TODO above: a change in whether a
+  listed id is a duplicate leaves gathered copies stale too.
 
 ### Where to make changes
 
