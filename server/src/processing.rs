@@ -1452,7 +1452,7 @@ pub fn source_to_codechat_for_web_string(
 /// into an attribute which a save writes back unchanged. A marker inside one
 /// would become text, or be saved.
 /// <fragment id="cc-Ux5oCqGB58"></fragment>
-const UNMARKED_ELEMENTS: [&str; 12] = [
+const UNMARKED_ELEMENTS: [&str; 13] = [
     "iframe",
     "noembed",
     "noframes",
@@ -1462,12 +1462,13 @@ const UNMARKED_ELEMENTS: [&str; 12] = [
     "textarea",
     "title",
     "xmp",
+    "plaintext",
     "wc-mermaid",
     "graphviz-graph",
     "xref",
 ];
 
-/// Follow the tags in inline HTML or a line of an HTML block from left to
+/// Follow the tags in inline HTML or an HTML block from left to
 /// right, updating which element from `UNMARKED_ELEMENTS` is open. Only an
 /// `xref` nests, since its optional content may link too; inside the other
 /// elements a tag is text which html5ever doesn't parse as HTML, or a diagram's
@@ -1478,18 +1479,60 @@ fn track_unmarked_element(
     // place.
     unmarked_element: &mut Option<(String, usize)>,
     // The HTML to follow.
-    html: &str,
+    mut html: &str,
 ) {
-    for tag in html.split('<').skip(1) {
+    while let Some((_, tag)) = html.split_once('<') {
+        html = tag;
+        let open = unmarked_element.as_ref().map(|(name, _)| name.as_str());
+        if open == Some("plaintext") {
+            // The HTML tokenizer treats even a closing plaintext tag as text.
+            return;
+        }
+        let raw_text =
+            open.is_some_and(|name| !matches!(name, "xref" | "wc-mermaid" | "graphviz-graph"));
+        if !raw_text && let Some(comment) = tag.strip_prefix("!--") {
+            let Some((_, rest)) = comment.split_once("-->") else {
+                return;
+            };
+            html = rest;
+            continue;
+        }
         let (is_end_tag, tag) = match tag.strip_prefix('/') {
             Some(rest) => (true, rest),
             None => (false, tag),
         };
-        let name = tag
-            .chars()
-            .take_while(|c| !c.is_ascii_whitespace() && *c != '/' && *c != '>')
-            .collect::<String>()
-            .to_ascii_lowercase();
+        if !tag.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+            continue;
+        }
+        let name_end = tag
+            .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>' | '<'))
+            .unwrap_or(tag.len());
+        let name = &tag[..name_end];
+        // Inside raw text only a matching end tag can start markup. A fake
+        // opening tag in the text must not hide the real closing tag.
+        if raw_text && !(is_end_tag && open.is_some_and(|open| name.eq_ignore_ascii_case(open))) {
+            continue;
+        }
+        let mut quote = None;
+        let Some(end) = tag[name_end..]
+            .bytes()
+            .position(|byte| match (quote, byte) {
+                (Some(delimiter), byte) if byte == delimiter => {
+                    quote = None;
+                    false
+                }
+                (None, b'\'' | b'"') => {
+                    quote = Some(byte);
+                    false
+                }
+                (None, b'>') => true,
+                _ => false,
+            })
+        else {
+            return;
+        };
+        html = &tag[name_end + end + 1..];
+        let name = name.to_ascii_lowercase();
         match unmarked_element {
             None if !is_end_tag && UNMARKED_ELEMENTS.contains(&name.as_str()) => {
                 *unmarked_element = Some((name, 0));
@@ -1550,6 +1593,9 @@ fn markdown_to_html(
     // parsed on its own (see `doc_blocks_to_dom`). A blank line ends an HTML
     // block but not the element, so the Markdown after it is still inside.
     let mut unmarked_element = None;
+    // pulldown-cmark emits raw HTML one line at a time. Keep a tag's quoted
+    // attributes and HTML comments together before scanning the block.
+    let mut html_block = String::new();
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         let is_inline = matches!(
             event,
@@ -1574,6 +1620,10 @@ fn markdown_to_html(
         // Text outside the file's ranges is a doc block separator.
         if line.is_none() {
             unmarked_element = None;
+            html_block.clear();
+        } else if !matches!(&event, Event::Html(_)) && !html_block.is_empty() {
+            track_unmarked_element(&mut unmarked_element, &html_block);
+            html_block.clear();
         }
         if opaque_depth == 0
             && unmarked_element.is_none()
@@ -1595,7 +1645,7 @@ fn markdown_to_html(
             Event::InlineHtml(html) if opaque_depth == 0 => {
                 track_unmarked_element(&mut unmarked_element, html);
             }
-            Event::Html(html) => track_unmarked_element(&mut unmarked_element, html),
+            Event::Html(html) if line.is_some() => html_block.push_str(html),
             _ => {}
         }
         events.push(event);

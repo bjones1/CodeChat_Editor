@@ -46,6 +46,8 @@ tag which closes it or the end of the doc block:
 
 A marker there would become visible text, or be saved. Inside one of these
 elements, a tag for another of them opens nothing.
+After `<plaintext>`, suppress markers to the end of the doc block, because
+`</plaintext>` is parsed as text.
 
 A line with no inline event of its own gets no marker: a blank line, a code
 fence, a setext underline, a thematic break, a table delimiter row, a link
@@ -67,8 +69,9 @@ All in `server/src/processing.rs` unless noted.
    `InlineHtml("<l-n>N</l-n>")` events as described above. Text outside the
    ranges (the doc block separators) gets no marker; an empty list gives the
    old output. `track_unmarked_element` reads the tags of inline HTML and of
-   HTML block lines from left to right to find which of the elements above is
-   open.
+   HTML blocks from left to right to find which of the elements above is open.
+   Tag-like text in quoted attributes and HTML comments does not open or
+   close elements.
 2. Markdown documents pass one range, the whole input, starting at line 1.
 3. Source files: the loop which builds `doc_contents` records each doc
    block's range and first line, which is 1 plus the sum of
@@ -112,22 +115,23 @@ Client changes
   block. TinyMCE counts the marker's number as content, so otherwise a first
   half holding only markers has no height once saved, and Enter in an
   empty-looking list item adds an item instead of leaving the list.
-* `tinymce-config.mts`, `handleLineMarkers`: in the HTML TinyMCE returns
-  (`GetContent`), turn a non-breaking space just before a marker into a space.
+* `tinymce-config.mts`, `handleLineMarkers`: in the full document HTML TinyMCE
+  returns (`GetContent`), turn a non-breaking space just before a marker into a space.
   TinyMCE makes the space at the end of a text node non-breaking when typing
   near it, and a marker ends a text node at each line.
 * `tinymce-config.mts`, `handleLineMarkers`: remove markers from the HTML of
   selection contents (`GetContent` with `selection` and format `html`), which
-  TinyMCE puts on the clipboard on copy or cut. The plain text already leaves
-  out hidden markers.
+  TinyMCE puts on the clipboard on copy or cut. Preserve non-breaking spaces
+  in the copied HTML. The plain text already leaves out hidden markers.
 * The pnpm patch for TinyMCE 8.10.1 makes Find and Replace skip marker
   subtrees without ending a text search section. A query can span the
   marker, and marker digits are excluded from search.
 * `CodeMirror-integration.mts`: the walk which puts the caret at the start or
   end of a doc block skips line markers in the direction of the walk. There is
-  an element-anchored fallback when no text is found. `restoreSelection` in
-  `CodeChatEditor.mts` also steps over a marker with a following sibling
-  after a re-translation.
+  an element-anchored fallback when no text is found. When replacing the
+  editor DOM, save and restore the caret using child indices that skip
+  markers and treat adjacent text as a single run. The Server still receives
+  the actual DOM indices for converting a caret to a source line.
 
 Tests
 -----
@@ -143,7 +147,7 @@ The browser tests run from `server/tests/overall.rs`.
 | Prose on lines 1 and 7 around `$$` display math on lines 3-5 | Markers 1, 3 and 7 |
 | Metadata block on lines 1-3, then prose on line 5 | Marker 5 only |
 | Two JavaScript block comments with openers on their own lines, followed by a later doc block | Markers 2 and 5 inside the comments, then 8 in the later doc block |
-| Browser: find and replace a phrase across a marker, then inspect the result | The marker number is excluded from search, the phrase matches across the marker, and replacement preserves the marker |
+| Browser: find and replace a phrase across a marker, re-translate with added markers, copy HTML and split a marked paragraph | Search skips marker numbers, replacement keeps the marker, the caret stays in the same text, copied HTML preserves non-breaking spaces, and trailing markers move together |
 | Hard break (two spaces, `\`, `<br>`), list continuation, block quote | One marker per line, inside the `<p>`, `<li>` or quote |
 | Table with an empty first cell; task list | One marker per row, in its first cell with content; marker before the checkbox |
 | Image whose alt text spans two lines, or holds `<script>`; link label spanning two lines | No marker in `alt`, and the line after the image is marked; marker for the label's second line inside the link text |
@@ -162,11 +166,8 @@ Tests that call `markdown_to_html` directly pass an empty list and don't
 change. Checked by hand in TinyMCE: the clipboard change; Enter in a list
 item, before a later line of a paragraph and before a marker; typing next to
 a marker. The doc-block edge walk was also checked directly with browser
-DOM ranges. These checks leave two known Client limitations:
-
-- A Markdown re-translation can shift the restored caret when a marker inserted
-  before the saved child index changes which node that index selects.
-- TinyMCE's HTML export normalizes a non-breaking space immediately before a
-  marker even when the author entered it intentionally.
+DOM ranges. Full document export still normalizes non-breaking spaces before
+markers because its HTML does not distinguish authored spaces from spaces
+introduced by TinyMCE.
 
 <h2 id="cc-FekMIBZOuZ" data-gather="cc-Ux5oCqGB58 cc-xUdLzouspj cc-ehJC2b6tRN cc-LVzecWlvge cc-GYm4GGc5ha cc-3Q7ZgTnUbT cc-fHkfDh9IcD cc-AZYIpZE6s0 cc-fI5iKBnJat cc-yDqinUyTF3">Implementation of Markdown source line numbers</h2>

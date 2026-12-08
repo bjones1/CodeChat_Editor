@@ -537,7 +537,7 @@ class DocBlockWidget extends WidgetType {
             // Save the cursor location before the update, then restore it
             // afterwards, if TinyMCE has focus.
             const sel = tinymceInstance()!.hasFocus()
-                ? saveSelection()
+                ? saveSelection(true)
                 : undefined;
             tinymceInstance()!.setContent(this.contents);
             if (sel !== undefined) {
@@ -1514,7 +1514,7 @@ export const DocBlockPlugin = ViewPlugin.fromClass(
                         // The code which moves TinyMCE into this div disturbs
                         // all the nodes, which causes it to loose a selection
                         // tied to a specific node.
-                        const sel = saveSelection();
+                        const sel = saveSelection(true);
                         // With the selection saved, it's safe to replace the
                         // contenteditable div with the TinyMCE instance (which
                         // would otherwise wipe the selection).

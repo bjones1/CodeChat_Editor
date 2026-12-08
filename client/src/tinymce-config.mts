@@ -227,16 +227,32 @@ const handleLineMarkers = (
         }
         const rest = editor.dom.createRng();
         rest.setEnd(block, block.childNodes.length);
-        const trailingMarkers = [...block.querySelectorAll("l-n")].filter(
-            (marker) => {
-                rest.setStartAfter(marker);
-                const after = rest.cloneContents();
-                after.querySelectorAll("l-n").forEach((m) => m.remove());
-                return editor.dom.isEmpty(after);
-            },
-        );
-        if (trailingMarkers.length) {
-            newBlock.prepend(...trailingMarkers);
+        const markers = [...block.querySelectorAll("l-n")];
+        const last = markers.at(-1);
+        if (!last) {
+            return;
+        }
+        const isEmptyAfter = (marker: Element) => {
+            rest.setStartAfter(marker);
+            const after = rest.cloneContents();
+            after.querySelectorAll("l-n").forEach((m) => m.remove());
+            return editor.dom.isEmpty(after);
+        };
+        // Most splits leave visible content after the last marker. When
+        // they do not, find the start of the empty suffix with TinyMCE's
+        // emptiness rule, including its treatment of placeholder breaks.
+        if (isEmptyAfter(last)) {
+            let first = 0;
+            let end = markers.length - 1;
+            while (first < end) {
+                const middle = first + Math.floor((end - first) / 2);
+                if (isEmptyAfter(markers[middle])) {
+                    end = middle;
+                } else {
+                    first = middle + 1;
+                }
+            }
+            newBlock.prepend(...markers.slice(first));
             if (editor.dom.isEmpty(block) && !block.querySelector("br")) {
                 editor.dom.add(block, "br", { "data-mce-bogus": "1" });
             }
@@ -246,14 +262,16 @@ const handleLineMarkers = (
     // plain text comes from `innerText`, which already leaves out hidden
     // markers, so a marker typed as text stays there.
     editor.on("GetContent", (event) => {
-        if (typeof event.content === "string") {
+        if (typeof event.content !== "string") {
+            return;
+        }
+        if (event.selection && event.format === "html") {
+            event.content = event.content.replace(/<l-n>\d+<\/l-n>/g, "");
+        } else if (!event.selection) {
             event.content = event.content.replace(
                 /(?:&nbsp;|\u00a0)(?=<l-n>)/g,
                 " ",
             );
-        }
-        if (event.selection && event.format === "html") {
-            event.content = event.content.replace(/<l-n>\d+<\/l-n>/g, "");
         }
     });
 };

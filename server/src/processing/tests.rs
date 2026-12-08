@@ -3431,6 +3431,18 @@ fn test_line_markers_inline_html_text() {
             "<iframe src=\"a\"></iframe><iframe src=\"b\">\n\nfallback\n</iframe>\n\nAfter\n",
             "<iframe src=a></iframe><iframe src=b><p>fallback</p></iframe><p><l-n>6</l-n>After",
         ),
+        (
+            "<a title=\"x <iframe y\">link</a>\nmore\n\nPara\n",
+            "<p><l-n>1</l-n><a title=\"x <iframe y\">link</a> <l-n>2</l-n>more<p><l-n>4</l-n>Para",
+        ),
+        (
+            "Text <iframe title='</iframe>'>\nfallback\n</iframe>\n\nAfter\n",
+            "<p><l-n>1</l-n>Text <iframe title=\"</iframe>\">fallback</iframe><p><l-n>5</l-n>After",
+        ),
+        (
+            "<div title=\"x\n<iframe y\"> <!-- <textarea> -->\n</div>\n\nAfter\n",
+            "<div title=\"x\n<iframe y\"><!-- <textarea> --></div><p><l-n>5</l-n>After",
+        ),
         // A tag inside one of these elements is its text and opens nothing.
         (
             "<script>let s = \"<iframe\";</script>\n\nAfter\n",
@@ -3466,6 +3478,12 @@ fn test_line_markers_inline_html_text() {
             "<p><l-n>3</l-n>Next"
         ]
     );
+
+    // The HTML tokenizer stays in plaintext through a literal closing tag.
+    let markdown = "<plaintext>\n\ntext\n\n</plaintext>\n\nAfter\n";
+    let html = markdown_to_html(markdown, &[(0..markdown.len(), 1)]);
+    assert!(html.contains("After"));
+    assert!(!html.contains("<l-n>"), "{html}");
 }
 
 // Verify that markers in a source file give the line in the file, counting the

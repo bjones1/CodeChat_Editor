@@ -66,8 +66,7 @@ use test_utils::{cast, prep_test_dir};
 // CodeChat, plain, PDF), use hyperlinks, perform edits on code and doc blocks.
 make_test!(test_server, test_server_core);
 
-// Verify the actual TinyMCE plugin finds and replaces a phrase across a
-// generated marker and never finds the marker number itself.
+// Verify TinyMCE search, caret restoration, and export around line markers.
 make_test!(
     test_search_across_line_marker,
     test_search_across_line_marker_core
@@ -122,6 +121,61 @@ async fn test_search_across_line_marker_core(
             "phraseMatches": 1,
             "text": "First replacement line",
             "marker": "2",
+        })
+    );
+
+    let result = driver
+        .execute_async(
+            r#"
+            const done = arguments[0];
+            const editor = window.tinymce.get(0);
+            const body = editor.getBody();
+            const setDocument = (doc, isReTranslation) =>
+                window.CodeChatEditor.openLp({
+                    metadata: { mode: "markdown" },
+                    version: 1,
+                    source: { Plain: { doc, doc_blocks: [] } },
+                }, isReTranslation);
+            (async () => {
+                await setDocument("<p>one <em>two</em></p>", false);
+                editor.focus();
+                editor.selection.setCursorLocation(body.querySelector("em").firstChild, 1);
+                await setDocument("<p><l-n>1</l-n>one <em>two</em></p>", true);
+                const caret = window.getSelection();
+                const nestedCaret = [caret.anchorNode.nodeValue, caret.anchorOffset];
+
+                await setDocument("<p>one two</p>", false);
+                editor.selection.setCursorLocation(body.querySelector("p").firstChild, 5);
+                await setDocument("<p>one <l-n>2</l-n>two</p>", true);
+                const splitCaret = [caret.anchorNode.nodeValue, caret.anchorOffset];
+
+                const clipboard = editor.dispatch("GetContent", {
+                    content: "one&nbsp;<l-n>2</l-n>two", selection: true, format: "html",
+                }).content;
+                const saved = editor.dispatch("GetContent", {
+                    content: "one&nbsp;<l-n>2</l-n>two", selection: false, format: "html",
+                }).content;
+                const split = document.createElement("div");
+                split.innerHTML = "<p><l-n>1</l-n>one<l-n>2</l-n><br><l-n>3</l-n></p><p>two</p>";
+                editor.dispatch("NewBlock", { newBlock: split.lastElementChild });
+                const marker = (block) => [...block.querySelectorAll("l-n")].map(n => n.textContent);
+                done({ nestedCaret, splitCaret, clipboard, saved,
+                    beforeSplit: marker(split.firstElementChild),
+                    afterSplit: marker(split.lastElementChild) });
+            })().catch(error => done({ error: String(error) }));
+            "#,
+            vec![],
+        )
+        .await?;
+    assert_eq!(
+        result.json(),
+        &serde_json::json!({
+            "nestedCaret": ["two", 1],
+            "splitCaret": ["two", 1],
+            "clipboard": "one&nbsp;two",
+            "saved": "one <l-n>2</l-n>two",
+            "beforeSplit": ["1"],
+            "afterSplit": ["2", "3"],
         })
     );
     Ok(())
