@@ -152,9 +152,9 @@ includes the current doc block along with the next 3 code/doc blocks;
 
 Details:
 
-* Fragment content may not include a gather element; in this case, the list in
-  each gather element which includes this fragment shows an error message
-  instead.
+* Fragment content may not include a gather element or a `<filetoc>`; in either
+  case, the list in each gather element which includes this fragment shows an
+  error message instead.
 * Fragments do support indirection: gather element A includes content from
   fragment B, which contains a cross-reference to target C. Changes to target C
   make B and A outdated.
@@ -167,17 +167,15 @@ Details:
   duplication and circular dependencies. Cross-references in this rendering are
   hydrated in the fragment's file, so their links lead from there; a gather
   element re-hydrates each which hydrated to a link so that it leads from the
-  gather element's file instead. Likewise, it removes each `cc-filetoc-items`
-  `<div>` from this rendering, then hydrates afresh each `<filetoc>` which
-  hydrated to a link (see <xref ref="cc-EjfXYS7lnm"></xref>). An error message
-  reads the same anywhere, so it's kept as is. See layer 4 under <xref
-  ref="cc-P-g5o100jN"></xref>: this exclusion is what keeps a gather element and
-  the fragments it lists from outdating each other forever. The HTML rendering
-  of a fragment reproduces the layout of the source it came from: each doc block
-  includes its indent, each line of a code block or the first line of a doc
-  block is preceded by that line's number, and the two are aligned -- a doc
-  block and a line of code indented equally in the source begin in the same
-  column, with the line numbers in a gutter of their own to the left of both.
+  gather element's file instead. An error message reads the same anywhere, so
+  it's kept as is. See layer 4 under <xref ref="cc-P-g5o100jN"></xref>: this
+  exclusion is what keeps a gather element and the fragments it lists from
+  outdating each other forever. The HTML rendering of a fragment reproduces the
+  layout of the source it came from: each doc block includes its indent, each
+  line of a code block or the first line of a doc block is preceded by that
+  line's number, and the two are aligned -- a doc block and a line of code
+  indented equally in the source begin in the same column, with the line numbers
+  in a gutter of their own to the left of both.
 * The backlinks a `<fragment>` hydrates to are derived from the gather elements
   which list it: for each such element, its containing file, its `id`, and its
   inner HTML (the link text). A fragment's rendered output therefore depends on
@@ -255,14 +253,8 @@ list of the headings beneath it in the file which defines it. Its goals:
    `<div class="cc-filetoc-items" contenteditable="false">` directly after the
    `<filetoc>`'s nearest `<p>` ancestor, or directly after the `<filetoc>` if it
    has none; several `<filetoc>`s in one paragraph insert their lists in
-   document order. Hydration must first remove the `cc-filetoc-items` class from
-   every `<div>` of the source, so that only a generated list carries it and a
-   hand-written `<div>` keeps its content. HTML allows no list in a paragraph,
-   and a `<filetoc>` alone on a Markdown line isn't an
-   [HTML block](https://spec.commonmark.org/0.31.2/#html-blocks), so it arrives
-   in a `<p>`. To keep each list below its link, an author writes each
-   `<filetoc>` as its own paragraph or list item. As for a gather list, a
-   placement where a `<div>` isn't
+   document order. As for a `cc-gather-items` `<div>`, a `<div>` of this class
+   in the source is treated as generated, and a placement where a `<div>` isn't
    [valid](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Content_categories#flow_content)
    isn't supported. (Goals 1, 3.)
 3. The list, a `<ul>`, must hold one `<li>` per heading of the outline, in
@@ -274,10 +266,9 @@ list of the headings beneath it in the file which defines it. Its goals:
 4. Dehydration must remove every `cc-filetoc-items` `<div>` and restore each
    `<filetoc>` to an empty element with its `ref` as written; a missing `ref`
    stays missing. (Goal 3.)
-5. A change to the outline of the `ref` heading -- inserting, removing,
-   retitling, or re-leveling a heading, or changing whether table 2 makes it a
-   link -- must re-render every file holding a `<filetoc>` which names that
-   heading. (Goal 2.)
+5. A change to the outline of the `ref` heading, or to whether table 2 makes one
+   of its headings a link, must re-render every file holding a `<filetoc>`
+   which names that heading. (Goal 2.)
 6. `ref` must be the only attribute kept: hydration strips all others, including
    `id`, so a `<filetoc>` is never a `Target`. Hydration adds
    `contenteditable="false"`.
@@ -288,11 +279,19 @@ list of the headings beneath it in the file which defines it. Its goals:
    in the file, or under the heading, which it names. In a non-project file,
    only headings in the current file are found, as for `<xref>`.
 
+Requirement 2 places the list after the paragraph because HTML allows no list
+in one, and a `<filetoc>` alone on a Markdown line isn't an
+[HTML block](https://spec.commonmark.org/0.31.2/#html-blocks), so it arrives in
+a `<p>`. To keep each list below its link, an author writes each `<filetoc>` as
+its own paragraph or list item.
+
 ### Out of scope
 
 A depth limit (a `depth` attribute may be added later); assigning ids to
 headings which lack them, since the cache never modifies user content unasked
-(the author adds `{#id}` or `id="*"`); a table of contents with no `ref`.
+(the author adds `{#id}` or `id="*"`); a table of contents with no `ref`; a
+`<filetoc>` in gathered fragment content (see
+<xref ref="cc-gKXTXIZnFm"></xref>).
 
 ### Example
 
@@ -332,9 +331,8 @@ a line holding only `<filetoc ref="guide"></filetoc>` hydrates to:
 * A file holding `<filetoc ref="id">` is a dependent of `id`, in
   `IdEntry::dependents`, as for an `<xref ref="id">`.
 * For a `Target` which is a heading, the state checked for differences (see
-  <xref ref="cc-P-g5o100jN"></xref>) includes its outline. `commit_file`
-  compares the outline taken from the file's old `headings` with the one taken
-  from the new; neither is stored per `Target`. A `Target` which becomes, or
+  <xref ref="cc-P-g5o100jN"></xref>) includes its outline, which `commit_file`
+  takes from the file's old and new `headings`. A `Target` which becomes, or
   stops being, a heading also differs. An `<xref>` to that heading shares its
   dependents and is re-rendered too; this is accepted for simplicity.
 * `<filetoc>` hydration reads only the `ref`'s `IdEntry` and the `headings` of
@@ -364,12 +362,9 @@ the file which defines it.
 
 * A link's `href` is the relative URL from the file holding the `<filetoc>` to
   the file defining the heading, then `#id`; it is `#id` alone when they are the
-  same file. Since it names the file, it doesn't depend on whether another file
-  duplicates the id (see `Missing and duplicate ids`).
+  same file. A duplicate of the id in another file doesn't change it.
 * An item's content is the heading's stored inner HTML, hydrated for math at
-  each render, as for an `<xref>`. If it holds no non-whitespace character (the
-  test an `<xref>` applies to its optional content), the item shows the `id`
-  which `headings` stores instead, or an error message if it stores none.
+  each render, as for an `<xref>`.
 * An `id="*"` heading becomes a link once its file is written and re-read (see
   `Auto-assignment of ids`).
 * The sanitizer must allow `filetoc` with `ref` and `contenteditable`, and the
@@ -383,6 +378,18 @@ the file which defines it.
 ### Verification and testing
 
 See [filetoc tests](cache-spec-filetoc-tests.md).
+
+### Open questions
+
+1. An item links to its heading even when another file duplicates the heading's
+   id, while an `<xref>` to that id shows an error. Should the item show an
+   error too?
+2. A heading with no usable id is a plain-text item. Should it be omitted
+   instead?
+3. A `<filetoc>` in gathered fragment content produces an error. Should a
+   gather list hydrate it instead, as it does an `<xref>`?
+4. Without a `depth` attribute, a `toc.md` holding a `<filetoc>` per page lists
+   every heading level in the sidebar. Is `depth` needed in this version?
 
 Search (future work)
 --------------------
@@ -442,11 +449,11 @@ lower-numbered layers:
    `Fragment::content` (layer 3); were it included, a gather element and each
    fragment it lists would outdate one another forever.
 5. Gather-list hydration depends on layers 1 and 3. It also re-hydrates each
-   `<xref>` and `<filetoc>` within a fragment's content (layer 2) which hydrated
-   to a link, so that it links from the gathering file. That needs no dependency
-   of its own: everything about a target which this reads is embedded in the
-   fragment's content, so any change to it also changes that content, which
-   outdates the gathering file.
+   `<xref>` within a fragment's content (layer 2) which hydrated to a link, so
+   that it links from the gathering file. That needs no dependency of its own:
+   everything about a target which this reads is embedded in the fragment's
+   content, so any change to it also changes that content, which outdates the
+   gathering file.
 
 Only layers 1 and 3 are cached, and layer 3 depends only on layer 1 through
 layer 2. So a change travels at most two steps (C → B → A), which matches the
@@ -557,8 +564,6 @@ HTML stored as cross-reference optional content, `Target` inner HTML, or as
 * `Fragment` content must preserve the `data-content` attribute of each
   `<xref>`, since a gather element re-hydrates the `<xref>` from it so that its
   link leads from the gather element's file.
-* `Fragment` content must preserve each `<filetoc>`, its `ref`, and its
-  `cc-filetoc-items` `<div>`, for the same reason.
 
 <h5 data-gather="cc-3oEQyySkFc" id="cc-fSybbvuqQB">
   Implementation of HTML cleaning

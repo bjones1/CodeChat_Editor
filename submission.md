@@ -24,17 +24,11 @@ submission file.
 
 #### Build and run test
 
-The first `./bt build` failed because `cargo-nextest` was missing; `./bt
-install` then failed on `npm install -g pnpm` (no write access to the system npm
-prefix), and succeeded when rerun with `NPM_CONFIG_PREFIX=$HOME/.local`,
-installing pnpm, cargo-binstall, cargo-nextest, and the other tools. After that,
-`./bt build` completed: it built the Rust server and builder, generated the
-TypeScript bindings, bundled the Client with esbuild, and type-checked the
-VSCode extension, with only warnings (unused dependencies `test_utils` and
-`tracing-subscriber`, one unreachable call). Running the standalone server with
-`cargo run -- --port 8765 serve` in `extensions/standalone` started the Actix
-webserver, and a request for `/fw/fsb/<repo>/toc.md` returned HTTP 200 with the
-rendered page.
+`./bt build` first failed because `cargo-nextest` was missing, and `./bt
+install` failed on `npm install -g pnpm` until rerun with
+`NPM_CONFIG_PREFIX=$HOME/.local`. After that, `./bt build` completed with only
+warnings, and the standalone server (`cargo run -- --port 8765 serve` in
+`extensions/standalone`) returned HTTP 200 for the rendered `toc.md`.
 
 #### Specification review rounds
 
@@ -51,17 +45,14 @@ reviewed a superseded design (a list of files) and are not counted here.
 | 5     | 5        | The `remove_tinymce_data` change is restored; headings in sectioning roots are excluded from outlines; one finding is struck for contradicting round 4. |
 | 6     | 11       | The sectioning-root exclusion of round 5 is reverted; the paragraph `<div>` becomes non-editable; findings contradicting rounds 4-5 are struck. |
 | 7     | 6        | Heading HTML is captured before math hydration; four of the six findings are struck, since they repeat alternatives which rounds 4-6 rejected. |
-| 8     | 10       | First review of the simplified design: a heading's id is stored only when it makes a link, so a duplicate anywhere in the file re-renders the list; goal 3 no longer promises an unchanged file; a test case which contradicted the blank-content rule is fixed. Three findings are struck for reopening questions which earlier rounds settled. |
-| 9     | 7        | Wording only: table 2 counts the same definitions as `IdState` (targets and fragments); a gather list removes each generated list before hydrating a `<filetoc>` afresh; sibling items share one `<ul>`; requirement 5 names the link-to-plain-text change. The reviewer found no flaw needing a design change. |
+| 8     | 10       | First review of the simplified design: a heading's id is stored only when it makes a link, so a duplicate anywhere in the file re-renders the list. |
+| 9     | 7        | Wording only: table 2 counts targets and fragments, as `IdState` does; sibling items share one `<ul>`; requirement 5 names the link-to-plain-text change. |
 
-Rounds 2-3 and 5-6 each undid a change of the round before, and by round 7 most
-findings contradicted earlier rounds: the reviews had stopped converging on this
-design. After round 7 the team therefore simplified it, following the
-instructor's spec template: the list moved to a generated sibling `<div>`, as
-for a gather list, which removed the paragraph `<div>` and its placement rules;
-the cache stores one list of headings per file, not an outline per target; and a
-link names the file which defines its heading, which removed the dependency on
-listed ids. Rounds 8 and 9 review the result.
+By round 7 most findings contradicted earlier rounds, so the team simplified the
+design to follow the instructor's spec template: the list moved to a generated
+sibling `<div>`, as for a gather list; the cache stores one list of headings per
+file; and a link names the file which defines its heading. Rounds 8 and 9 review
+the result.
 
 #### Last specification review
 
@@ -71,21 +62,17 @@ with a fresh context, with
 > Review the section named "Filetocs" in server/src/processing/cache-spec.md,
 > writing findings to review.md.
 
-(preceded only by a line naming the working directory, asking it not to modify
-any other file or commit, and asking for the review in English) produced the
-following output for round 9; strikethrough indicates LLM output that I deemed
-incorrect or irrelevant. Rounds 1-7 used Claude Opus 5.5 in the same way, and
-round 8 used Claude Fable 5.2. The reviewer also read this file, and reported
-that it didn't reopen the three findings struck in round 8; the context was
-otherwise fresh. Finding 7 concerns a `<filetoc>` inside a gather paragraph,
-which no author is expected to write; the first struck nit is incorrect, since
-`headings` also stores the `ref` heading's inner HTML, and the second is a
-matter of taste. All other findings were applied; none needed a design change.
-Finding 4 was struck at first for the same reason as finding 7; when CodeRabbit
-then showed that a hand-written `cc-filetoc-items` `<div>` would be deleted on
-save, it was applied in another way: requirement 2 removes that class from every
-`<div>` of the source, so a hand-written one is ordinary content which the walk
-visits and dehydration keeps.
+(preceded only by a line naming the working directory and asking it to modify no
+other file) produced the following output for round 9; strikethrough indicates
+LLM output that I deemed incorrect or irrelevant. Rounds 1-7 used Claude Opus
+5.5 in the same way, and round 8 used Claude Fable 5.2. The reviewer also read
+this file. Finding 7 concerns a `<filetoc>` inside a gather paragraph, which no
+author is expected to write; the first struck nit is incorrect, since `headings`
+also stores the `ref` heading's inner HTML, and the second is a matter of taste.
+All other findings were applied. Afterwards, the team cut the two corner cases
+which findings 2 and 6 refine: a `<filetoc>` in gathered fragment content is now
+out of scope, and a blank heading has no fallback text. The test case numbers
+which the review cites predate a renumbering.
 
 > **Review: "Filetocs" section of `server/src/processing/cache-spec.md`**
 >
@@ -160,29 +147,23 @@ GitHub userid: m4yb3konig
 
 #### Contributions
 
-Ran 3 LLM review rounds on the Block placement subsection of the Filetocs spec
-(Markdown paragraphs, TinyMCE, and the save round trip), whose findings on a
-user-written `<div>` and on a missing `ref` led the team to replace that
-subsection and to fix the dehydration rule.
+Ran 3 LLM review rounds on block placement and the save round trip; their
+findings led the team to replace that subsection and to fix the dehydration
+rule.
 
 #### Build and run test
 
-`./bt install` first failed because npm had no permission to install pnpm in
-the system prefix, and the user-prefix retry then reached pnpm but failed after
-pnpm's postinstall scripts were blocked. I configured pnpm scripts for the local
-npm user and reinstalled pnpm, after which `./bt install` completed dependency
-installation until `rsync` was missing. `./bt build` was attempted from the
-repository root, but Cargo repeatedly timed out while fetching the
-`bjones1/htmd` and `bjones1/minify-html` git dependencies. The standalone
-server could not be started or tested for the same network timeout while Cargo
-retried fetching `bjones1/minify-html`.
+`./bt install` failed on npm permissions for pnpm, then on blocked pnpm
+postinstall scripts, then on a missing `rsync`. `./bt build` didn't complete:
+Cargo timed out fetching the `bjones1/htmd` and `bjones1/minify-html` git
+dependencies, so the standalone server could not be started.
 
 #### Specification review rounds
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
 | 1     | 3        | Checked Block placement against the findings and kept it unchanged: none concerned it (they covered listed-id staleness, outline cleaning, and HTML content models in general). |
-| 2     | 2        | Found that a user-authored `<div class="cc-filetoc-paragraph">` would be turned into a `<p>` on save; the team later removed that `<div>`, placing the list in a generated sibling `<div>` as a gather list is. The other finding (invalid heading ids in the cache) was outside Block placement. |
+| 2     | 2        | Found that a user-authored `<div class="cc-filetoc-paragraph">` would be turned into a `<p>` on save; the team later replaced that `<div>` with a generated sibling `<div>`, as for a gather list. |
 | 3     | 3        | Found that the rule for dehydrating a missing `ref` contradicted itself, now fixed by requirement 4 (a missing `ref` stays missing); the duplicate-id staleness finding was resolved by the team's later change to links, and the missing-implementation finding doesn't apply to a draft. |
 
 #### Last specification review
@@ -200,16 +181,16 @@ other files, and requirement 4 says that a missing `ref` stays missing.
 
 > **Review findings**
 >
-> ~~* **High — Filetocs are not implemented in the codebase.** The
-> `Filetocs` section specifies cache data, hydration/dehydration walks,
-> block-placement handling, TinyMCE configuration, and tests
-> (`server/src/processing/cache-spec.md:405-445`), but `server/src`,
-> `client/src/tinymce-config.mts`, and their tests contain no `filetoc`
-> element support. In particular, `AMMONIA_OPTIONS` has no `filetoc`
-> tag or `cc-filetoc-paragraph` class, `Target`/`TargetFact` have no
-> heading-outline state, and TinyMCE's custom elements do not include
-> `filetoc`. The feature therefore cannot provide the behavior specified
-> by this section.~~
+> * ~~**High — Filetocs are not implemented in the codebase.** The
+>   `Filetocs` section specifies cache data, hydration/dehydration walks,
+>   block-placement handling, TinyMCE configuration, and tests
+>   (`server/src/processing/cache-spec.md:405-445`), but `server/src`,
+>   `client/src/tinymce-config.mts`, and their tests contain no `filetoc`
+>   element support. In particular, `AMMONIA_OPTIONS` has no `filetoc`
+>   tag or `cc-filetoc-paragraph` class, `Target`/`TargetFact` have no
+>   heading-outline state, and TinyMCE's custom elements do not include
+>   `filetoc`. The feature therefore cannot provide the behavior specified
+>   by this section.~~
 >
 > * **High — Duplicate-ID changes leave existing Filetocs stale.** The
 > cache section says `<filetoc>` output also depends on each listed id's
@@ -241,28 +222,19 @@ rounds.
 
 #### Build and run test
 
-On macOS (arm64), Rust was already installed but Node.js was missing, so I
-installed Node.js 26.14.0 and then ran the dependency steps of `./bt install` by
-hand: pnpm, `pnpm install` for the Client and the VS Code extension, the TinyMCE
-patch and MathJax copy, and `cargo install cargo-nextest`. `./bt build` then
-succeeded. `cargo run -- --port 8765 serve` in `extensions/standalone` started
-the server, and requesting the repository's `toc.md` returned HTTP 200.
-`cargo nextest run --workspace --no-fail-fast` passed 220 tests, failed 1
-(`overall_1::test_client_updates`, a browser test which didn't find
-`input.cm-textfield`), and skipped 6.
+On macOS (arm64), after installing Node.js and running the dependency steps of
+`./bt install` by hand, `./bt build` succeeded, and the standalone server
+returned HTTP 200 for the repository's `toc.md`. `cargo nextest run --workspace
+--no-fail-fast` passed 220 tests, failed 1 (`overall_1::test_client_updates`, a
+browser test which didn't find `input.cm-textfield`), and skipped 6.
 
 #### Specification review rounds
 
-Between rounds 3 and 4, the duplicate-id TODO was resolved by making a file a
-dependent of the ids its `<filetoc>`s list. Rounds 1-5 reviewed the whole
-Filetocs section; from round 6 the prompt names only the Cache subsection, since
-the assignment asks for a review of one's own section only. The findings didn't
-converge: rounds 4 and 5 produced more findings than any before them, almost
-all outside the Cache subsection, and round 7 contradicted round 6. After round
-7 the team therefore simplified the design instead of reviewing further: a link
-names the file which defines the heading, so the listed-id dependency is gone,
-and outlines are derived from one per-file list of headings, as finding 4 of the
-last review suggested.
+Rounds 1-5 reviewed the whole Filetocs section; from round 6 the prompt names
+only the Cache subsection. Since round 7 contradicted round 6, the team then
+simplified the design instead of reviewing further: a link names the file which
+defines the heading, and outlines are derived from one per-file list of
+headings, as finding 4 of the last review suggested.
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
