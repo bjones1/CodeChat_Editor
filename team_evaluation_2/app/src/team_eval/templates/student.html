@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}{{ run.name }} — Team evaluation{% endblock %}
+{% block head %}
+<link rel="stylesheet"
+      href="{{ request.url_for('static', path='student.css') }}">
+<script defer src="{{ request.url_for('static', path='student.js') }}"></script>
+{% endblock %}
+{% block content %}
+<!--
+The student sees only the current run's snapshot and their own saved answers.
+Prompts arrive as sanitized Markup; names, answers and error text remain
+autoescaped. A confirmation posts the same field values again so the server
+can revalidate them before an atomic save (STU-1–STU-9, VAL-5).
+<fragment id="cc-AQSeOvRSGD"></fragment>
+-->
+<section class="student-page" aria-labelledby="evaluation-title">
+  <header class="evaluation-heading">
+    <p class="eyebrow">Team evaluation</p>
+    <h1 id="evaluation-title">{{ run.name }}</h1>
+    <p class="identity-line">
+      <span>Team: <strong>{{ member.team }}</strong></span>
+      <span>{{ member_name }}</span>
+    </p>
+    {% if run_description %}
+    <div class="markdown evaluation-description">{{ run_description }}</div>
+    {% endif %}
+  </header>
+
+  {% if saved %}
+  <section class="notice success" role="status" tabindex="-1">
+    <h2>Your answers were saved.</h2>
+    {% if saved_at %}
+    <p>Saved at
+      <time datetime="{{ saved_at.isoformat() }}" data-local-time>
+        {{ saved_at.strftime('%Y-%m-%d %H:%M %Z') }}
+      </time>.
+    </p>
+    {% endif %}
+    <p>You can change them until
+      {% if run.closes_at %}
+      <time datetime="{{ run.closes_at.isoformat() }}" data-local-time>
+        {{ run.closes_at.strftime('%Y-%m-%d %H:%M %Z') }}
+      </time>.
+      {% else %}
+      the instructor closes the evaluation.
+      {% endif %}
+    </p>
+  </section>
+  {% elif saved_at %}
+  <p class="saved-note">Last saved at
+    <time datetime="{{ saved_at.isoformat() }}" data-local-time>
+      {{ saved_at.strftime('%Y-%m-%d %H:%M %Z') }}
+    </time>.
+  </p>
+  {% endif %}
+
+  {% if closed %}
+  <section class="notice" role="status">
+    <h2>This evaluation is closed.</h2>
+    {% if errors %}
+    <p>The form is read-only. You can copy what you entered below.</p>
+    {% else %}
+    <p>Your saved answers are shown below and cannot be changed.</p>
+    {% endif %}
+    {% if closed_at %}
+    <p>Closed at
+      <time datetime="{{ closed_at.isoformat() }}" data-local-time>
+        {{ closed_at.strftime('%Y-%m-%d %H:%M %Z') }}
+      </time>.
+    </p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if errors %}
+  <section class="notice error-summary" role="alert" tabindex="-1">
+    <h2>Your changes were not saved.</h2>
+    {% if errors.get('global') %}<p>{{ errors['global'] }}</p>{% endif %}
+    <p>Check the messages below.
+      Everything you entered is still in the form.</p>
+  </section>
+  {% endif %}
+
+  <form method="post" action="{{ request.url.path }}" id="student-form"
+        data-closed="{{ 'true' if closed else 'false' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for question in questions %}
+    {% set qid = question.id|string %}
+    {% set question_error = errors.get(qid) or errors.get(question.id) %}
+    <fieldset class="question" id="question-{{ qid }}"
+      {% if question_error %}
+      aria-describedby="question-error-{{ qid }}"
+      {% endif %}
+      {% if question.type == 'rating' %}
+      data-rating-group
+      data-required="{{ 'true' if question.required else 'false' }}"
+      {% endif %}>
+      <legend>Question {{ loop.index }}
+        <span class="question-optional">
+          {{ 'Required' if question.required else 'Optional' }}
+        </span>
+      </legend>
+      <div class="markdown question-prompt">{{ question.prompt }}</div>
+      {% if question_error %}
+      <p class="field-error" id="question-error-{{ qid }}">
+        {{ question_error }}
+      </p>
+      {% endif %}
+
+      {% if question.type == 'text' %}
+      {% set field = 'text_' ~ qid %}
+      <label for="{{ field }}">Your response</label>
+      <textarea id="{{ field }}" name="{{ field }}" rows="5" maxlength="5000"
+        {% if question.required and not closed %}required{% endif %}
+        {% if closed %}readonly{% endif %}
+        {% if errors.get(field) %}
+        aria-invalid="true" aria-describedby="error-{{ field }}"
+        {% endif %}>{{ values.get(field, '') }}</textarea>
+      {% if errors.get(field) %}
+      <p class="field-error" id="error-{{ field }}">{{ errors[field] }}</p>
+      {% endif %}
+      {% else %}
+      <p class="field-help" id="rating-help-{{ qid }}">
+        Distribute 100 points among your teammates. Give each person a number
+        from 0 to 100, using no more than two decimal places.
+        {% if not question.required %}
+        You may leave all ratings for this question empty.
+        {% endif %}
+      </p>
+      <div class="rating-inputs">
+        {% for teammate in teammates %}
+        {% set field = 'rating_' ~ qid ~ '_' ~ (teammate.id|string) %}
+        {% set help_id = 'rating-help-' ~ qid %}
+        {% set error_id = ' error-' ~ field if errors.get(field) else '' %}
+        <div class="rating-input">
+          <label for="{{ field }}">{{ teammate.name }}</label>
+          <input type="text" inputmode="decimal" autocomplete="off"
+            id="{{ field }}" name="{{ field }}" data-rating
+            value="{{ values.get(field, '') }}"
+            {% if question.required and not closed %}required{% endif %}
+            {% if closed %}readonly{% endif %}
+            aria-describedby="{{ help_id ~ error_id }}"
+            {% if errors.get(field) %}aria-invalid="true"{% endif %}>
+          {% if errors.get(field) %}
+          <p class="field-error" id="error-{{ field }}">{{ errors[field] }}</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <p class="rating-total" aria-live="polite" aria-atomic="true">
+        Total: <output data-rating-total>—</output> / 100
+      </p>
+      <p class="field-help sum-warning" data-sum-warning hidden></p>
+      {% if question.justification_prompt %}
+      {% set field = 'justification_' ~ qid %}
+      {% set error_id = ' error-' ~ field if errors.get(field) else '' %}
+      <div class="markdown">{{ question.justification_prompt }}</div>
+      <label for="{{ field }}">Explanation</label>
+      <p class="field-help" id="help-{{ field }}" data-justification-note>
+        Required if your points are not distributed equally.
+      </p>
+      <textarea id="{{ field }}" name="{{ field }}" rows="3"
+        data-justification maxlength="5000"
+        aria-describedby="{{ 'help-' ~ field ~ error_id }}"
+        {% if closed %}readonly{% endif %}
+        {% if errors.get(field) %}aria-invalid="true"{% endif %}
+        >{{ values.get(field, '') }}</textarea>
+      {% if errors.get(field) %}
+      <p class="field-error" id="error-{{ field }}">{{ errors[field] }}</p>
+      {% endif %}
+      {% endif %}
+      {% endif %}
+    </fieldset>
+    {% endfor %}
+
+    {% if not closed %}
+    <div class="form-actions" data-standard-submit
+         {% if warning_questions %}hidden{% endif %}>
+      <button type="submit" name="confirm_sums" value="0">Submit</button>
+      <span class="field-help">
+        Your answers are saved only when you submit.
+      </span>
+    </div>
+    {% if warning_questions %}
+    <section class="notice sum-confirmation" id="sum-confirmation"
+             data-confirmation-panel role="alert" tabindex="-1">
+      <h2>Check your total points</h2>
+      {% for warning in warning_questions %}
+      <p><a href="#question-{{ warning.id }}">Your ratings</a> add up to
+        {{ warning.sum }}, not 100. They will be scaled to 100. Submit anyway?
+      </p>
+      {% endfor %}
+      <div class="form-actions">
+        <button type="submit" name="confirm_sums" value="1">
+          Submit anyway
+        </button>
+        <button type="submit" name="edit" value="1" formnovalidate
+                class="secondary" data-go-back>Go back</button>
+      </div>
+    </section>
+    {% endif %}
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

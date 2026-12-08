@@ -150,7 +150,8 @@ def get_session(
 # loads the Person), so the session may already be in a read-only
 # transaction. That transaction is ended first. Decisions must be based on
 # data read *inside* the block: anything read before it may have changed by
-# the time the lock is granted.
+# the time the lock is granted. Expire the session's cached objects after
+# taking the lock so those reads reload the committed state.
 # <fragment id="cc-jjx7ZMWNjz"></fragment>
 @contextmanager
 def atomic(
@@ -173,4 +174,5 @@ def atomic(
         session.commit()
     with session.begin():
         session.connection(execution_options={_BEGIN_MODE_OPTION: "IMMEDIATE"})
+        session.expire_all()
         yield session

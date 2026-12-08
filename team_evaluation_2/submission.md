@@ -477,8 +477,137 @@ the other sections use, and the formulas and worked example are correct.
 
 GitHub userid: alibekbtu
 
-The draft contribution and review results are recorded above. Final-stage
-implementation and reviews have not been performed yet.
+#### Contributions
+
+Finalized sections 1–3 and 6 of [spec.md](spec.md) and implemented Microsoft
+OIDC sign-in, identity/permission/CSRF checks, the student form and atomic
+validated response replacement, with tests, browser verification and
+CodeChat implementation links.
+
+The visible draft feedback came from CodeRabbit on
+[PR #173](https://github.com/bjones1/CodeChat_Editor/pull/173). This work
+clarifies `ACC-2` and the dual-role `TC-19` case, rejects explanations without
+ratings instead of losing them, and refreshes ORM state after acquiring the
+write lock so deadline checks use current data. No instructor-authored
+feedback was visible when checked on 2026-12-08.
+
+#### Specification review rounds
+
+These are new final-stage rounds; draft rounds above are not included.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 0 | Reviewed the final visibility, roles, optional-answer and validation clarifications; no additional corrections were needed. |
+| 2 | 0 | Rechecked the final contracts and all 26 implementation gather references; no substantive findings remained. |
+
+#### Last specification review
+
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session).
+
+Prompt (exact text):
+
+```text
+Final-stage specification review round 2. Review Alibek's sections 1–3 and 6 of CodeChat_Editor-team-evaluation-2/team_evaluation_2/spec.md, reading the rest only for consistency. The final document now includes CodeChat gather links to the implemented authentication and student form. Verify ACC-2, combined roles/TC-19, optional explanation behavior, normalized equality, input limits and consistency with implementation contracts. Do not edit files, add features or produce review folders. Return exact concise English output with substantive findings and total, including zero if none. This message is the exact final specification-review prompt for submission.md.
+```
+
+Output (verbatim):
+
+```text
+Final-stage specification review — round 2
+
+Scope: Alibek’s sections 1–3 and 6 of `team_evaluation_2/spec.md`; remaining sections read only for consistency. No files were changed.
+
+No substantive correctness findings remain.
+
+`ACC-2`, combined roles and `TC-19` are consistent. Optional explanations without ratings are rejected while fully empty optional questions remain valid. Normalized equality, sum tolerance, input limits, identity binding and student-validation contracts agree.
+
+All **26** fragment references in Alibek’s implementation gather links resolve to existing, uniquely defined fragments.
+
+This was a specification and contract review, not a live Microsoft authentication test.
+
+Findings count: **0**.
+```
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 1 (P2) | Disabled dismissed confirmation controls and placed ordinary Submit first so Enter cannot acknowledge a changed total implicitly. |
+| 2 | 0 | Rechecked authentication, access, validation, atomicity, deadlines and confirmation behavior; no substantive unresolved defects remained. |
+
+#### Last implementation review
+
+LLM: OpenAI Codex (the exact underlying model identifier and version are not
+exposed by this session).
+
+Prompt (exact text):
+
+```text
+Final-stage implementation review round 2. Review Alibek's authentication/access and student implementation in CodeChat_Editor-team-evaluation-2/team_evaluation_2/app against spec sections 2–3 and 6. Recheck the corrected confirmation behavior (hidden controls disabled and ordinary submit first), OIDC/identity/permissions, optional and multiple questions, tampered fields, atomic replacement and closing deadlines, safe Markdown and value preservation. Root verification: 100 pytest tests passed, Ruff checks passed; Playwright desktop/mobile exercised Go back→Enter posting confirm_sums=0, confirmed raw40/40 save and closed readonly. Build wheel includes templates/static. Do not edit files or create review folders; report only substantive unresolved defects, or explicitly zero. Return exact concise English review output with count. This message is the exact final implementation-review prompt for submission.md.
+```
+
+Output (verbatim):
+
+```text
+Final-stage implementation review — round 2
+
+Scope: Alibek’s authentication/access and student implementation against specification sections 2–3 and 6. No files were changed.
+
+No substantive unresolved defects were identified.
+
+The confirmation fix disables hidden controls and places ordinary Submit first. OIDC identity binding, permissions, optional/multiple questions, tampered-field rejection, atomic replacement, deadline checks, safe Markdown and validation-value preservation remain consistent with the reviewed contracts.
+
+Reported verification includes **100 passing pytest tests**, passing Ruff checks, desktop/mobile Playwright confirmation and closed-form checks, and packaged templates/static assets. These results do not establish live Microsoft authentication.
+
+Findings count: **0**.
+```
+
+#### Verification
+
+From `team_evaluation_2/app`:
+
+```text
+.venv/bin/pytest -q
+100 passed
+
+.venv/bin/ruff check .
+All checks passed!
+
+.venv/bin/ruff format --check .
+21 files already formatted
+
+node --check src/team_eval/static/student.js
+Exit code: 0
+
+uv build --wheel --out-dir /tmp/team-eval-dist
+Successfully built team_eval-0.1.0-py3-none-any.whl
+```
+
+The wheel includes the Python application, Jinja templates and static
+assets. The combined `uv build` command encountered an sdist-extraction
+error in installed uv 0.9.13; direct wheel building succeeded, and Python's
+`tarfile` independently read the generated source archive successfully.
+The test run emitted dependency deprecation warnings from Starlette/Authlib
+about HTTPX compatibility; no tests failed.
+
+The running app was checked with installed Chrome and Playwright at
+1440×1000 and 390×844. Browser plugin not available. Checks covered the
+correct title and nonblank content, no framework overlay or horizontal
+overflow, saved 50/50 answers after reload, the 80-point confirmation,
+Go back followed by Enter requesting confirmation again, persistence only
+after explicit confirmation, and a read-only closed run. No JavaScript
+exceptions or relevant app console errors occurred; the browser's optional
+`/favicon.ico` request returned 404. Screenshots and temporary QA scripts
+were kept outside the repository.
+
+Microsoft authentication was tested using signed local OIDC responses,
+including invalid signature, issuer, audience, nonce, state, expired token,
+missing identity claims and mismatched account bindings. Live university
+Microsoft sign-in needs the Entra application configuration and was not
+performed. The browser check used explicitly enabled development login and
+a temporary database. Organizer workflows and report pages remain the other
+team members' implementation work.
 
 ### Kamila
 

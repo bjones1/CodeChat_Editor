@@ -1,0 +1,239 @@
+/* `student.css` -- Readable evaluation forms on small and large screens
+   ==================================================================== */
+
+.student-page {
+  box-sizing: border-box;
+  color: #202b38;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  margin: 2.5rem auto;
+  max-width: 52rem;
+  padding: 0 1rem 3rem;
+}
+
+.student-page *,
+.student-page *::before,
+.student-page *::after {
+  box-sizing: inherit;
+}
+
+.student-page [hidden] {
+  display: none !important;
+}
+
+.student-page h1,
+.student-page h2 {
+  line-height: 1.25;
+}
+
+.student-page h1 {
+  font-size: clamp(1.65rem, 5vw, 2.25rem);
+  margin: 0.3rem 0 1rem;
+}
+
+.student-page h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+
+.eyebrow,
+.question-optional,
+.field-help,
+.saved-note {
+  color: #536174;
+  font-size: 0.9rem;
+}
+
+.eyebrow {
+  letter-spacing: 0.06em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.identity-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+}
+
+.evaluation-description,
+.evaluation-heading {
+  margin-bottom: 1.75rem;
+}
+
+.question {
+  border: 1px solid #cbd3df;
+  border-radius: 0.5rem;
+  margin: 1.5rem 0;
+  min-width: 0;
+  padding: 1.1rem 1.25rem 1.4rem;
+}
+
+.question legend {
+  font-weight: 650;
+  padding: 0 0.4rem;
+}
+
+.question-optional {
+  font-weight: 400;
+  margin-left: 0.6rem;
+}
+
+.question-prompt {
+  margin-bottom: 1.1rem;
+}
+
+.student-page label {
+  display: block;
+  font-weight: 600;
+  margin: 0.6rem 0 0.35rem;
+}
+
+.student-page textarea,
+.student-page input[data-rating] {
+  background: #fff;
+  border: 1px solid #8c99aa;
+  border-radius: 0.3rem;
+  color: inherit;
+  font: inherit;
+  padding: 0.65rem;
+  width: 100%;
+}
+
+.student-page textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.student-page :focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.student-page [aria-invalid="true"] {
+  border-color: #ad2637;
+}
+
+.student-page [readonly] {
+  background: #f3f5f7;
+}
+
+.rating-inputs {
+  display: grid;
+  gap: 0.75rem 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.rating-input,
+.markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rating-input input {
+  max-width: 10rem;
+}
+
+.rating-total {
+  font-weight: 650;
+  margin-bottom: 0.25rem;
+}
+
+.field-help {
+  margin-top: 0.25rem;
+}
+
+.field-error {
+  color: #9d2031;
+  font-size: 0.95rem;
+  margin: 0.4rem 0;
+}
+
+.notice {
+  background: #f2f5f9;
+  border: 1px solid #cbd3df;
+  border-left: 4px solid #66758b;
+  border-radius: 0.3rem;
+  margin: 1.2rem 0;
+  padding: 1rem 1.2rem;
+}
+
+.notice p {
+  margin: 0.4rem 0;
+}
+
+.notice.success {
+  background: #f1faf6;
+  border-color: #a5c9b6;
+  border-left-color: #22744a;
+}
+
+.notice.error-summary {
+  background: #fff5f5;
+  border-color: #e0b0b7;
+  border-left-color: #ad2637;
+}
+
+.sum-warning {
+  color: #82520a;
+}
+
+.sum-confirmation {
+  background: #fff9eb;
+  border-color: #dac393;
+  border-left-color: #98630f;
+}
+
+.form-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+}
+
+.student-page button {
+  background: #244e88;
+  border: 1px solid #244e88;
+  border-radius: 0.35rem;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0.6rem 1.4rem;
+}
+
+.student-page button.secondary {
+  background: #fff;
+  color: #244e88;
+}
+
+.markdown img {
+  height: auto;
+  max-width: 100%;
+}
+
+.markdown pre,
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 30rem) {
+  .student-page {
+    margin-top: 1.5rem;
+    padding: 0 0.5rem 2rem;
+  }
+
+  .question {
+    padding: 0.8rem;
+  }
+
+  .question-optional {
+    display: block;
+    margin: 0;
+  }
+}

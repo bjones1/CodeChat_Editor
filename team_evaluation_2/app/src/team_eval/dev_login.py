@@ -9,9 +9,9 @@
 # Microsoft account has, so real and development identities never match each
 # other under the `AUTH-3` binding rules.
 #
-# TODO: delete this module, its template, and the `dev_login` setting once
-# Microsoft sign-in works and the tests sign in through a fake identity
-# provider instead.
+# This explicitly enabled local test path refuses a Person already bound to
+# a real Microsoft object ID. It cannot convert real identities into test
+# accounts or impersonate them.
 #
 # Imports
 # -------
@@ -48,6 +48,7 @@ def dev_login_form(
     )
 
 
+# <fragment id="cc-56xIelW8Nc"></fragment>
 @router.post("/dev-login", response_model=None)
 def dev_login(
     # The current request.
@@ -86,5 +87,17 @@ def dev_login(
             )
             session.add(person)
             session.flush()
+        elif person.microsoft_object_id != f"dev:{normalized}":
+            return templates.TemplateResponse(
+                request,
+                "dev_login.html",
+                {
+                    "user": None,
+                    "next": safe_next_url(next),
+                    "error": "This account belongs to Microsoft sign-in. "
+                    "Use a separate development user ID.",
+                },
+                status_code=403,
+            )
     remember_person(request, person)
     return RedirectResponse(safe_next_url(next), status_code=303)

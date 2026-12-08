@@ -1,9 +1,10 @@
-Team evaluation app — specification (draft)
-===========================================
+Team evaluation app — specification
+===================================
 
 Team: **Team evaluation 2** — Kamila, Alibek, Yuri.
 
-Status: draft for the Project 2 draft submission (due 2026-12-01).
+Status: final submission in progress; see [submission.md](submission.md) for
+each member's implementation and verification results.
 
 This document specifies a web application in which team members rate the
 performance of their teammates. It covers project 8 of the class project list
@@ -154,12 +155,18 @@ can view those answers through its organizer permissions.
   on the list of participants for this evaluation. If you think this is wrong,
   contact your instructor." No information about the run's teams or members is
   shown.
-* `ACC-2` A student sees only: the run's title, their own team's name, the
-  names of their teammates, the questions, and their own previous answers.
+* `ACC-2` A student sees only: the run's title and description, their own
+  name and team name, the names of their teammates, the questions, and their
+  own previous answers.
 * `ACC-3` Organizer pages (evaluations, runs, reports) return "not found" to
   anyone who is not the owning organizer, so the existence of another
   organizer's data is not revealed.
 * `AUTH-7` Users can sign out from every page.
+
+<h3
+  id="cc-aB16f12MBT"
+  data-gather="cc-9NC8wLleeX cc-X6ZwaYvm8o cc-2nuPUpldrJ cc-OaV5oyZfsF cc-iCn9XWXAP8 cc-C50r4hm5PM cc-dxOHQynf3b cc-3qUYVxAANx cc-pyzYmmkEwi cc-Mfg6YMJeEx cc-YU0M3lIU9h cc-3Q2cOnUkjZ cc-yamrKLSq3e cc-LDVjUcDAjk cc-RKt0MRfRRk cc-nduDScq96n cc-qv4GezxEzg cc-mmu8cF6nM3 cc-56xIelW8Nc"
+>Implementation of 2–3. Roles, authentication and access</h3>
 
 4. Organizer workflow
 ---------------------
@@ -394,7 +401,10 @@ check the same rules while typing, but that check is only a convenience.
   the justification must contain at least one non-whitespace character.
   For example, raw values `0, 0, 1` normalize to `0 %, 0 %, 100 %` and need
   an explanation; `33, 33, 34` do not. An unanswered optional rating question
-  requires no justification (`VAL-3`).
+  requires no justification (`VAL-3`). If ratings are left blank but an
+  explanation is entered, reject the response with "Enter ratings or clear
+  the explanation." and preserve the form values. Justifications have the
+  same 5000-character limit as text answers.
 * `VAL-7` Apply the following rule separately to each answered rating
   question: its answer must contain exactly one rating for each current
   teammate of the student, identified by teammate, and no other ratings.
@@ -408,6 +418,11 @@ check the same rules while typing, but that check is only a convenience.
 * `VAL-9` If the student's session has expired when they click Submit, the
   app asks them to sign in again and should keep the typed answers so that
   they are not lost.
+
+<h3
+  id="cc-5sUg4U4Pbp"
+  data-gather="cc-9RSd0jEV9C cc-EPT2eu40kr cc-qREVyZsn8s cc-o6KDhAhxvC cc-AQSeOvRSGD cc-0AR7xqD7tb cc-BPT1NWFsQV"
+>Implementation of 6. Student workflow and validation</h3>
 
 7. Data model
 -------------
@@ -696,8 +711,9 @@ with a justification prompt.
 * **TC-18 Altered request** (`AUTH-6`, `VAL-7`). *Given* A sends a submission
   that includes a rating for a student of another team (or for A), *then* the
   whole submission is rejected and nothing is saved.
-* **TC-19 No access to others' data** (`STU-9`, `ACC-3`). *When* student A
-  tries to open the report page or the run page of *R* directly, *then* the
+* **TC-19 No access to others' data** (`STU-9`, `ACC-3`). *Given* student A
+  is not the owning organizer, *when* A tries to open the report page or the
+  run page of *R* directly, *then* the
   result is "Not found". A can never retrieve B's answers.
 * **TC-20 Organizer isolation** (`ROLE-3`, `ACC-3`). Organizer P cannot see,
   edit, or view reports of organizer Q's evaluations or runs.
