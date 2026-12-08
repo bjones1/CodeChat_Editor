@@ -350,17 +350,118 @@ GitHub userid: kim0111
 
 #### Contributions
 
-(Yuri's contributions)
+Finalized sections 7 (Data model) and 8 (Scoring and reports) of
+[spec.md](spec.md) through three LLM review rounds, applying 11 small fixes
+and rejecting 17 findings as overspecified, already covered, or outside these
+sections.
 
 #### Specification review rounds
 
-(Table showing spec review rounds)
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 13 (0 major, 7 minor, 6 trivial) | Defined when a run is open in one rule, made the Microsoft object ID unique, stated that unanswered optional questions store no Answer, listed report questions in run order regardless of type, and added evaluation deletion to `DATA-3` (6 fixed, 7 rejected). |
+| 2     | 12 (0 major, 4 minor, 8 trivial) | Treated whitespace-only text as unanswered, required exactly one rating per teammate in `DATA-1`, and made RunQuestion positions unique within a run (3 fixed, 9 rejected, 7 of them repeats of rejected round-1 findings). |
+| 3     | 3 (0 major, 0 minor, 3 trivial) | Named missing answers in the report's "No data" rule and replaced false equalities in the 8.3 worked calculation with approximations (2 fixed, 1 rejected). |
 
 #### Last specification review
 
-(LLM and prompt used)
+LLM: Claude Opus 5.5 (`claude-opus-5-5`), in Claude Code, in a fresh session
+for each round.
 
-(LLM output, possibly with strikethrough)
+Prompt (the same in all three rounds):
+
+```
+Review sections 7 "Data model" and 8 "Scoring and reports" of team_evaluation_2/spec.md, writing findings to team_evaluation_2/review.md.
+
+Review only those sections. Read the rest of spec.md only to check that they are consistent with it. Look for:
+- ambiguities: places where two reasonable implementers could build different things;
+- contradictions with other sections, the requirement IDs, or the acceptance examples in section 10;
+- missing cases an implementer would need decided (edge cases, empty or invalid data);
+- errors in the formulas or the worked example (recompute the numbers).
+
+Rules:
+- The spec must stay technology-neutral: do not suggest languages, frameworks, databases or hosting.
+- Do not suggest new features or anything beyond the scope of these sections.
+- Do not edit spec.md and do not rewrite the sections.
+
+In review.md, number the findings. For each one give: the requirement ID or subsection, a severity (major, minor or trivial), the problem in one or two sentences, and a short suggested fix. End with the total number of findings by severity. If there are no real problems, say so; do not invent findings to fill the list.
+```
+
+Output (review.md, round 3; headings shown in bold here so that they do not
+break the structure of this file):
+
+**Review of sections 7 and 8 of `spec.md` — round 3**
+
+Scope: section 7 "Data model" and section 8 "Scoring and reports". The rest of
+the spec was read only to check consistency with these two sections.
+
+Checked and found correct: every number in the 8.3 worked example, recomputed
+with exact fractions. B's normalized ratings are 45.45 / 27.27 / 27.27. The
+averages are 37.73, 35.00, 33.64 and 29.09. The deltas are 13.18, 5.00, 0.91
+and −12.73. Rounded, these match the grid exactly, and TC-3, TC-25 and TC-26
+agree with them. The `VAL-6` remark (A, B and C must justify) is correct.
+`REP-3`–`REP-5` are well defined for every valid roster: `VAL-4` keeps the
+normalization sum above 0, and `CSV-6` (N ≥ 2) keeps 100 / (N − 1) defined.
+
+Also checked against the rest of the spec, with no problems found: the Run
+fields and open/closed rule against `RUN-1`, `RUN-4`, `RUN-6` and the 9.1
+"closed at (time)" message; the RunQuestion snapshot against `RUN-3`, `Q-1`
+and `Q-2`; Response timestamps against `STU-7` and `RUN-5`; `DATA-1` against
+`VAL-7` and `AUTH-6`; `DATA-3` against `RUN-7` and `ORG-3`; and the report's
+"No data" rules against `REP-4`, `REP-5` and TC-26.
+
+The round-2 commit rejected nine findings (repeats of rejected round-1
+findings, or findings judged already covered or overspecified). They are not
+repeated here.
+
+**Findings**
+
+1. **Section 8.1, "No data" for text answers and justifications** (with the
+   section 7 Answer note). Severity: **trivial**.
+   *Problem:* The report rule covers only "empty or whitespace-only" answers
+   and justifications. Under section 7, such text answers are never stored
+   (they "count as unanswered" and have no Answer), so the case that actually
+   occurs is a *missing* answer: a member who did not submit, or who left an
+   optional question unanswered. The rule does not name that case, whereas the
+   grid rule in 8.2 does ("did not answer that question").
+   *Fix:* Say "missing, empty or whitespace-only answers and justifications
+   show No data".
+
+2. **Section 8.3, worked calculation for A**. Severity: **trivial**.
+   *Problem:* The text computes with rounded intermediate values and writes
+   them as equalities. "(45.45 + 30) / 2 = 37.73" is false (it equals
+   37.725). The delta step from 37.73 and 33.33 gives 13.20, but the exact
+   value is 13.18. Both round to 13.2 here, but the example demonstrates the
+   intermediate rounding that `REP-6` forbids, and someone writing tests from
+   it could copy that method.
+   *Fix:* Use "≈" for rounded values, or show the exact form: average =
+   (500/11 + 30) / 2 ≈ 37.73; delta ≈ 13.18 → 13.2 %.
+
+3. ~~**Section 8.2 display format, 8.3 grid, and TC-3/TC-25**. Severity:
+   **trivial**.
+   *Problem:* The 8.3 grid writes values as "45.5%" and "−12.7%" (no space,
+   Unicode minus sign). The prose, `REP-5`, `REP-6` and TC-3 write "45.5 %"
+   and "0.0 %" (with a space). TC-25 asks for "exactly the values in the grid",
+   so a string-comparing test cannot tell which form is correct.
+   *Fix:* Give one display format in 8.2 (space or no space before `%`, and
+   which minus sign) and use it in 8.3 and section 10, or say that TC-25
+   compares numeric values only.~~
+
+   *(Not fixed: judged irrelevant. The spacing before `%` and the choice of
+   minus sign are typography, not values; TC-25 checks the numbers, and fixing
+   a string format would overspecify the report.)*
+
+No major or minor problems were found. The data model supports every field
+the other sections use, and the formulas and worked example are correct.
+
+**Totals**
+
+| Severity | Count |
+| -------- | ----- |
+| Major    | 0     |
+| Minor    | 0     |
+| Trivial  | 3     |
+| **All**  | **3** |
 
 #### Implementation review rounds
 

@@ -474,7 +474,8 @@ Integrity rules:
       has a justification prompt, a table with one row per member —
       *evaluator | justification*.
 * Answers and justifications are shown as plain text with line breaks kept
-  (never as Markdown or HTML); empty or whitespace-only ones show "No data".
+  (never as Markdown or HTML); missing, empty or whitespace-only ones show
+  "No data".
 * At the end, a **summary table across all teams** lists, for every student:
   name, user ID, team, and for each rating question the average and the delta.
   It can be sorted by any column, so the organizer can find the lowest deltas
@@ -558,8 +559,8 @@ Report grid:
 | C                         | 40.0% | 27.3% |       | No data | 33.6%   | 0.9%    |
 | D                         | 20.0% | 27.3% | 40.0% |         | 29.1%   | −12.7%  |
 
-For A: average = (45.45 + 30) / 2 = 37.73; delta = (37.73 − 33.33) / 33.33 ×
-100 = 13.2 %.
+For A: average = (45.45… + 30) / 2 ≈ 37.73; delta = (37.73… − 33.33…) /
+33.33… × 100 ≈ 13.18, shown as 13.2 %.
 
 9. Error handling
 -----------------
