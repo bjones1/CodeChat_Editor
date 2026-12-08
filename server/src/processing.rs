@@ -2325,10 +2325,10 @@ fn render_markdown_fragment_content(
 /// Locate the top-level elements of a Markdown document which a fragment
 /// encloses; <xref ref="cc-ZszaFgeYb4"></xref> gives the rationale. A
 /// fragment begins with the top-level element containing its tag. With a
-/// `following` attribute, it encloses that many further top-level
-/// elements, just as it encloses that many further code/doc blocks in a source
-/// file. Without one, it ends just before the next heading which closes the
-/// section the fragment begins in -- a heading of the same or a higher level.
+/// `following` attribute, it encloses that many further top-level elements,
+/// just as it encloses that many further code/doc blocks in a source file.
+/// Without one, it ends just before the next heading which closes the section
+/// the fragment begins in -- a heading of the same or a higher level.
 /// Subheadings therefore belong to the fragment. A fragment placed in a heading
 /// encloses that heading's whole section; one placed before the document's
 /// first heading ends at the first heading of any level.
