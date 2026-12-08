@@ -1400,10 +1400,11 @@ GitHub userid: aidyntazhibai
 
 #### Contributions
 
-After the instructor's feedback removed my "Examples" subsection and merged my
-"Edge cases and errors" into "Details", I took over "Details" and revised it
-over three LLM review rounds, checking its new claims about lone tags with a
-throwaway test.
+After the instructor's feedback removed my "Examples" subsection, I took over
+the "Details" list and revised it over four specification review rounds, and
+reviewed the code that implements it over two implementation review rounds,
+whose main fix was matching heading names exactly (`h1` to `h6`), so that an
+element such as `<h01>` no longer ends a section.
 
 #### Specification review rounds
 
@@ -1412,189 +1413,192 @@ throwaway test.
 | 1 | 7 | No factual errors; a tag just above a heading encloses an empty paragraph; a nested heading starts no section; an "Implementation of ..." gather subsection inside a fragment is an error |
 | 2 | 6 | Corrected round 1's error: a lower-level heading below a lone tag joins the fragment (checked with a throwaway test); a fragment can't enclose one list item; a code block needs a tag paragraph before it; a gather heading at the section's level ends the section |
 | 3 | 7 | No contradictions with the code; `following="1"` is only needed to enclose one block; the gather-heading advice notes the `AGENTS.md` convention |
+| 4 | 1 | Both round 3 fixes confirmed; one trivial finding applied: a heading counts as top-level in the rendered HTML, so a heading written inline in a paragraph ends the section |
 
 #### Last specification review
 
-Prompting Claude Opus 5.5 (Claude Code, medium effort), in a new session, with
-`Review the "Details" list under "Fragments in Markdown documents" in
-server/src/processing/cache-spec.md, writing findings to review.md.` produced
-the following output. The session also received a short note that it was
-reviewing a student's clone for a course assignment and should write only
-`review.md`. Findings 1 and 2 were applied. A struck-through heading marks a
-finding I deemed irrelevant: findings 3 and 4 are about style, 5 asks for tests
-in code other team members own, 6 repeats the Rationale, and 7 concerns the
-general rules for all fragments, not Markdown ones.
+Claude Opus 5.5 (Claude Code, medium effort), in a new session, was prompted
+with: `Review the "Details" list under "Fragments in Markdown documents" in
+server/src/processing/cache-spec.md, writing findings to review.md.` The rest of
+the prompt said that this was round 4, asked it to check round 3's two applied
+fixes and not to raise round 3's rejected findings again, to check each claim
+against the code and tests with throwaway tests, to report only findings that
+would mislead a reader and to avoid overspecification, gave the format, and
+said that it was reviewing a student's clone and should write only `review.md`.
+Its one finding was applied, so nothing is struck through.
 
-> Review: "Details" of "Fragments in Markdown documents"
-> =====================================================
+> Review, round 4: "Details" of Fragments in Markdown documents
+> ==============================================================
 >
-> Scope: the five-bullet "Details" list under
-> `<h3 id="cc-ZszaFgeYb4">Fragments in Markdown documents</h3>` in
-> `server/src/processing/cache-spec.md` (lines 243-272). I read each bullet against
-> the implementation it describes (`markdown_fragment_range`,
-> `render_markdown_fragment_content`, `heading_level`, and `contains_node` in
-> `server/src/processing.rs`, lines 2285-2404) and against the
-> `test_markdown_fragment_*` tests in `server/src/processing/tests.rs`.
+> Scope
+> -----
+>
+> The five-bullet "Details" list under "Fragments in Markdown documents"
+> (`server/src/processing/cache-spec.md`, lines 243-273), checked against
+> `markdown_fragment_range`, `heading_level` and `contains_node` in
+> `server/src/processing.rs`, `render_markdown_fragment_content` (which applies
+> the gather-element rule), and the `test_markdown_fragment_*` and
+> `test_hydrate_fragment_in_markdown` tests in `server/src/processing/tests.rs`.
+> Five cases not covered by those tests were run in a throwaway test (built with
+> `CARGO_TARGET_DIR` outside the repository, then removed; the working tree is
+> clean):
+>
+> | Input                                                                  | Fragment content                          |
+> | ---------------------------------------------------------------------- | ----------------------------------------- |
+> | `## A <fragment>` / `One <h2>X</h2> two.` / `Three.`                   | `<h2>A </h2><p>One </p>`                  |
+> | tag paragraph with `following="1"` / `---` / `After.`                  | `<p></p><hr>`                             |
+> | `### S <fragment>` / text / `#### Sub` / text / `<h3 data-gather>`     | `S`, text, `Sub`, text -- no error        |
+> | tag paragraph / `### H` (before the first heading)                     | `<p></p>`                                 |
+> | `## A` / tag line directly above a fenced code block / `After.`        | `<p></p>`, the code block, `<p>After.</p>` |
+>
+> Round 3's rejected findings 3-7 are not raised again.
 >
 > Summary
 > -------
 >
-> I found **no place where the Details contradict the code.** Each rule I checked
-> matches `markdown_fragment_range` and is exercised by a test:
+> Every claim in the list matches the code and is either tested or was confirmed
+> by the throwaway test. Both round-3 fixes are correct. One trivial finding
+> remains; nothing would mislead an implementer.
 >
-> * Only elements count as blocks, so comments, whitespace, and link reference
->   definitions don't (`.filter(|(_, node)| get_node_tag_name(node).is_some())`).
-> * Only top-level headings set or end a section (`heading_level` is applied only
->   to members of `top_level`).
-> * A fragment starts at the top-level block that contains it
->   (`position(|node| contains_node(node, fragment))`).
-> * A gather element anywhere in the range, including the tag's own block, makes
->   the content an error.
+> Round 3 follow-up
+> -----------------
 >
-> The findings below are about clarity, scope, and test coverage. They are ordered
-> by importance. None of them blocks the section.
+> | Round 3 finding | Status | Check |
+> | --------------- | ------ | ----- |
+> | 1. The gather-heading advice conflicted with the `AGENTS.md` convention | Fixed | The list now says that the default encloses an "Implementation of ..." gather heading placed in a subsection as `AGENTS.md` does (its `<h4>` "subheading"), and recommends writing it at the section's own level for Markdown documents. `markdown_fragment_range` ends the range at a heading of level <= the section's (exclusive), so the gather heading is outside the range. `test_markdown_fragment_contains_gather` covers it (third case), and the throwaway test confirms it when a lower-level subsection comes before the gather heading. The note that `following` also works but needs updating is accurate. |
+> | 2. When `following="1"` is needed | Fixed | The text now gives the reason (a code block or thematic break can't hold a tag, so a tag paragraph must come before it) and the purpose (enclose only that block rather than the rest of the section). `test_markdown_fragment_in_code` confirms this for a code block and the throwaway test confirms it for `---`. Without `following`, the fragment runs to the end of the section, as bullet 3 says. |
 >
 > Findings
 > --------
 >
-> ### 1. Bullet 5's advice conflicts with the project's own gather convention (medium)
+> ### 1. A heading written inline in a top-level paragraph does end the section (trivial)
 >
-> Bullet 5 says to write an "Implementation of ..." gather heading **at the
-> section's own level** so that it ends the section. `AGENTS.md` ("When
-> implementing a specification", step 2) tells authors to put that gather heading
-> in a **subheading** following the specification. This spec file does that
-> itself: `<h4 ... id="cc-tyu1UonAwj">` sits under the `<h3>` section, and
-> `<h3 ... id="cc-sOVPXHcva8">` sits under the `<h2>`. If an author follows
-> `AGENTS.md` and places a fragment in a Markdown section's heading, the fragment
-> encloses the gather heading. Every gather element that lists the fragment then
-> shows "a fragment may not contain a gather element".
+> Bullet 2 says only a top-level heading ends a section and that "a heading nested
+> in another block ends nothing". A reader may think `One <h2>X</h2> two.` puts
+> the heading inside a paragraph. It does not: Markdown passes the inline HTML
+> through, and the HTML parser closes the `<p>` at `<h2>`. The heading becomes
+> top-level and ends the section, so the fragment's content is
+> `<h2>A </h2><p>One </p>`, which cuts the paragraph in two. This follows from
+> bullet 1 ("Blocks are counted in the rendered HTML"), so the rule is not wrong.
+> At most, add "in the rendered HTML" after "top-level heading" in bullet 2.
+> Leaving it as is would also be fine.
 >
-> The advice is technically correct. A reader following the project convention
-> will still run into the error, and the spec doesn't mention the conflict.
-> Suggestions:
+> Verdict
+> -------
 >
-> * Point out the conflict with the `AGENTS.md` convention in this bullet, or
-> * Update `AGENTS.md` (and `docs/style_guide.cpp` if it has the same rule) to say
->   that in a Markdown document whose section holds a fragment, the gather heading
->   goes at the section's level.
->
-> ### 2. Bullet 3 overstates when `following="1"` is needed (low)
->
-> > A code block or a thematic break can't hold a tag, so a fragment starting at
-> > one needs a tag paragraph just before it, with `following="1"`.
->
-> A tag paragraph before a code block is needed. `following="1"` is not. Without
-> it, the fragment encloses the code block plus the rest of the section, which the
-> same bullet says two sentences earlier. `following="1"` is only needed to
-> enclose the code block **alone**. Suggested wording: "...needs a tag paragraph
-> just before it; add `following="1"` to enclose only that block."
->
-> "Can't hold a tag" is also true only of Markdown code blocks (fenced or
-> indented). A raw-HTML `<pre>` block can hold a `<fragment>`. Consider writing "A
-> Markdown code block".
->
-> ### ~~3. Bullets 3 and 5 mix rules with authoring advice (low)~~
->
-> Bullets 1, 2, and 4 state rules. Bullet 3 states a rule (a tag paragraph is a
-> block, and it is empty in the gathered content), then gives advice ("Place the
-> tag in the heading..."). Bullet 5 packs in three unrelated items:
->
-> 1. The inheritance of the source-file rules.
-> 2. The gather element that can't be excluded from the tag's own block.
-> 3. The gather-heading placement advice.
->
-> These are hard to scan, and it is hard to tell which sentences are normative.
-> Suggestions:
->
-> * Split bullet 5 into three bullets: inherited rules, gather element in the
->   tag's own block, gather-heading placement.
-> * Or move the advice sentences into a short "Placing a tag" note after the list.
->   That fits the Rationale's recommendation to put the tag in a heading.
->
-> ### ~~4. The rule inheritance in bullet 5 is loose (low)~~
->
-> The instruction is to read "block" for "code/doc block" and "doc block". The
-> inherited list also uses other wordings, such as "code and doc blocks" (the
-> storage bullet) and "the current doc block" (`following="0"`). The intent is
-> clear, but a list of the rules that apply would be more precise. The `Testing`
-> table's "Rules shared with source files" row is effectively that list: invalid
-> `id`, `following` parsing and clamping, hoisting, backlinks, the gather
-> exclusion, and outdating. Consider naming those rules here, or linking to that
-> row.
->
-> ### ~~5. Untested claims (low)~~
->
-> The `Testing` table under the section maps rules to tests. These statements in
-> the Details have no test behind them:
->
-> * **Bullet 3, a tag alone in its paragraph:** "a heading just below it of the
->   same or a higher level ends it at once, while a lower-level heading and its
->   subsection join it." `test_hydrate_fragment_in_markdown`, the test the table
->   lists for this rule, translates a document that holds only the tag. It checks
->   the empty `<p></p>` but never puts a heading after the tag. The code handles
->   this correctly, since `section_level` comes from the nearest preceding
->   top-level heading, but nothing pins it down.
-> * **Bullet 2, setext headings:** `_heading_bounds` covers ATX and raw-HTML
->   headings, but not setext ones. A setext heading renders to `<h1>`/`<h2>`, so it
->   works trivially. One more case in `_heading_bounds` would back the explicit
->   claim.
-> * **Bullet 4, overlapping fragments:** `_nested_sections` covers **nesting**. No
->   test covers a partial **overlap**, such as a `following` count that runs past
->   the start of another fragment's section.
->
-> ### ~~6. Unspecified case: a tag that Markdown makes its own HTML block (low, unverified)~~
->
-> Bullet 3 covers the tag written as `<fragment id="x"></fragment>` on its own
-> line, which becomes `<p><fragment ...></fragment></p>`, as
-> `test_hydrate_fragment_in_markdown` confirms. A line holding only
-> `<fragment id="x">` or `<fragment id="x"/>` meets CommonMark's type-7 HTML-block
-> start condition. It produces no `<p>`, so the `<fragment>` element would itself
-> be a top-level block. The Rationale already notes this for option 2. The
-> general rules probably still give a sensible result: hoisting applies, the
-> block is empty in the gathered content, and the section default applies.
-> However, the Details don't say so. I haven't run this case. A sentence or a
-> test would settle it.
->
-> ### ~~7. Gather elements with a missing or invalid `id` (nit, also true for source files)~~
->
-> The "may not contain a gather element" check uses `walk_context.gathers`. That
-> list leaves out elements recorded in `gathers_error`, which have `data-gather`
-> but no usable `id`. So a fragment can enclose such an element without error.
-> This matches source files, where only `gather_block_indices` is checked, so it
-> isn't specific to Markdown. Still, bullet 5 inherits a rule that says "gather
-> element" without defining whether an element without an `id` counts as one.
-> Consider adding "(one with a valid `id`)" to the inherited rule in the "Fragments
-> and gather elements" Details.
->
-> Checked and correct
-> -------------------
->
-> * **Bullet 1:** blocks are top-level elements. Comments, link reference
->   definitions, and blank lines aren't blocks (`_following_counts_only_elements`,
->   `_following_skips_link_definitions`). A tag in a list, block quote, table, or
->   `<div>` starts with the whole top-level block (`_before_first_heading`,
->   `_nested_block`, `_heading_bounds`).
-> * **Bullet 2:** only top-level headings bound sections, including raw-HTML ones.
->   A tag in a nested heading belongs to the section of its top-level block
->   (`_heading_bounds`, last case).
-> * **Bullet 3:** a tag paragraph is a block and is empty in the stored content
->   (`"<p></p>\n"` in `test_hydrate_fragment_in_markdown`).
-> * **Bullet 4:** nested fragments each enclose their own blocks, and the inner tag
->   is cleaned out of the outer content (`_nested_sections`).
-> * **Bullet 5:** the gather element in the tag's own block can't be excluded,
->   even with `following="0"` (`_gather_in_own_block`), and a gather element
->   further down the range is an error (`_contains_gather`,
->   `_contains_nested_gather`). The inherited rules are covered by the "Rules
->   shared with source files" tests.
-> * The section's ids (`cc-ZszaFgeYb4`, `cc-gKXTXIZnFm`) and the implementation
->   gather (`cc-ESj0YpSZci`, `cc-4vz03vBRfB`) point at the right places.
+> The "Details" list is accurate and ready as written. Both round-3 fixes check
+> out against the code and tests. The one finding is trivial and optional.
 
 
 #### Implementation review rounds
 
-None: I wrote no code for this project. The implementation was written and
-reviewed by other team members.
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 6 | `heading_level` matches the names `h1` to `h6` exactly, so `<h01>` no longer ends a section, with a test which fails on the old code; the doc comment cross-references the spec; a comment on comments between blocks corrected |
+| 2 | 2 | No errors or inaccuracies; round 1's fixes confirmed correct; a doc comment reflowed |
 
 #### Last implementation review
 
-None, as above.
+Claude Opus 5.5 (Claude Code, medium effort), in a new session, was prompted
+with: `Review the implementation of the "Details" list under "Fragments in
+Markdown documents" in server/src/processing/cache-spec.md, writing findings to
+impl-review-round2.md in the repo root.` The rest of the prompt named the code
+and tests, asked it to check round 1's fixes and the code against each rule and
+`AGENTS.md` with throwaway tests, to report only findings that would change
+behavior, a test's result, or mislead a reader, gave the format, and said that
+it was reviewing a student's clone and should write only that file.
+
+Trivial finding 1 was applied. Trivial finding 2 is struck through: an `<xref>`
+in a doc comment is the project's convention for linking to the spec (the
+review notes that `processing.rs` already does this), the CodeChat Editor
+renders it as a link, and `cargo doc` output is not how this project's
+documentation is read.
+
+> Implementation review, round 2: Markdown fragment Details
+> =========================================================
+>
+> Scope
+> -----
+>
+> The "Details" list under "Fragments in Markdown documents"
+> (`cc-ZszaFgeYb4`) in `server/src/processing/cache-spec.md`, and through its
+> last bullet the "Details" list of "Fragments and gather elements", checked
+> against `markdown_fragment_range` and `heading_level` in
+> `server/src/processing.rs` (with their caller `render_markdown_fragment_content`)
+> and the `test_markdown_fragment_*` tests in `server/src/processing/tests.rs`, at
+> commit `0bd98b8`. Round 1's fixes (commit `6981506`) were re-checked
+> individually. Style was checked against `AGENTS.md`.
+>
+> Verification:
+>
+> * All 22 `test_markdown_fragment_*` tests pass.
+> * A throwaway test, run in a copy of the repository with `CARGO_TARGET_DIR`
+>   outside it, confirmed the following behaviors of the current code:
+>   * an uppercase `<H2>` at the top level ends a `##` section;
+>   * `<h7>`, `<h0>`, `<h1x>`, `<h001>` and `<h06>` do not end it;
+>   * a fragment before the first heading ends at an `<h6>`;
+>   * a tag paragraph with `following="1"` before a thematic break encloses
+>     `<p></p>\n<hr>\n`;
+>   * two overlapping `following` fragments each enclose their own blocks.
+> * In the same copy, `heading_level` was reverted to its pre-`6981506` body. The
+>   new `<h01>` case in `test_markdown_fragment_heading_bounds` then fails, and so
+>   do the `h001` and `h06` throwaway cases. The new test therefore catches the
+>   bug it was written for.
+> * The copy and the throwaway test were deleted afterwards; the working tree is
+>   clean apart from this file.
+> * `rustfmt --check` accepts `processing.rs`.
+>
+> Summary
+> -------
+>
+> Round 1's four actionable items are all fixed correctly, and the fixes
+> introduce no new problems. `heading_level` now matches exactly the six heading
+> names. html5ever lowercases tag names, so raw HTML such as `<H2>` still counts
+> as a heading. The new test discriminates between the old and new code. The xref
+> resolves to the spec section, and the reworded comment about whitespace and
+> comments matches what the `following` and default branches do. The code still
+> does what each Details rule says. Only two trivial items remain.
+>
+> Round 1 follow-up
+> -----------------
+>
+> | Round 1 item | Status | Notes |
+> | --- | --- | --- |
+> | Omission 1: `heading_level` accepts `<h01>` etc. | Fixed | Exact `match` on `"h1"`–`"h6"`. A new test case fails under the old code and passes now. |
+> | Trivial 1: spec named by title, not xref | Fixed | `<xref ref="cc-ZszaFgeYb4"></xref>` resolves to the `<h3>` at `cache-spec.md` line 220, the same style used at `processing.rs` line 1685. |
+> | Trivial 2: "ride along with the elements around them" | Fixed | Now "the element before them", which is exact for both branches (see `test_markdown_fragment_comments_at_edges`). |
+> | Trivial 3: a tag split over lines is an HTML block | Not addressed | Optional; still neither in the spec nor tested. |
+> | Trivial 4: untested Details (thematic break, overlap, missing id, xref) | Not addressed | Optional. The thematic-break and overlap cases were verified correct by throwaway tests this round. |
+> | Trivial 5: code lines over 80 columns | No action needed | Unchanged: line 2373 is 90 columns, which `rustfmt` accepts. The new test lines 3833 and 3838 (91 columns) follow the neighboring cases. |
+>
+> Errors
+> ------
+>
+> None.
+>
+> Omissions and inaccuracies
+> --------------------------
+>
+> None.
+>
+> Trivial
+> -------
+>
+> 1. The rewrap of `markdown_fragment_range`'s doc comment for the xref left a
+>    ragged paragraph: line 2328 ("`following` attribute, it encloses that many
+>    further top-level") ends at 66 columns, while the lines around it run to
+>    73–80. Reflowing the paragraph would restore even wrapping. All lines are
+>    within 80 columns.
+> 2. ~~rustdoc renders `<xref ...></xref>` as an empty unknown element, so in
+>    `cargo doc` that sentence reads "encloses; gives the rationale." This is
+>    the project's established convention (`processing.rs` line 1685 does the
+>    same), and the CodeChat Editor renders it as intended, so no change is
+>    needed. It is noted only because the comment is `///`.~~
+>
+> Verdict
+> -------
+>
+> Round 1's fixes are correct and complete, and they introduce no new problems.
+> The implementation matches every rule in the Details list. The tests check each
+> rule with exact expected output and pass, and the new test demonstrably guards
+> the fixed bug. The two remaining items are cosmetic. Ready.
