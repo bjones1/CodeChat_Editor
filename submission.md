@@ -77,11 +77,15 @@ following output for round 9; strikethrough indicates LLM output that I deemed
 incorrect or irrelevant. Rounds 1-7 used Claude Opus 5.5 in the same way, and
 round 8 used Claude Fable 5.2. The reviewer also read this file, and reported
 that it didn't reopen the three findings struck in round 8; the context was
-otherwise fresh. Findings 4 and 7 concern hand-written copies of generated
-markup and a `<filetoc>` inside a gather paragraph, which no author is expected
-to write; the first struck nit is incorrect, since `headings` also stores the
-`ref` heading's inner HTML, and the second is a matter of taste. All other
-findings were applied; none needed a design change.
+otherwise fresh. Finding 7 concerns a `<filetoc>` inside a gather paragraph,
+which no author is expected to write; the first struck nit is incorrect, since
+`headings` also stores the `ref` heading's inner HTML, and the second is a
+matter of taste. All other findings were applied; none needed a design change.
+Finding 4 was struck at first for the same reason as finding 7; when CodeRabbit
+then showed that a hand-written `cc-filetoc-items` `<div>` would be deleted on
+save, it was applied in another way: requirement 2 removes that class from every
+`<div>` of the source, so a hand-written one is ordinary content which the walk
+visits and dehydration keeps.
 
 > **Review: "Filetocs" section of `server/src/processing/cache-spec.md`**
 >
@@ -115,9 +119,9 @@ findings were applied; none needed a design change.
 >
 > "Each item is nested, in a `<ul>` of its own, under the nearest preceding heading" (lines 267-269) can be read as one `<ul>` per item. For `## A`, `### B`, `#### C`, `#### D` that reading gives two `<ul>`s under B. The example and the tests never show two nested siblings, so neither settles it. Suggested wording: "the items which share a parent form one `<ul>` inside that parent's `<li>`". Add a test case with two siblings at the second level.
 >
-> ~~**4. The fact walk's treatment of a hand-written `cc-filetoc-items` `<div>` is given for headings only**~~
+> **4. The fact walk's treatment of a hand-written `cc-filetoc-items` `<div>` is given for headings only**
 >
-> ~~The glossary (lines 242-243) says generated content holds no heading. Dehydration deletes every such `<div>` (requirement 4), so an `id`, `<xref>`, `<fragment>`, `data-gather` or `<filetoc>` inside a hand-written one must not enter the cache either; otherwise the cache holds a definition which the next save erases. `walk_skips_descendants` does this for a gather list. Add one sentence: the fact walk doesn't descend into a `cc-filetoc-items` `<div>`, as for a `cc-gather-items` `<div>`, and a `<filetoc>` inside either, or inside an `<xref>`, isn't hydrated.~~
+> The glossary (lines 242-243) says generated content holds no heading. Dehydration deletes every such `<div>` (requirement 4), so an `id`, `<xref>`, `<fragment>`, `data-gather` or `<filetoc>` inside a hand-written one must not enter the cache either; otherwise the cache holds a definition which the next save erases. `walk_skips_descendants` does this for a gather list. Add one sentence: the fact walk doesn't descend into a `cc-filetoc-items` `<div>`, as for a `cc-gather-items` `<div>`, and a `<filetoc>` inside either, or inside an `<xref>`, isn't hydrated.
 >
 > **5. Requirement 5 omits a change which the Cache subsection handles**
 >

@@ -22,19 +22,20 @@ nested list.
 Hydration
 ---------
 
-| #   | Source                                                  | Expected hydrated HTML                                                    | Req. |
-| --- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ---- |
-| 1   | `<filetoc ref="guide"></filetoc>`                       | `<p>F(guide)</p>D[Installing[On Windows], Using x²]`                      | 1-3  |
-| 2   | `<filetoc ref="install"></filetoc>`                     | `<p>F(install)</p>D[On Windows]`; "On Windows" is plain text              | 3    |
-| 3   | `<filetoc ref="use"></filetoc>`                         | `<p>F(use)</p>`, with no `<div>`                                          | 2    |
-| 4   | `<filetoc ref="ref"></filetoc>`                         | `<p>F(ref)</p>`, with no `<div>`: the outline ends at the end of the file | 3    |
-| 5   | `* <filetoc ref="guide"></filetoc>`                     | `<ul><li>F(guide)D[...]</li></ul>`: the `<div>` is inside the `<li>`      | 2    |
-| 6   | two `<filetoc>`s, `guide` then `install`, on one line   | `<p>F(guide) F(install)</p>D[Installing[...], Using x²]D[On Windows]`     | 2, 8 |
-| 7   | `<filetoc ref="guide" id="x" class="y"></filetoc>`      | as case 1; `id` and `class` are gone, and `x` isn't a `Target`            | 6    |
-| 8   | `<filetoc ref="guide">text</filetoc>`                   | as case 1, with `text` directly after `</filetoc>`                        | 7    |
-| 9   | case 1's line placed in `page.md`, under `# User guide` | as case 1, with each `href` of the form `#id`                             | 8    |
-| 10  | `<filetoc ref="use"></filetoc>` in a non-project file   | an error message: `use` is not found                                      | 8    |
-| 32  | `<div><filetoc ref="use"></filetoc></div>`              | `<div>F(use)</div>`: no `<p>` is added                                    | 2    |
+| #   | Source                                                          | Expected hydrated HTML                                                    | Req. |
+| --- | --------------------------------------------------------------- | ------------------------------------------------------------------------- | ---- |
+| 1   | `<filetoc ref="guide"></filetoc>`                               | `<p>F(guide)</p>D[Installing[On Windows], Using x²]`                      | 1-3  |
+| 2   | `<filetoc ref="install"></filetoc>`                             | `<p>F(install)</p>D[On Windows]`; "On Windows" is plain text              | 3    |
+| 3   | `<filetoc ref="use"></filetoc>`                                 | `<p>F(use)</p>`, with no `<div>`                                          | 2    |
+| 4   | `<filetoc ref="ref"></filetoc>`                                 | `<p>F(ref)</p>`, with no `<div>`: the outline ends at the end of the file | 3    |
+| 5   | `* <filetoc ref="guide"></filetoc>`                             | `<ul><li>F(guide)D[...]</li></ul>`: the `<div>` is inside the `<li>`      | 2    |
+| 6   | two `<filetoc>`s, `guide` then `install`, on one line           | `<p>F(guide) F(install)</p>D[Installing[...], Using x²]D[On Windows]`     | 2, 8 |
+| 7   | `<filetoc ref="guide" id="x" class="y"></filetoc>`              | as case 1; `id` and `class` are gone, and `x` isn't a `Target`            | 6    |
+| 8   | `<filetoc ref="guide">text</filetoc>`                           | as case 1, with `text` directly after `</filetoc>`                        | 7    |
+| 9   | case 1's line placed in `page.md`, under `# User guide`         | as case 1, with each `href` of the form `#id`                             | 8    |
+| 10  | `<filetoc ref="use"></filetoc>` in a non-project file           | an error message: `use` is not found                                      | 8    |
+| 32  | `<div><filetoc ref="use"></filetoc></div>`                      | `<div>F(use)</div>`: no `<p>` is added                                    | 2    |
+| 36  | `<div class="cc-filetoc-items">text</div>`, with no `<filetoc>` | `<div>text</div>`, which dehydration keeps                                | 2, 4 |
 
 Outline
 -------
@@ -50,7 +51,7 @@ Each case replaces `page.md`; the source is `<filetoc ref="a"></filetoc>`.
 | 15  | `## A {#a}`, `### {#b}`, `###` (two empty headings)      | first item shows `b`; second item shows an error message       | 3    |
 | 16  | `## A {#a}`, then a list item holding `### B {#b}`       | `[B]`: a heading counts at any depth                           | 3    |
 | 30  | `## A {#a}`, `### B {#1b}`, `### C {#*}`                 | `[B, C]`, both plain text                                      | 3    |
-| 31  | `## A {#a}`, `### B {#b}`, `# Z`, `<span id="b">`        | `[B]`, plain text: `b` is on another `Target`                   | 3    |
+| 31  | `## A {#a}`, `### B {#b}`, `# Z`, `<span id="b">`        | `[B]`, plain text: `b` is on another `Target`                  | 3    |
 
 Errors
 ------

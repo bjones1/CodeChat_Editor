@@ -255,8 +255,10 @@ list of the headings beneath it in the file which defines it. Its goals:
    `<div class="cc-filetoc-items" contenteditable="false">` directly after the
    `<filetoc>`'s nearest `<p>` ancestor, or directly after the `<filetoc>` if it
    has none; several `<filetoc>`s in one paragraph insert their lists in
-   document order. HTML allows no list in a paragraph, and a `<filetoc>` alone
-   on a Markdown line isn't an
+   document order. Hydration must first remove the `cc-filetoc-items` class from
+   every `<div>` of the source, so that only a generated list carries it and a
+   hand-written `<div>` keeps its content. HTML allows no list in a paragraph,
+   and a `<filetoc>` alone on a Markdown line isn't an
    [HTML block](https://spec.commonmark.org/0.31.2/#html-blocks), so it arrives
    in a `<p>`. To keep each list below its link, an author writes each
    `<filetoc>` as its own paragraph or list item. As for a gather list, a
