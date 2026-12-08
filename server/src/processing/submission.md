@@ -86,17 +86,100 @@ incorrect or irrelevant.
 >    specification does not retain two incompatible `following` and default
 >    models.
 
-### (Team member 2 name)
+### Toktar Aldiyar
 
-GitHub userid: Crazy24-x
+GitHub userid: AldiyarTkbtu
 
 #### Contributions
 
+* Created the initial version of the Markdown fragment specification,
+  `markdown-fragments-spec.md`, which my teammates then revised and extended.
+* Carried out the final specification review and wrote its conclusion (see
+  `review.md`).
+
 #### Build and run test
+
+**TODO: describe how you checked that the project builds and runs (the
+prompt, the tool or LLM you used, and the result), as the other members do.**
 
 #### Specification review rounds
 
+The final review used Claude Sonnet 5.5 (Anthropic) and reviewed only
+`markdown-fragments-spec.md`.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| Final | 27       | None; I judged that the specification meets the project's requirements, so the findings were left unaddressed (see the conclusion below) |
+
+**TODO: add rows here for any earlier review rounds you ran, with their
+finding counts and the changes you made.**
+
 #### Last specification review
+
+Prompting Claude Sonnet 5.5 to review only `markdown-fragments-spec.md`
+produced the following output (summarized here; the full text is in
+`review.md`). It contains 18 findings and 9 suggested missing test cases;
+strikethrough indicates LLM output that I deemed incorrect or irrelevant.
+
+> The design is coherent (default extent, `following`, a gather element ending
+> a fragment, the own-block error), and the expected results of cases 1 to 17
+> follow from the rules as written. The findings concern the precision of the
+> definitions and gaps in the test cases.
+>
+> ### Findings
+>
+> #### High
+>
+> 1. **"Top-level block" is defined on the rendered DOM, but the examples
+>    reason in CommonMark, and the two disagree for raw HTML** (HTML blocks,
+>    unclosed `<fragment>` tags, comments, link reference definitions,
+>    footnotes, and so on).
+> 2. **The order of operations is unspecified:** extent computation, tag
+>    removal, and hydration interact, and a block left empty after tag removal
+>    is not addressed.
+> 3. **Where each error appears is inconsistent** between case 21 and cases 18,
+>    22, and 23, and the precedence between several applicable errors is not
+>    stated.
+> 4. **"Whole number" is not defined** (`""`, `" 2 "`, `"+1"`, `"01"`,
+>    overflow).
+> 5. **"Gather element" is never defined in this file** (an empty
+>    `data-gather`, one inside code, one without an `id`).
+>
+> #### Medium
+>
+> 6. Case 23's `f1` rests on an unstated premise about whether a tag inside a
+>    gather heading is registered as a fragment.
+> 7. Case 3: a fragment before any heading swallows the entire document.
+> 8. The reason a gather element ends the default extent but is an error under
+>    `following` is not stated.
+> 9. The file isn't self-contained; it relies on terms defined elsewhere.
+> 10. Math in stored content is unspecified.
+> 11. Case 20 is prose only and gives no documents or expected `href`.
+> 12. Case 14 should also cover tags in HTML comments.
+> 13. "Why this design", alternative 2 should also mention the rule that
+>     content inside a `<fragment>` is moved out.
+>
+> #### Low
+>
+> 14. "Lower" is ambiguous; use "deeper (a larger number)".
+> 15. "Inside a heading" should read "inside a top-level heading".
+> 16. Edge cases wording and a duplicated edge case.
+> 17. `other` is listed as a fragment id but is only used as a gather target.
+> 18. List numbering continues across the group headings.
+>
+> #### Missing test cases
+>
+> 19-27. A gather heading as the closest heading; two tags in one block;
+> setext and raw HTML headings containing a tag; unclosed or multi-element
+> HTML blocks; comments, reference definitions, and footnotes between blocks;
+> an emptied tag block; a tag in a block quote; source-file and Markdown
+> gather elements listing each other's fragments; further cache-update cases.
+
+Conclusion: the design is coherent and I judge that the specification meets
+the requirements of this project. I decided not to make further changes in
+this round, so the findings above are left unaddressed and are treated as
+suggestions for future refinement of the specification.
+
 
 ### Alisher Toxanbayev
 
