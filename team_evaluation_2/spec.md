@@ -426,14 +426,14 @@ Person 1 ──< Evaluation 1 ──< Question
 
 | Entity          | Fields                                                                                                                                         | Notes |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| **Person**      | `user_id` (unique, stored lower-case), `microsoft_object_id`, `display_name`                                                                 | Created on first sign-in. Organizer status comes from configuration (`ROLE-2`), not from this table. |
+| **Person**      | `user_id` (unique, stored lower-case), `microsoft_object_id` (unique), `display_name`                                                        | Created on first sign-in. Organizer status comes from configuration (`ROLE-2`), not from this table. |
 | **Evaluation**  | `owner` → Person, `title`, `description` (Markdown)                                                                                           | Reusable template. |
 | **Question**    | `evaluation` → Evaluation, `position` (integer, unique within evaluation), `type` (`text` \| `rating`), `prompt` (Markdown), `required` (bool), `justification_prompt` (Markdown, only for `rating`, optional) | Reordering rewrites `position` values. |
-| **Run**         | `evaluation` → Evaluation, `owner` → Person, `name`, `token` (unique, random), `description` (copied from the evaluation, `RUN-3`), `status` (`open` \| `closed`), `closes_at` (optional), `closed_at` (time of the last closing), `roster_file_name`, `roster_uploaded_at` | One use of an evaluation. `owner` always equals the owner of `evaluation`. `status` decides whether the run is open. An open run counts as closed from exactly its `closes_at`, even if `status` is written later, and its `closed_at` is then `closes_at`. The automatic close does not apply to a run that is already closed, so a manual close keeps its own `closed_at`. Reopening clears `closes_at`. |
+| **Run**         | `evaluation` → Evaluation, `owner` → Person, `name`, `token` (unique, random), `description` (copied from the evaluation, `RUN-3`), `status` (`open` \| `closed`), `closes_at` (optional), `closed_at` (time of the last closing), `roster_file_name`, `roster_uploaded_at` | One use of an evaluation. `owner` always equals the owner of `evaluation`. A run is open if `status` is `open` and `closes_at` is unset or still in the future; otherwise it is closed. An open run counts as closed from exactly its `closes_at`, even if `status` is written later, and its `closed_at` is then `closes_at`. Closing a run that is already closed changes nothing, so a manual close keeps its own `closed_at`. Reopening clears `closes_at`. |
 | **RunQuestion** | `run` → Run, `position`, `type`, `prompt`, `required`, `justification_prompt`                                                                 | Snapshot copied from Question when the run starts (`RUN-3`). Answers refer to these, never to Question. |
 | **RosterEntry** | `run` → Run, `user_id` (stored lower-case), `team` (text), `name` (optional)                                                                  | Unique on (`run`, `user_id`). A team is the set of entries with the same `run` and `team`. |
 | **Response**    | `run` → Run, `evaluator` → RosterEntry, `first_submitted_at`, `last_submitted_at`                                                             | At most one per roster entry. |
-| **Answer**      | `response` → Response, `question` → RunQuestion, and one of: `text` (for `text`); a list of (`evaluatee` → RosterEntry, `points` decimal) plus `justification` text (for `rating`) | The raw values typed by the student are stored, not normalized ones. |
+| **Answer**      | `response` → Response, `question` → RunQuestion, and one of: `text` (for `text`); a list of (`evaluatee` → RosterEntry, `points` decimal) plus `justification` text (for `rating`) | The raw values typed by the student are stored, not normalized ones. An optional question left unanswered has no Answer. |
 
 Integrity rules:
 
@@ -447,7 +447,8 @@ Integrity rules:
   same student arrive at the same time, one complete response wins (the later
   one); answers are never mixed.
 * `DATA-3` Deleting a run deletes its run questions, roster entries,
-  responses and answers. Deleting a Question never affects runs.
+  responses and answers. Deleting an evaluation (allowed only without runs,
+  `ORG-3`) deletes its Questions. Deleting a Question never affects runs.
 * `DATA-4` Run data (roster names, user IDs, answers) is kept until the
   organizer deletes the run. Person records are not tied to runs and are not
   deleted by the app in this version.
@@ -466,11 +467,12 @@ Integrity rules:
   then by user ID.
 * For each team, the report has:
   * the team name and the list of members, marking who has not submitted;
-  * for each `text` question, in run order: the question prompt, followed by
-    a table with one row per member — *member name | answer*;
-  * for each `rating` question: the question prompt, the **rating grid**
-    (8.2), and, if the question has a justification prompt, a table with one
-    row per member — *evaluator | justification*.
+  * every question in run order, whatever its type, with its prompt and:
+    * for a `text` question, a table with one row per member — *member name |
+      answer*;
+    * for a `rating` question, the **rating grid** (8.2) and, if the question
+      has a justification prompt, a table with one row per member —
+      *evaluator | justification*.
 * Answers and justifications are shown as plain text with line breaks kept
   (never as Markdown or HTML); empty ones show "No data".
 * At the end, a **summary table across all teams** lists, for every student:
@@ -541,6 +543,9 @@ Raw ratings:
 | B         | 50  |     | 30  | 30  | 110 (warning)  |
 | C         | 30  | 30  |     | 40  | 100            |
 | D         | —   | —   | —   |     | did not submit |
+
+A, B and C also wrote justifications, which `VAL-6` requires because their
+ratings are unequal.
 
 B's ratings are normalized: 50/110 × 100 = 45.5, 30/110 × 100 = 27.3.
 
