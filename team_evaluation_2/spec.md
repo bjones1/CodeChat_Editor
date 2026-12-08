@@ -430,18 +430,18 @@ Person 1 ──< Evaluation 1 ──< Question
 | **Evaluation**  | `owner` → Person, `title`, `description` (Markdown)                                                                                           | Reusable template. |
 | **Question**    | `evaluation` → Evaluation, `position` (integer, unique within evaluation), `type` (`text` \| `rating`), `prompt` (Markdown), `required` (bool), `justification_prompt` (Markdown, only for `rating`, optional) | Reordering rewrites `position` values. |
 | **Run**         | `evaluation` → Evaluation, `owner` → Person, `name`, `token` (unique, random), `description` (copied from the evaluation, `RUN-3`), `status` (`open` \| `closed`), `closes_at` (optional), `closed_at` (time of the last closing), `roster_file_name`, `roster_uploaded_at` | One use of an evaluation. `owner` always equals the owner of `evaluation`. A run is open if `status` is `open` and `closes_at` is unset or still in the future; otherwise it is closed. An open run counts as closed from exactly its `closes_at`, even if `status` is written later, and its `closed_at` is then `closes_at`. Closing a run that is already closed changes nothing, so a manual close keeps its own `closed_at`. Reopening clears `closes_at`. |
-| **RunQuestion** | `run` → Run, `position`, `type`, `prompt`, `required`, `justification_prompt`                                                                 | Snapshot copied from Question when the run starts (`RUN-3`). Answers refer to these, never to Question. |
+| **RunQuestion** | `run` → Run, `position` (unique within run), `type`, `prompt`, `required`, `justification_prompt`                                                                 | Snapshot copied from Question when the run starts (`RUN-3`). Answers refer to these, never to Question. |
 | **RosterEntry** | `run` → Run, `user_id` (stored lower-case), `team` (text), `name` (optional)                                                                  | Unique on (`run`, `user_id`). A team is the set of entries with the same `run` and `team`. |
 | **Response**    | `run` → Run, `evaluator` → RosterEntry, `first_submitted_at`, `last_submitted_at`                                                             | At most one per roster entry. |
-| **Answer**      | `response` → Response, `question` → RunQuestion, and one of: `text` (for `text`); a list of (`evaluatee` → RosterEntry, `points` decimal) plus `justification` text (for `rating`) | The raw values typed by the student are stored, not normalized ones. An optional question left unanswered has no Answer. |
+| **Answer**      | `response` → Response, `question` → RunQuestion, and one of: `text` (for `text`); a list of (`evaluatee` → RosterEntry, `points` decimal) plus `justification` text (for `rating`) | The raw values typed by the student are stored, not normalized ones. An optional question left unanswered has no Answer; text with no non-whitespace character counts as unanswered. |
 
 Integrity rules:
 
 * `DATA-1` A rating's evaluatee must be on the same team as the evaluator in
   the same run, and must not be the evaluator. A Response, its evaluator and
   its Answers' questions belong to the same run; a Response has at most one
-  Answer per question, matching the question's type; a rating Answer rates
-  each evaluatee at most once.
+  Answer per question, matching the question's type; a rating Answer has
+  exactly one rating for each teammate of the evaluator (`VAL-7`).
 * `DATA-2` Saving a response (all its answers) is a single atomic operation:
   either all answers are replaced or none are. If two submissions from the
   same student arrive at the same time, one complete response wins (the later
@@ -474,7 +474,7 @@ Integrity rules:
       has a justification prompt, a table with one row per member —
       *evaluator | justification*.
 * Answers and justifications are shown as plain text with line breaks kept
-  (never as Markdown or HTML); empty ones show "No data".
+  (never as Markdown or HTML); empty or whitespace-only ones show "No data".
 * At the end, a **summary table across all teams** lists, for every student:
   name, user ID, team, and for each rating question the average and the delta.
   It can be sorted by any column, so the organizer can find the lowest deltas
