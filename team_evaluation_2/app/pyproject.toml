@@ -1,0 +1,39 @@
+[project]
+name = "team-eval"
+version = "0.1.0"
+description = "Peer-evaluation web app (Team evaluation 2, class project 8)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.2",
+    "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn>=0.56.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 80
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["team_eval", "conftest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

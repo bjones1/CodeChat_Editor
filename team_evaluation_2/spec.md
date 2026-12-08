@@ -453,6 +453,11 @@ Integrity rules:
   organizer deletes the run. Person records are not tied to runs and are not
   deleted by the app in this version.
 
+<h3
+  data-gather="cc-F6jRCyfGdE cc-PL51klviiG cc-c8ljTXD8EM cc-Sphi9BY2ub cc-a59LSoccDJ cc-TACnsVjG2u cc-bssG2bxcfY cc-mMutFQp7zk cc-SCs15CaX8P cc-IPtD5Iga9K cc-6GEQ6d8wtq cc-Rghj84smCx cc-dkeE8w49mK cc-MGTtLl5iXg cc-lTGa7Q8WKb cc-p2e6m370TI cc-jjx7ZMWNjz"
+  id="cc-n7VgpbH4in"
+>Implementation of 7. Data model</h3>
+
 8. Scoring and reports
 ----------------------
 
