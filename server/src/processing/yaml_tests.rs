@@ -469,6 +469,26 @@ fn test_yaml_foreign_namespace_script() {
     );
 }
 
+#[test]
+fn test_yaml_template_contents() {
+    assert!(is_yaml_error(&html_to_md(
+        r#"<template><script type="application/yaml">a</script></template>"#
+    )));
+    assert!(matches!(
+        doc_block_html_to_markdown(
+            vec![CodeDocBlock::DocBlock(DocBlock {
+                indent: String::new(),
+                delimiter: "/*".to_string(),
+                contents: r#"<template><script type="application/yaml">a</script></template>"#
+                    .to_string(),
+                lines: 0,
+            })],
+            None
+        ),
+        Err(HtmlToMarkdownWrappedError::YamlFrontMatter(_))
+    ));
+}
+
 // Cursor locations (the Client keeps the YAML element out of TinyMCE)
 // --------------------------------------------------------------------
 #[test]

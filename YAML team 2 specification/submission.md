@@ -668,55 +668,38 @@ passes 34 YAML tests with 0 failures.
 
 ```
 prompt (Copilot / GPT-Luna-6 balanced):
-Perform a deep implementation-oriented review of the YAML front-matter
-implementation against yaml-spec.md and yaml-support.tests.md.
+You are a senior specification reviewer and implementation architect. Perform a rigorous, adversarial review of `yaml-spec.md` (normative specification) and `yaml-support.tests.md` (behavioral acceptance tests) prior to pull request submission. Assume engineers will implement the documents literally as written. Do not praise the work or invent missing context; mark unknowns explicitly.
 
-Review the relevant server and client code, including
-server/src/processing.rs, server/src/processing/yaml_tests.rs,
-server/src/translation.rs, and client/src/CodeChatEditor.mts.
+### CORE TASKS
+1. **Audit every clause and test:** Verify every normative requirement has test coverage and every test is grounded in a normative rule.
+2. **Enforce RFC 2119 precision:** Flag obligations stated without RFC 2119 keywords (`MUST`/`SHOULD`/`MAY`), ambiguous "explicit error" requirements, and broken cross-reference anchors.
+3. **Check round-trip symmetry:** Audit asymmetries between Markdown→HTML and HTML→Markdown transformations (blank first payload lines, empty payloads, `<!--`, NUL bytes, line endings).
 
-Audit the implementation for:
+### REVIEW DOMAINS
+1. **Recognition Boundaries & DOM Parsing:** Leading comments, doctypes, ASCII whitespace, BOM handling (initial, repeated, mid-document), XML declarations, DOM tree-order vs. source order, and whitespace text nodes.
+2. **YAML Element Matching:** HTML vs. SVG/foreign namespaces, null-namespace `type` attributes, duplicate/unquoted attributes, case sensitivity, character references, and `src` attribute handling.
+3. **Markdown → HTML Pipeline:** `pulldown-cmark` "first event" assumptions, final line-ending stripping, secondary metadata blocks, post-sanitization insertion, minification, and rejection rules (`</script`, `<!--`, NUL).
+4. **HTML → Markdown Pipeline:** Start-of-document recognition, single-node exclusion, adjacent text/comments, canonical front matter formatting, blank-line separation before body, `dprint` formatting interactions, and `CRLF`/`eol_convert` payload effects.
+5. **Payload Preservation & Error Semantics:** Blank first lines, empty payloads, delimiter-like lines (`---`, `...`, trailing whitespace, EOF), line-ending normalization, NUL→U+FFFD replacement, acceptance of syntactically invalid YAML, and distinct error types.
+6. **Security & Sanitization:** Ammonia sanitization bypasses, script execution/fetching via `src` or tag breakout, and control character smuggling.
+7. **Editor & Implementation Feasibility:** TinyMCE behavior (undo/redo, copy/paste, invisibility), automated vs. manual test boundaries, `minify-html`/`dprint`/`pulldown-cmark` version assumptions, and accuracy of referenced code symbols.
 
-- Deviations from the normative specification and acceptance tests.
-- Markdown-to-HTML and HTML-to-Markdown round-trip bugs.
-- DOM recognition, namespace handling, attribute matching, and element exclusion
-  at the start of a document.
-- YAML payload preservation, line-ending normalization, delimiter handling,
-  blank and empty payloads, HTML entities, control characters, NUL, `</script`,
-  and `<!--`.
-- Incorrect handling of comments, doctypes, BOM characters, ASCII whitespace,
-  nested elements, second YAML elements, and non-YAML scripts.
-- Sanitization, minification, and editor behavior, including keeping the YAML
-  element outside TinyMCE and restoring it before save.
-- Undo/redo, copy/paste, cursor mapping, doc blocks, and source-file behavior.
-- Silent fallbacks, incorrect error propagation, and failures that could lose
-  or corrupt front matter.
-- Compilation, type, formatting, and focused test failures.
-- Missing or weak tests that would prevent a real regression.
+### OUTPUT FORMAT
+1. **Executive Summary:** 3–5 sentences on PR readiness and systemic risks.
+2. **Findings (Grouped by Severity: Blocker, Major, Minor):** For each finding, provide:
+   - **Location:** Section, table row, and verbatim quote.
+   - **Problem & Assumption:** Technical risk, ambiguity, or parser/library assumption.
+   - **Fix:** Concrete replacement wording or test adjustment.
+3. **Contradiction Log:** Conflicting quotes (Spec vs. Spec or Spec vs. Test), locations, and proposed resolutions.
+4. **Test Coverage Matrix:** Map normative rules to test IDs, highlighting uncovered rules and unanchored tests.
+5. **Open Questions & Suggested PR Description:** Unresolved author/domain decisions followed by a concise, accurate PR description.
 
-Do not propose unrelated features or stylistic improvements. For every
-finding, provide:
-
-- The exact specification or implementation requirement violated.
-- A concise explanation of the bug or missing behavior.
-- The affected file and line.
-- A concrete fix or test change.
-- Severity: critical, important, or suggestion.
-
-Check whether the implementation builds and run the smallest relevant test
-command. If test behavior conflicts with the specification or acceptance
-examples, identify the mismatch rather than assuming the test is correct.
-
-Conclude with:
-
-- Critical fixes required before implementation is accepted.
-- Important deviations or missing test coverage.
-- Optional cleanup or non-functional improvements.
-- Whether each finding was applied or rejected, and why.
-- A final verdict: ready, needs revision, or unsuitable for implementation.
+### DOCUMENTS
+[Paste yaml-spec.md here]
+[Paste yaml-support.tests.md here]
 ```
 
-#### Implementing from the last implementation review:
+#### Implementation findings
 
 High-severity findings are fixed: YAML recognition now excludes SVG scripts,
 and leading-BOM handling allows one BOM across permitted prefix nodes while
@@ -734,3 +717,352 @@ severity signature-comment finding remains unchanged as out of scope.
 
 Validation: `cargo test test_yaml_` passed 34 tests; `cargo fmt --all -- --check`
 and `git diff --check` passed. Test 30 still requires real-editor acceptance.
+
+#### Adversarial specification review
+
+##### Executive Summary
+
+The documents are not PR-ready for a literal implementation: RFC 2119
+obligations are not applied consistently, several normative branches have no
+acceptance fixture, and HTML/DOM edge areas remain implementation-dependent or
+unspecified. The largest systemic risk is that “the parsed DOM” is used as the
+normative boundary without fixing parser behavior for templates, namespaced
+attributes, duplicate attributes, and library recovery states. The HTML and
+Markdown payload rules are largely symmetric, but the specification needs
+decisive HTML-payload wording for comment and control-character sequences and
+executable coverage for those branches. The existing 30-table suite plus Test
+30 is still partial acceptance evidence, not complete proof of the
+specification.
+
+##### Findings
+
+##### Blocker
+
+##### B1. RFC 2119 obligations are not mechanically enforceable
+
+**Location:** [yaml-spec.md](yaml-spec.md), Scope and `Markdown to HTML`,
+particularly “Pulldown-cmark does all the parsing” and “Remove the final line
+ending from the metadata event's text”.
+
+**Problem & Assumption:** The document says “The rules below are normative,”
+but many normative statements are bare declarative or imperative sentences.
+The RFC 2119 terms also have mixed force: `must` appears for opaque text, but
+pipeline paragraphs use plain “Remove,” “Retain,” “Prepend,” “Append,”
+“Allow,” and “Never.” An implementer can omit or strengthen a requirement
+while remaining textually compliant.
+
+**Fix:** Convert every implementation requirement to `MUST`, `MUST NOT`,
+`SHOULD`, or `MAY`. For example replace “Remove the final line ending” with
+“Remove exactly the final line ending, if present, from the metadata event
+text.” Keep design context and rationale in non-normative prose.
+
+##### B2. The `<!--` HTML-payload case is not closed
+
+**Location:** [yaml-spec.md](yaml-spec.md), “Preservation and error cases,”
+bullet beginning “A front matter payload containing ... `<!--`";
+[yaml-support.tests.md](yaml-support.tests.md), Test 8.
+
+**Problem & Assumption:** Test 8 proves that Markdown-to-HTML rejects
+`<!--`, but no HTML-to-Markdown fixture establishes whether an external script
+payload containing `<!--` is accepted, rejected, or parser-dependent. The
+general HTML rule says to preserve text “where the HTML parser makes it
+available,” while the same bullet describes `<!--` as impossible to represent.
+This permits a parser-dependent omission or error instead of one result.
+
+**Fix:** Add separate clauses: “Markdown-to-HTML MUST reject a literal
+`<!--` sequence in the payload with `SourceToCodeChatForWebError`.”
+“HTML-to-Markdown MUST preserve `<!--` only if it is present as parsed text in
+the YAML script element; otherwise it MUST report
+`HtmlToMarkdownWrappedError`. The result MUST NOT silently omit or escape the
+sequence.” Add an external-HTML fixture for the chosen outcome.
+
+##### B3. Namespaced and duplicate `type` attributes are not fully test-covered
+
+**Location:** [yaml-spec.md](yaml-spec.md), Terms and HTML-to-Markdown rule 1;
+[yaml-support.tests.md](yaml-support.tests.md), Tests 19 and 20a.
+
+**Problem & Assumption:** The spec requires the effective null-namespace
+attribute and delegates duplicate attributes to parsed DOM behavior, but the
+test table has no XML-namespaced `type`, no `x:type`, and no duplicate whose
+effective value is not the first. Test 20a does not prove namespaced-attribute
+exclusion.
+
+**Fix:** Add fixtures for duplicate `type="application/yaml"` values, a
+namespaced `x:type="application/yaml"`, and `xmlns:x` plus `x:type`.
+State whether duplicate names are parser-determined or explicitly rejected.
+
+##### B4. The DOM-recognition boundary leaves template subtrees unspecified
+
+**Location:** [yaml-spec.md](yaml-spec.md), HTML-to-Markdown rules 3–4;
+[yaml-support.tests.md](yaml-support.tests.md), Tests 17–18.
+
+**Problem & Assumption:** A nested `<div>` script and a second root script
+are covered, but the specification does not define `<template>` contents or
+other DOM subtrees outside ordinary element children. `template_contents` is
+not represented as an ordinary child in all implementations, so a traversal
+can silently miss a nested YAML script. This conflicts with “a matching element
+in any other position” being an error.
+
+**Fix:** Define recognition over the complete parsed document tree:
+“A matching script in any element or template DocumentFragment other than the
+single recognized leading document element MUST produce
+`HtmlToMarkdownWrappedError::YamlFrontMatter`.” Alternatively, explicitly
+exclude template DocumentFragments and define ordinary-converter behavior.
+Add template and `<svg><foreignObject>` fixtures.
+
+#### Major
+
+##### M1. Leading-BOM branch coverage is absent for repeated and misplaced BOM
+
+**Location:** [yaml-spec.md](yaml-spec.md), HTML-to-Markdown rules 2–3;
+[yaml-support.tests.md](yaml-support.tests.md), Test 14.
+
+**Problem & Assumption:** The normative text closes repeated-BOM and
+post-substantive-text BOM behavior, but Test 14 covers only one BOM before a
+doctype. There are no repeated-BOM, BOM-after-comment, BOM-after-text, or
+BOM-after-whitespace-then-element cases.
+
+**Fix:** Add explicit fixtures for two BOM characters, a BOM in two text nodes,
+a BOM after `<p>x</p>`, a BOM after text, and a BOM after a comment. Every
+invalid form MUST be `HtmlToMarkdownWrappedError::YamlFrontMatter`.
+
+##### M2. Blank and empty HTML payload tests do not cover the full blank-line rule
+
+**Location:** [yaml-spec.md](yaml-spec.md), “An HTML payload whose first line
+is blank”; [yaml-support.tests.md](yaml-support.tests.md), Tests 23–24.
+
+**Problem & Assumption:** Test 23 has only an empty first line followed by LF.
+It does not cover spaces-only, tabs-only, mixed space/tab, or CR-normalized
+first lines. Test 24 covers empty text but not only-whitespace payload text.
+
+**Fix:** Split Test 23 into fixtures for `"\n"`, `" \n"`, `"\t\n"`,
+`" \t\n"`, and parsed-CRLF equivalents, and require
+`HtmlToMarkdownWrappedError::YamlFrontMatter` for all. Keep empty payload as
+the separate fixture.
+
+##### M3. Invalid YAML and unsupported payload characters lack exhaustive coverage
+
+**Location:** [yaml-spec.md](yaml-spec.md), “Do not reject a payload because it
+is invalid YAML”; [yaml-support.tests.md](yaml-support.tests.md), no dedicated
+invalid-YAML case.
+
+**Problem & Assumption:** The suite does not prove that arbitrary YAML syntax,
+including a scalar, unmatched mapping, or duplicate keys, is accepted when no
+structural delimiter rule is violated. Test 28 distinguishes U+0001 but gives
+no general C0 policy for Markdown-to-HTML.
+
+**Fix:** Add an invalid-YAML round-trip fixture such as
+`key: [unterminated`. State that only listed structural and representability
+conditions reject it. Define and test C0 controls other than NUL.
+
+##### M4. Closing-delimiter coverage omits tabs, EOF, and trailing whitespace variants
+
+**Location:** [yaml-spec.md](yaml-spec.md), closing-delimiter bullet;
+[yaml-support.tests.md](yaml-support.tests.md), Test 25.
+
+**Problem & Assumption:** Test 25 verifies ASCII spaces after `---` and
+`...`, but not tabs, an EOF-ending delimiter line, or `---x`, `...x`, or
+mixed trailing whitespace.
+
+**Fix:** Add fixtures for `a\n---` at EOF, `a\n---  ` at EOF,
+`a\n---\tb`, `a\n... \tb`, `a\n---x`, and `a\n... # comment`. Require
+rejection only for complete delimiter lines followed only by ASCII U+0020
+characters.
+
+##### M5. `dprint` is normative but not verifiable
+
+**Location:** [yaml-spec.md](yaml-spec.md), HTML-to-Markdown rule 5;
+[yaml-support.tests.md](yaml-support.tests.md), no dedicated wrapped-output
+fixture.
+
+**Problem & Assumption:** The spec requires front matter to remain unchanged
+through `dprint`, but the suite never invokes `HtmlToMarkdownWrapped`, so a
+formatter can wrap or alter delimiters and still pass examples.
+
+**Fix:** Add a server test that calls `HtmlToMarkdownWrapped` with indentation
+and long lines and asserts exact LF front matter plus formatted body. Pin
+dprint behavior by pinned dependency versions if formatting output is a
+conformance requirement.
+
+##### M6. Extra attributes and `src` create an unspecified security/preservation branch
+
+**Location:** [yaml-spec.md](yaml-spec.md), Terms and HTML-to-Markdown rule 1;
+[yaml-support.tests.md](yaml-support.tests.md), extra-attribute rows.
+
+**Problem & Assumption:** Extra attributes are permitted, but `src`,
+event-handler attributes, foreign namespace attributes, and browser control
+characters are not separated from recognition. External HTML recognition and
+editor preservation could retain browser-active attributes even though the
+Markdown-to-HTML path has no `src`.
+
+**Fix:** State that only the null-namespace `type` attribute affects
+recognition. HTML-to-Markdown MUST discard every attribute in reconstructed
+front matter. Generated editor YAML scripts MUST contain only `type` and payload
+text. Add external-HTML fixtures for `src`, `onload`, and namespaced attributes.
+
+##### M7. Markdown-to-HTML round-trip coverage is incomplete
+
+**Location:** [yaml-spec.md](yaml-spec.md), line-ending bullet;
+[yaml-support.tests.md](yaml-support.tests.md), Tests 5 and 21b.
+
+**Problem & Assumption:** Test 21b is a Markdown mixed-ending round trip, but
+the suite does not demonstrate normalized payload HTML for bare CR and mixed
+endings and does not combine missing final newline with CRLF/EolType::Crlf
+selection.
+
+**Fix:** Add Markdown-source fixtures for CRLF, bare CR, mixed line endings,
+missing final newline, and CRLF output selection. Assert normalized payload at
+`markdown_document_to_html`, not only after final Markdown reconstruction.
+
+##### M8. Test 30 is outside executable coverage
+
+**Location:** [yaml-spec.md](yaml-spec.md), sanitization/editor paragraph;
+[yaml-support.tests.md](yaml-support.tests.md), Test 30.
+
+**Problem & Assumption:** Undo, redo, copy/paste, save, TinyMCE invisibility,
+and DOM stability are not established by Rust server tests. A manual procedure
+cannot detect automated pull-request regressions.
+
+**Fix:** Split Test 30 into browser integration assertions for DOM presence,
+invisibility, save restoration, and copy/paste where deterministic. Keep undo
+and redo manual only if browser automation cannot reliably observe them.
+
+#### Minor
+
+##### m1. Baseline ordinary conversion is not fixed in Test 13
+
+**Location:** [yaml-support.tests.md](yaml-support.tests.md), Test 13.
+
+**Problem & Assumption:** Test 13 derives the retained comment and body by
+ordinary conversion rather than recording a literal expected body. YAML and
+baseline converter changes can therefore move together.
+
+**Fix:** Add a baseline test for `<!-- c --> <p>x</p>` and assert that exact
+existing converter result before combining it with YAML exclusion.
+
+##### m2. Non-matching script tests are weaker than exact ordinary conversion
+
+**Location:** [yaml-support.tests.md](yaml-support.tests.md), Test 19.
+
+**Problem & Assumption:** Test 19 checks only that no front matter is emitted.
+It does not assert exact ordinary output for uppercase or whitespace-padded
+types.
+
+**Fix:** For each input, require equality to the ordinary conversion of the
+same HTML with no YAML-specific processing.
+
+##### m3. Review counts and environment failures are not durable acceptance evidence
+
+**Location:** [submission.md](submission.md), implementation and review-round
+sections.
+
+**Problem & Assumption:** Review counts and environment-specific failure
+claims become stale and can be mistaken for normative behavior.
+
+**Fix:** Keep historical evidence separate from normative documents, or label
+counts and environment failures as historical. Link the PR acceptance gate to
+reproducible commands.
+
+### Contradiction Log
+
+| Location | Conflicting text | Proposed resolution |
+| --- | --- | --- |
+| [yaml-spec.md](yaml-spec.md), `HTML payloads containing <!--` vs. Test 8 | The spec leaves external HTML `<!--` handling implicit while Test 8 rejects only Markdown-to-HTML `<!--`. | Add separate Markdown-to-HTML rejection and HTML-to-Markdown preserve/reject clauses. |
+| [yaml-spec.md](yaml-spec.md), rules 2–3 vs. Test 14 | Rules require one-BOM and repeated/misplaced-BOM behavior; Test 14 has only one BOM/doctype. | Add invalid-BOM fixtures and require `HtmlToMarkdownWrappedError::YamlFrontMatter`. |
+| [yaml-spec.md](yaml-spec.md), Terms vs. Test 20a | Terms delegate duplicate attributes to the parsed DOM, but Test 20a omits namespaced and effective-value fixtures. | State effective null-namespace behavior and test namespace and duplicate variants. |
+| [yaml-spec.md](yaml-spec.md), invalid-YAML rule vs. no test | Normatively invalid syntax is accepted, but no acceptance case demonstrates it. | Add a syntactically invalid but structurally permissible round-trip fixture. |
+| [yaml-spec.md](yaml-spec.md), dprint rule vs. Test 30 | Dprint stability is normative; Test 30 is manual and omits direct wrapped conversion. | Add server-level `HtmlToMarkdownWrapped` assertions and keep browser evidence separate. |
+| [yaml-support.tests.md](yaml-support.tests.md), Tests 9–12 vs. ordinary conversion | Tests give exact pulldown-cmark HTML rather than one pinned project baseline. | Pin ordinary-converter baseline once and record dependency versions. |
+
+No broken cross-reference anchors were found in the two normative documents:
+`preservation-and-error-cases`, `terms`, and `acceptance-tests` resolve to their
+corresponding generated heading anchors.
+
+### Test Coverage Matrix
+
+| Normative rule | Test IDs | Coverage status |
+| --- | --- | --- |
+| Opaque payload, preserve characters and ordering | 1, 3, 6, 7, 27 | Covered |
+| Metadata only when first event | 9, 10, 11, 12 | Covered for invalid/secondary shapes |
+| Canonical `---` and LF front matter | 1, 4, 5, 21, 21b | Covered |
+| Blank line before retained body | 2 | Covered |
+| Alternate `...` closing delimiter | 4 | Covered |
+| Missing final source newline | 5 | Covered |
+| `<`, ampersand, entity-like text | 6, 7, 27 | Covered |
+| Reject `</script`, `<!--`, NUL in Markdown-to-HTML | 8 | Covered as a group, not independently |
+| Empty and blank HTML payload | 23, 24 | Partial |
+| Closing-delimiter lines in HTML payload | 25 | Partial |
+| LF, CRLF, bare CR, mixed normalization | 21, 21a, 21b | Covered across HTML/Markdown cases |
+| Null-namespace exact `type` | 19, 20, 20a | Covered |
+| HTML/SVG/MathML namespace matching | None | **Uncovered** |
+| Namespaced `type` | None | **Uncovered** |
+| Duplicate `type` effective value | 20a | Partial |
+| Leading comment and doctype | 13, 14 | Covered |
+| Leading BOM, repeated/misplaced BOM | 14 | **Uncovered for variants** |
+| Non-ASCII whitespace and substantive boundary | 15, 16 | Covered |
+| Nested and second YAML element | 17, 18 | Covered |
+| Extra attributes and DOM split | 20, 20a | Covered |
+| Adjacent text/comment preservation | 13 | Partial |
+| Internal/trailing payload blank lines | 3, 22 | Covered |
+| NUL replacement and C0 controls | 28 | Partial |
+| Invalid YAML accepted | None | **Uncovered** |
+| `src`, event-handler, namespace security | None | **Uncovered** |
+| Ammonia and minify preserve/sanitize | 29, 30 | Partial |
+| Dprint unchanged front matter | None | **Uncovered** |
+| TinyMCE undo/redo/copy/paste/save/invisibility | 30 | Manual only |
+| Standalone HTML with no YAML | 26 | Covered |
+| Doc-block YAML element explicit error | None | **Uncovered** |
+| Template nested YAML element | None | **Uncovered** |
+
+Unanchored tests:
+
+* Test 30 is correctly unanchored to server automation but is not an executable
+  normative test.
+* Foreign-namespace cases in `server/src/processing/yaml_tests.rs` are
+  implementation evidence, not `yaml-support.tests.md` rows.
+* Repeated-BOM, namespaced-type, invalid-YAML, control-character, and Dprint
+  branches have implementation assumptions or code evidence but no
+  `yaml-support.tests.md` row.
+
+### Open Questions & Suggested PR Description
+
+**Open Questions**
+
+1. Are `<template>` contents part of document recognition?
+2. May external HTML contain a YAML script with `src` or event attributes?
+3. Is `<!--` inside an external script payload accepted or rejected?
+4. Does duplicate `type` use parser-effective behavior or explicit rejection?
+5. Are C0 controls other than NUL accepted by Markdown-to-HTML?
+6. Should repeated and misplaced BOM have distinct diagnostics?
+7. Is Test 30 required as a browser-automated merge gate?
+8. Should pulldown-cmark, html5ever, Ammonia, minify-html, and dprint versions
+   be part of the conformance contract?
+
+**Suggested PR Description**
+
+Adds YAML front-matter preservation for Markdown documents by extracting
+pulldown-cmark metadata into a hidden
+`<script type="application/yaml">` element and reconstructing canonical front
+matter from the parsed HTML DOM. It covers namespace-aware element matching,
+leading-comment/doctype/BOM recognition, opaque payload normalization,
+explicit conversion errors, and post-sanitization YAML reinsertion.
+
+Remaining reviewer-requested fixtures and implementation decisions for repeated
+BOM, namespaced/duplicate attributes, template subtrees, control characters,
+HTML `src` attributes, Dprint, and browser undo/copy behavior must be resolved
+before this PR is ready for an unqualified acceptance claim.
+
+#### Implementing from the last implementation review:
+
+- Fixed YAML-element detection to include HTML `<template>` DocumentFragments,
+  so nested YAML scripts now produce explicit front-matter errors in documents
+  and doc blocks.
+- Added focused template and doc-block regression tests.
+- ~~Added exhaustive browser automation for Test 30~~ because it is still a
+  real-editor acceptance procedure without a reliable browser-test harness.
+- ~~Expanded every advisory specification-review edge case~~ because it would
+  add no implementation value until the normative documents choose a behavior.
+
+Validation: `cargo test test_yaml_` passed 36 YAML tests; YAML support remains
+working. Template recognition was the only implementation fix applied from the
+adversarial review.

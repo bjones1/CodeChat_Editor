@@ -569,7 +569,16 @@ fn is_yaml_element(
 
 // True if this node or any of its descendants is a YAML element.
 fn contains_yaml_element(node: &Rc<Node>) -> bool {
-    is_yaml_element(node) || node.children.borrow().iter().any(contains_yaml_element)
+    let in_template = match &node.data {
+        NodeData::Element {
+            template_contents, ..
+        } => template_contents
+            .borrow()
+            .as_ref()
+            .is_some_and(|contents| contains_yaml_element(contents)),
+        _ => false,
+    };
+    is_yaml_element(node) || in_template || node.children.borrow().iter().any(contains_yaml_element)
 }
 
 /// Split a Markdown document's HTML into the payload of the YAML element which
