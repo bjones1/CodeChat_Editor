@@ -212,10 +212,140 @@ placement.
 > invent an `id` value. The dehydration rule should explicitly state
 > that a missing ref remains missing and that an empty ref remains empty.~~
 
-(Team member 3 name)
---------------------
+Arsen Alimzhan
+--------------
 
-(Same sections as Team member 1)
+GitHub userid: alimzhan1709-droid
+
+### Contributions
+
+Reviewed and refined the Cache subsection of the Filetocs spec (outline
+storage, dependencies, and stale duplicate-id entries) and reviewed its Open
+questions over 3 LLM review rounds.
+
+### Build and run test
+
+On macOS (arm64), Rust was already installed but Node.js was missing, so I
+installed Node.js 26.14.0 and then ran the dependency steps of `./bt install` by
+hand: pnpm, `pnpm install` for the Client and the VS Code extension, the TinyMCE
+patch and MathJax copy, and `cargo install cargo-nextest`. `./bt build` then
+succeeded. `cargo run -- --port 8765 serve` in `extensions/standalone` started
+the server, and requesting the repository's `toc.md` returned HTTP 200.
+`cargo nextest run --workspace --no-fail-fast` passed 220 tests, failed 1
+(`overall_1::test_client_updates`, a browser test which didn't find
+`input.cm-textfield`), and skipped 6.
+
+### Specification review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1     | 3        | Corrected the reason given in the duplicate-id TODO: `commit_file` could link the listed ids. |
+| 2     | 9        | Noted that a listed id's duplicate state also leaves gathered copies stale. |
+| 3     | 6        | Said precisely when a stale duplicate-id entry is refreshed. |
+
+### Last specification review
+
+Prompting Claude Sonnet 5.5, default effort with
+
+> Review the section named "Filetocs" in server/src/processing/cache-spec.md,
+> writing findings to review.md.
+
+(preceded only by a line naming the working directory and asking it not to
+modify any other file or commit) produced the following output; strikethrough
+indicates LLM output that I deemed incorrect or irrelevant. The suggested
+answers to the open questions are opinions, not defects; these remain for the
+team to decide. The reviewer's repository search also showed it excerpts of
+earlier reviews in this file.
+
+> **Review: "Filetocs" section of `server/src/processing/cache-spec.md`**
+>
+> Scope: the `Filetocs` section (lines 226-459), checked against
+> `processing.rs`, `processing/cache.rs`, `translation.rs`,
+> `tinymce-config.mts`, and the rest of `cache-spec.md`. This review is by reading
+> only; no code or tests were run. Filetocs aren't implemented yet, so claims
+> about their behavior are untested.
+>
+> Summary: the design fits the existing hydration and cache structure, and I found
+> no blocking defect. The findings below are gaps and imprecise statements, most
+> important first.
+>
+> **Medium**
+>
+> **1. The planned tests cover only part of the section (lines 443-445)**
+>
+> The tests listed are the block placement cases and outdating by outline changes.
+> Nothing asks for tests of:
+>
+> * outline construction: the level bound, skipped levels, headings without ids,
+>   headings in containers, and order across doc blocks;
+> * each entry state: duplicate, invalid, auto-assigned, and blank;
+> * each `ref` error, and moving content out of a `<filetoc>`;
+> * re-hydration in a gather list, so that links lead from the gathering file;
+> * `compare_html` accepting the Client's copy, whose failure would re-translate
+>   on every save.
+>
+> These hold most of the new logic. Add them to the `processing/tests.rs` and
+> `translation.rs` test plans.
+>
+> **2. The duplicate-id TODO misstates how long output stays stale (lines 394-400)**
+>
+> "Isn't re-rendered until the outline changes" is too strong. Any translation of
+> the file holding the `<filetoc>` reads the current `IdState`, so editing or
+> opening that file also refreshes it. Say that the file isn't *outdated* by the
+> change. This matters to a user: after fixing a duplicate elsewhere, the error
+> remains in the TOC until something else causes it to be translated.
+>
+> The TODO also gives the task and a possible method, but not the condition which
+> will resolve it, as `AGENTS.md` requires of new `TODO`s. State when this must be
+> done (for example, before release, or when users report stale entries).
+>
+> **Low**
+>
+> **3. A blank heading with an auto-assigned id gets the wrong fallback (lines 298-301, 369-371)**
+>
+> A blank entry shows the heading's id, "or an error message if it has none". The
+> outline stores no id for a heading whose id was auto-assigned in this pass, so
+> such a heading takes the error path although the source requests an id. Make
+> sure the message doesn't say the id is missing, or define this case.
+>
+> Blank headings also occur briefly while a user creates a heading in the Client.
+> Consider whether an error entry in the TOC is wanted then, or whether a blank
+> heading without an id should be skipped.
+>
+> **4. Auto-assignment wording differs from the section it cites (lines 293-295)**
+>
+> This says the heading is plain text "until that file is written and re-read".
+> `Auto-assignment of ids` says the id enters the cache when source containing it
+> is next translated, which includes the translation of a Client save. Use "until
+> source containing the id is next translated".
+>
+> **5. The paragraph conversion's skip rule needs to be explicit (lines 340-341, 421-424)**
+>
+> "This doesn't apply within an `<xref>`'s optional content, which the
+> fact-collection walk skips." The conversion runs in its own pass *before* that
+> walk, so it gets no skipping from it. State that the pass must use
+> `walk_skips_descendants`, which also skips a hand-written `cc-gather-items`
+> `<div>`.
+>
+> **6. Cross-references in headings disappear from entries (lines 281-286)**
+>
+> Entries use the heading's cleaned, pre-hydration inner HTML, so an `<xref>`
+> without optional content contributes nothing: `## About <xref ref="x"></xref>`
+> is listed as "About", and a heading holding only an `<xref>` is listed as its
+> id. This follows from the layering rule and matches `<xref>` link text, but a
+> table of contents makes it much more visible. Add a sentence saying so, and
+> suggesting optional content in headings.
+>
+> **Open questions in the section**
+>
+> ~~Suggested answers, for the author to decide:~~
+>
+> * ~~**Headings without ids:** keep them as plain text. Assigning ids would modify
+>   user files, and the spec already avoids that for duplicates.~~
+> * ~~**Named heading as first entry:** keep it. It's the only link to the page in
+>   the `toc.md` use case.~~
+> * ~~**Depth limit:** defer. Adding a `depth` attribute later is compatible with
+>   this design, since only `ref` is allowed now.~~
 
 (Team member 4 name)
 --------------------
