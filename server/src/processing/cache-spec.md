@@ -392,8 +392,9 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   and outline) and, to decide whether each listed id is a link, a duplicate, or
   invalid, that id's current `IdState`. Both are determined by commits alone,
   never by hydration, so the layering argument still holds. TODO: a listed id
-  which becomes, or stops being, a duplicate isn't re-rendered until the outline
-  changes. `commit_file` could fix this by also linking the listed ids as
+  which becomes, or stops being, a duplicate doesn't outdate this file, which
+  stays stale until the outline changes or it's translated for another reason.
+  `commit_file` could fix this by also linking the listed ids as
   dependents, once the new definitions are stored; this needs `FileFacts` to
   keep `<filetoc>` refs apart from `<xref>` refs, and `FileEntry` to remember
   the linked ids so the next commit can unlink them.
