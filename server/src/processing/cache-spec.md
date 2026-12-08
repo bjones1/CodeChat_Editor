@@ -379,45 +379,42 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
   the cache otherwise doesn't track -- or turning the heading into another
   element outdates every file which depends on the `ref` heading.
 * A file containing `<filetoc ref="id">` is a dependent of `id`, in
-  `IdEntry::dependents`, exactly as for an `<xref ref="id">`; `FileFacts` and
-  `FileEntry` keep a file's `<filetoc>` refs with its `<xref>` refs, so the
-  existing commit round trip links and unlinks them. Since one set serves both,
-  a heading edit also re-renders each file with an `<xref>` to any enclosing
-  heading, though its link didn't change; this is accepted for simplicity, as a
-  cross-reference with optional content already is. TODO: give `<filetoc>`s a
-  separate set of dependents if re-rendering outdated files -- by the consumer,
-  or by each connection for the TOC -- measurably delays rendering while typing
-  in a large project.
+  `IdEntry::dependents`, exactly as for an `<xref ref="id">`. Since one set
+  serves both, a heading edit also re-renders each file with an `<xref>` to any
+  enclosing heading, though its link didn't change; this is accepted for
+  simplicity, as a cross-reference with optional content already is.
 * `<filetoc>` hydration reads layer 1 (the `ref` heading's level, inner HTML,
-  and outline) and, to decide whether each listed id is a link, a duplicate, or
-  invalid, that id's current `IdState`. Both are determined by commits alone,
-  never by hydration, so the layering argument still holds. TODO: a listed id
-  which becomes, or stops being, a duplicate doesn't outdate this file, which
-  stays stale until the outline changes or it's translated for another reason.
-  `commit_file` could fix this by also linking the listed ids as
-  dependents, once the new definitions are stored; this needs `FileFacts` to
-  keep `<filetoc>` refs apart from `<xref>` refs, and `FileEntry` to remember
-  the linked ids so the next commit can unlink them.
+  and outline) and, to decide whether each listed id is a link or a duplicate,
+  that id's current `IdState`; whether an id is invalid depends on the id alone.
+  Both are determined by commits alone, never by hydration, so the layering
+  argument still holds. A listed id can become, or stop being, a duplicate
+  without any change to the outline, so the file is also a dependent of each id
+  its `<filetoc>`s list: `FileFacts` keeps `<filetoc>` refs apart from `<xref>`
+  refs, and `commit_file`, after storing the new definitions, links the file to
+  each `ref` and to every id in that heading's current outline. `FileEntry`
+  remembers these refs and listed ids, since the outline they came from may
+  change before the next commit, which unlinks them. When the outline changes,
+  the `ref` heading's difference outdates this file, whose next commit links the
+  new listed ids.
 * In a fragment's content, a `<filetoc>`, like an `<xref>`, is hydrated in the
   fragment's file; a gather element re-hydrates each one which hydrated to a
   list, so that its links lead from the gathering file, leaving error messages
   as they are. This adds no dependency: the fragment's content holds the list as
-  rendered, so any change to the outline changes that content, which outdates
-  the gathering file. The exception is the TODO above: a change in whether a
-  listed id is a duplicate leaves gathered copies stale too.
+  rendered, so any change to the outline or to a listed id's state changes that
+  content, which outdates the gathering file.
 
 ### Where to make changes
 
 * `processing.rs`:
   * `hydrating_walk_node`: test for `<filetoc>` before the id check, as for
-    `<xref>`, so that its `id` never makes it a target; record its `ref` with
-    the file's references and keep its node for patching. Collect every heading,
-    with or without an id, in a flat list of its level, its id, and its cleaned
-    inner HTML, recorded when the walk visits it (as `TargetFact::inner_html`
-    is, before its math is hydrated), noting the `TargetFact` each heading with
-    an id produced. After the walk and before `commit_file`, `hydrate_dom`
-    builds each of those facts' outlines from that list, since the walk reaches
-    a heading before the headings which follow it.
+    `<xref>`, so that its `id` never makes it a target; record its `ref` in
+    `FileFacts` apart from `<xref>` refs and keep its node for patching. Collect
+    every heading, with or without an id, in a flat list of its level, its id,
+    and its cleaned inner HTML, recorded when the walk visits it (as
+    `TargetFact::inner_html` is, before its math is hydrated), noting the
+    `TargetFact` each heading with an id produced. After the walk and before
+    `commit_file`, `hydrate_dom` builds each of those facts' outlines from that
+    list, since the walk reaches a heading before the headings which follow it.
   * `hydrate_dom`: hoist a `<filetoc>`'s content (extending
     `hoist_fragment_content`), then convert `<p>`s holding only `<filetoc>`s,
     both before the walk; patch each `<filetoc>` after the commit, next to
@@ -440,23 +437,29 @@ written on its own line in Markdown arrives inside a `<p>`. Therefore:
     that labels never hold a list; `CLEAN_FRAGMENT_HTML` keeps it, with `ref`
     and `contenteditable`, as it does an `<xref>`.
 * `cache.rs`: add `heading` to `Target` and `TargetFact`, and to the comparison
-  in `commit_file` which decides whether a target changed.
+  in `commit_file` which decides whether a target changed. Add the `<filetoc>`
+  refs to `FileFacts` and the linked listed ids to `FileEntry`; `commit_file`
+  links and unlinks both, as described under Cache.
 * `processing/tests.rs`: test hydration, dehydration, and the Markdown text
   round trip of each block placement case. `cache.rs` tests: outdating by each
-  kind of outline change.
+  kind of outline change, and by a listed id becoming or ceasing to be a
+  duplicate.
 * `client/src/tinymce-config.mts`: add `filetoc[contenteditable|ref]` to
   `extended_valid_elements`, and `filetoc` -- without the `~` which marks `xref`
   as inline -- to `custom_elements`.
 
-### Open questions
+### Design choices
 
-* Should headings without ids be plain text, as above, or should the cache give
-  them ids? Most Markdown headings have no id, so for typical pages most entries
-  are unlinked.
-* Should the named heading itself be the first entry, as above, or should the
-  list hold only the headings under it?
-* Is a depth limit (for example, `<filetoc ref="id" depth="2">`) wanted now, or
-  later?
+* Headings without ids are plain text; the cache doesn't give them ids. It
+  never modifies user content unasked (see `Missing and duplicate ids`), and an
+  id it invented would change with each translation until written back, as
+  `id="*"` shows. An author who wants a link adds `{#id}` or `id="*"`.
+* The named heading is the first entry. In the `toc.md` use case it is the only
+  link to the page itself, and a `<filetoc>` naming a heading with no
+  subheadings would otherwise render an empty list.
+* There's no depth limit: `ref` is the only attribute. Naming a deeper heading
+  already narrows the outline, and a `depth` attribute could be added later
+  without changing this design, since all other attributes are stripped now.
 
 Search (future work)
 --------------------
@@ -534,10 +537,10 @@ marked `Outdated` (see below); these are sent to the `Cache::consumer_tx`
 channel for processing. Dependencies are tracked at file granularity, on the id
 rather than on the item defining it: `IdEntry::dependents` is the set of files
 whose rendered output depends on this id, by any means -- an `<xref ref="id">`,
-a `<filetoc ref="id">`, or a `data-gather` list naming it. One uniform set
-suffices in all three `IdState`s because the typical action taken on a
-dependent is marking this file outdated (fragments also use their dependents to
-generate "See x" links).
+a `<filetoc>` naming it or listing it, or a `data-gather` list naming it. One
+uniform set suffices in all three `IdState`s because the typical action taken on
+a dependent is marking this file outdated (fragments also use their dependents
+to generate "See x" links).
 
 Updating dependencies requires a definition of what constitutes a difference
 which would trigger outdating dependencies. The state which is checked for

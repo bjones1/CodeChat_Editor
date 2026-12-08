@@ -8,20 +8,19 @@ updates to the sections it builds on) in
 [server/src/processing/cache-spec.md](server/src/processing/cache-spec.md).
 
 Draft submission
-================
+----------------
 
-Baisangur Yunussov
-------------------
+### Baisangur Yunussov
 
 GitHub userid: baisangur1
 
-### Contributions
+#### Contributions
 
 Wrote the "Filetocs" section of `cache-spec.md`, ran the LLM review rounds on it
 and fixed their findings, and set up the team's fork, branch, and this
 submission file.
 
-### Build and run test
+#### Build and run test
 
 The first `./bt build` failed because `cargo-nextest` was missing; `./bt
 install` then failed on `npm install -g pnpm` (no write access to the system npm
@@ -35,7 +34,7 @@ VSCode extension, with only warnings (unused dependencies `test_utils` and
 webserver, and a request for `/fw/fsb/<repo>/toc.md` returned HTTP 200 with the
 rendered page.
 
-### Specification review rounds
+#### Specification review rounds
 
 These rounds review the "Filetocs" section as rewritten after the lecture
 clarified that `<filetoc>` lists a heading's outline; three earlier rounds
@@ -51,7 +50,7 @@ reviewed a superseded design (a list of files) and are not counted here.
 | 6     | 11       | Paragraph `<div>` made non-editable like its `cc-gather-items` precedent; hard breaks and comments defined; headings in any container simply count (reverting round 5's sectioning-root exclusion, whose rationale is outdated); gather re-hydration detects a list by its `<ul>` child; Cross-references cleaning mentions `<filetoc>`; TODOs widened; findings contradicting rounds 4–5 struck |
 | 7     | 6        | Heading inner HTML captured when the walk visits it, so math isn't hydrated twice; duplicate-id TODO no longer proposes an unworkable remedy; wording and wrapping fixed; findings repeating rejected TinyMCE and phrasing-rule alternatives, and opinions on the open questions, struck |
 
-### Last specification review
+#### Last specification review
 
 Prompting Claude Opus 5.5, running as a Claude Code subagent with a fresh
 context for each round, with
@@ -137,18 +136,17 @@ struck nits concern implementation details beyond a draft specification.
 > * `hoist_fragment_content` runs before `assign_auto_ids` and the walk, so the proposed ordering (hoist, then convert `<p>`s, then walk) is consistent.
 > * Layering and termination: the outline holds only pre-hydration heading HTML. Filetoc lists aren't headings and gather lists aren't walked, so mutual or self-referencing `<filetoc>`s converge.
 
-Maria Belyavskaya
---------------------
+### Maria Belyavskaya
 
 GitHub userid: m4yb3konig
 
-### Contributions
+#### Contributions
 
 Reviewed and refined the Block placement subsection of the Filetocs spec
 (Markdown paragraphs, TinyMCE, and the save round trip) over 3 LLM review
 rounds.
 
-### Build and run test
+#### Build and run test
 
 `./bt install` first failed because npm had no permission to install pnpm in
 the system prefix, and the user-prefix retry then reached pnpm but failed after
@@ -160,15 +158,15 @@ repository root, but Cargo repeatedly timed out while fetching the
 server could not be started or tested for the same network timeout while Cargo
 retried fetching `bjones1/minify-html`.
 
-### Specification review rounds
+#### Specification review rounds
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
-| 1     | 3        | No Block placement edit: findings concerned listed-ID cache invalidation and outline cleaning, or repeated a broad HTML content-model question outside a minimal wording fix. |
-| 2     | 2        | No Block placement edit: one finding concerned the authored marker-class collision and requires a team design choice; the other concerned invalid heading-ID cache state. |
-| 3     | 3        | No Block placement edit: findings concerned the draft-spec/not-code boundary, duplicate-ID cache invalidation, or missing/ref dehydration wording outside Block placement. |
+| 1     | 3        | Checked Block placement against the findings and kept it unchanged: none concerned it (they covered listed-id staleness, outline cleaning, and HTML content models in general). |
+| 2     | 2        | Found that a user-authored `<div class="cc-filetoc-paragraph">` would be turned into a `<p>` on save, and left the fix to a team design decision; the other finding (invalid heading ids in the cache) was outside Block placement. |
+| 3     | 3        | Kept Block placement unchanged, as its findings concerned the missing implementation, duplicate-id staleness, and how a missing or empty `ref` dehydrates (in Details). |
 
-### Last specification review
+#### Last specification review
 
 Prompting MAI Code 2 Flash, high effort with
 
@@ -212,18 +210,17 @@ placement.
 > invent an `id` value. The dehydration rule should explicitly state
 > that a missing ref remains missing and that an empty ref remains empty.~~
 
-Arsen Alimzhan
---------------
+### Arsen Alimzhan
 
 GitHub userid: alimzhan1709-droid
 
-### Contributions
+#### Contributions
 
 Reviewed and refined the Cache subsection of the Filetocs spec (outline
 storage, dependencies, and stale duplicate-id entries) and reviewed its Open
-questions over 3 LLM review rounds.
+questions over 7 LLM review rounds.
 
-### Build and run test
+#### Build and run test
 
 On macOS (arm64), Rust was already installed but Node.js was missing, so I
 installed Node.js 26.14.0 and then ran the dependency steps of `./bt install` by
@@ -235,166 +232,125 @@ the server, and requesting the repository's `toc.md` returned HTTP 200.
 (`overall_1::test_client_updates`, a browser test which didn't find
 `input.cm-textfield`), and skipped 6.
 
-### Specification review rounds
+#### Specification review rounds
+
+Between rounds 3 and 4, the duplicate-id TODO was resolved by making a file a
+dependent of the ids its `<filetoc>`s list, and the open questions were
+answered. Rounds 1-5 reviewed the whole Filetocs section; from round 6 the
+prompt names only the Cache subsection, since the assignment asks for a review
+of one's own section only.
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
 | 1     | 3        | Corrected the reason given in the duplicate-id TODO: `commit_file` could link the listed ids. |
 | 2     | 9        | Noted that a listed id's duplicate state also leaves gathered copies stale. |
 | 3     | 6        | Said precisely when a stale duplicate-id entry is refreshed. |
+| 4     | 15       | Rewrapped two paragraphs which the listed-id dependency edit left over 80 columns; the other findings were outside the Cache subsection, already covered, or incorrect. |
+| 5     | 18       | No change: the only Cache finding (what re-renders a `<filetoc>` when another file's headings change) is answered by the Cache subsection and the layer list, which the reviewer didn't read. |
+| 6     | 6        | Said that `FileEntry` also remembers `<filetoc>` refs, and that whether a listed id is invalid depends on the id, not its `IdState`. |
+| 7     | 7        | No change: every finding repeated an earlier one, contradicted round 6, or concerned text outside the Cache subsection. |
 
-### Last specification review
+#### Last specification review
 
-Prompting Claude Sonnet 5.5, default effort with
+Prompting Claude Sonnet 5.5, default effort, running as a Claude Code subagent
+with a fresh context, with
 
-> Review the section named "Filetocs" in server/src/processing/cache-spec.md,
-> writing findings to review.md.
+> Review the "Cache" subsection of the section named "Filetocs" in
+> server/src/processing/cache-spec.md, writing findings to review.md.
 
-(preceded only by a line naming the working directory and asking it not to
-modify any other file or commit) produced the following output; strikethrough
-indicates LLM output that I deemed incorrect or irrelevant. The suggested
-answers to the open questions are opinions, not defects; these remain for the
-team to decide. The reviewer's repository search also showed it excerpts of
-earlier reviews in this file.
+(preceded only by a line naming the working directory, asking it not to modify
+any other file or commit, and asking for the review in English) produced the
+following output; strikethrough indicates LLM output that I deemed incorrect or
+irrelevant. Findings 1 and 2 restate what the subsection already says (an
+auto-assigned id is recorded as none; a heading edit outdates every dependent);
+finding 3 concerns older text outside the Filetocs section; findings 4 and 6
+contradict round 6, which questioned the re-render cost and called the "adds no
+dependency" claim false; finding 5 describes a case the outline change already
+covers; finding 7 is a matter of taste.
 
-> **Review: "Filetocs" section of `server/src/processing/cache-spec.md`**
+> # Review: "Cache" subsection of "Filetocs" (`server/src/processing/cache-spec.md`, lines 366-404)
 >
-> Scope: the `Filetocs` section (lines 226-459), checked against
-> `processing.rs`, `processing/cache.rs`, `translation.rs`,
-> `tinymce-config.mts`, and the rest of `cache-spec.md`. This review is by reading
-> only; no code or tests were run. Filetocs aren't implemented yet, so claims
-> about their behavior are untested.
+> Scope: the four-bullet "### Cache" subsection under "Filetocs" (`cc-EjfXYS7lnm`). I read it against the rest of the Filetocs section, the "Cache design" section (`cc-P-g5o100jN`), and the current `server/src/processing/cache.rs`. The code has no `<filetoc>` support yet, so this is a spec review. I checked only that the names it cites exist (`FileEntry`, `FileFacts`, `TargetFact`, `IdEntry::dependents`, `commit_file`) and how `commit_file` handles duplicates.
 >
-> Summary: the design fits the existing hydration and cache structure, and I found
-> no blocking defect. The findings below are gaps and imprecise statements, most
-> important first.
+> ## Verdict
 >
-> **Medium**
+> The subsection is sound and mostly consistent with the rest of the spec. I found no correctness bug. There are a few clarity gaps and one cost concern, listed below.
 >
-> **1. The planned tests cover only part of the section (lines 443-445)**
+> ## Checked and consistent
 >
-> The tests listed are the block placement cases and outdating by outline changes.
-> Nothing asks for tests of:
+> * Layering: `Target::heading` as a pure function of the source (layer 1) matches the layer list at line 509. Reading each listed id's `IdState` in hydration (layer 2) matches line 512.
+> * Difference check: "heading data" is in the Target/gather difference list at line 549.
+> * Dependents: linking the file to the `ref` and to each listed id through `IdEntry::dependents` matches the "any means" wording at line 539.
+> * Duplicates: bullet 1 says only the first duplicate's outline is stored. That matches `commit_file` (`cache.rs` ~684-697), which keeps the first definition in document order but counts every definition, so the id becomes `IdState::Multiple`. A listed duplicate therefore does render as plain text plus an error, as the Outline section requires.
+> * Stale links: `FileEntry` remembering refs and listed ids so the next commit can unlink them is the right fix. The old outline can no longer be recovered from the cache once it has changed.
+> * Own-file listing: the "commit never outdates its own file" argument holds, because the link step runs after this file's definitions are stored.
+> * Fragments: the last bullet matches layer 5 and the "Fragment content must preserve each `<filetoc>`" rule in "HTML cleaning".
 >
-> * outline construction: the level bound, skipped levels, headings without ids,
->   headings in containers, and order across doc blocks;
-> * each entry state: duplicate, invalid, auto-assigned, and blank;
-> * each `ref` error, and moving content out of a `<filetoc>`;
-> * re-hydration in a gather list, so that links lead from the gathering file;
-> * `compare_html` accepting the Client's copy, whose failure would re-translate
->   on every save.
+> ## Findings
 >
-> These hold most of the new logic. Add them to the `processing/tests.rs` and
-> `translation.rs` test plans.
+> 1. ~~**Wording, medium: "layer 1" is slightly loose in bullet 1.** `Target::heading` records an id as "none if ... auto-assigned in this pass". That is deterministic only because the walk treats `id="*"` as "no id", never the random value. The claim "pure function of the source" holds, but only through that rule. Suggest adding "(an `id="*"` is recorded as none)".~~
 >
-> **2. The duplicate-id TODO misstates how long output stays stale (lines 394-400)**
+> 2. ~~**Clarity, medium: bullet 3 under-describes who gets outdated.** It mentions only files with an `<xref>` to an enclosing heading. A heading edit also outdates:~~
+>    * ~~every file with a `<filetoc>` naming any enclosing heading, which is the intended effect;~~
+>    * ~~every file listing the edited heading's id, through bullet 4.~~
 >
-> "Isn't re-rendered until the outline changes" is too strong. Any translation of
-> the file holding the `<filetoc>` reads the current `IdState`, so editing or
-> opening that file also refreshes it. Say that the file isn't *outdated* by the
-> change. This matters to a user: after fixing a duplicate elsewhere, the error
-> remains in the TOC until something else causes it to be translated.
+>    ~~Suggest rewording to "each dependent of the `ref` heading or of any enclosing heading with an id", so the reader sees that the one `dependents` set carries both kinds of dependent.~~
 >
-> The TODO also gives the task and a possible method, but not the condition which
-> will resolve it, as `AGENTS.md` requires of new `TODO`s. State when this must be
-> done (for example, before release, or when users report stale entries).
+> 3. ~~**Possible conflict with line 543, low.** Line 543 says "fragments also use their dependents to generate 'See x' links". Lines 180-184 and 513-521 say backlinks come from gather elements, not from `dependents`. Bullet 2 of this subsection adds `<filetoc>` files to `dependents`, including filetocs whose `ref` names a fragment (an error case; Details says the file is still a dependent). If line 543 is taken literally, such a file could be treated as a "See x" source. This is an old inconsistency that the new dependents make easier to hit. Suggest fixing line 543 to say backlinks come from gather elements only, or stating that `<filetoc>` dependents are excluded from backlink generation.~~
 >
-> **Low**
+> 4. ~~**Cost, low-medium: every heading with an id stores its full outline.** Bullet 1 stores an outline on every heading `Target`, whether or not any `<filetoc>` names it. For a flat file of N headings under one `<h1>` this is O(N) for the `<h1>`. For deep nesting the total grows roughly with N times depth. Every difference check and `commit_file` clone then pays for it, and the whole outline is compared on each commit. This is probably acceptable for documentation-sized files, but the spec doesn't say so. Suggest either a one-line note accepting the cost, or storing only the flat list per file and deriving outlines on demand. The second option would keep `Target::heading` to a level only, but it would need the dependents logic rethought, so the note is the lighter fix.~~
 >
-> **3. A blank heading with an auto-assigned id gets the wrong fallback (lines 298-301, 369-371)**
+> 5. ~~**Gap, low: the "listed ids" link step doesn't say what happens to `Missing` entries.** Bullet 4 links the file to "every id in that heading's current outline". Outline ids come from headings that exist, so they should not be `Missing`. They can become `Missing` later when a heading's id is removed. Line 613 removes a `Missing` entry with no dependents, and this file is a dependent until its next commit unlinks it. That is correct behaviour, but it relies on the "outline change outdates this file" step, and the spec doesn't spell out that the `Missing` transition is what triggers it. A one-sentence cross-reference to "Missing and duplicate ids" would close this.~~
 >
-> A blank entry shows the heading's id, "or an error message if it has none". The
-> outline stores no id for a heading whose id was auto-assigned in this pass, so
-> such a heading takes the error path although the source requests an id. Make
-> sure the message doesn't say the id is missing, or define this case.
+> 6. ~~**Clarity, low: the last bullet's "adds no dependency" claim needs one more sentence.** It is true, but it works only because the fragment's file is itself a dependent of the `ref` and the listed ids (bullets 3-4), so it gets reprocessed first. This matches the "at most two steps" argument at line 530, and a reader could miss it. Suggest adding "because the fragment's own file is a dependent, as in bullets 3 and 4".~~
 >
-> Blank headings also occur briefly while a user creates a heading in the Client.
-> Consider whether an error entry in the TOC is wanted then, or whether a blank
-> heading without an id should be skipped.
+> 7. ~~**Style, trivial.** The subsection uses `FileFacts`, `FileEntry` and `TargetFact` without saying they are the `cache.rs` structs. "Where to make changes" says so later. Consider a first-use pointer, or leave as is.~~
 >
-> **4. Auto-assignment wording differs from the section it cites (lines 293-295)**
+> ## Recommendation
 >
-> This says the heading is plain text "until that file is written and re-read".
-> `Auto-assignment of ids` says the id enters the cache when source containing it
-> is next translated, which includes the translation of a Client save. Use "until
-> source containing the id is next translated".
->
-> **5. The paragraph conversion's skip rule needs to be explicit (lines 340-341, 421-424)**
->
-> "This doesn't apply within an `<xref>`'s optional content, which the
-> fact-collection walk skips." The conversion runs in its own pass *before* that
-> walk, so it gets no skipping from it. State that the pass must use
-> `walk_skips_descendants`, which also skips a hand-written `cc-gather-items`
-> `<div>`.
->
-> **6. Cross-references in headings disappear from entries (lines 281-286)**
->
-> Entries use the heading's cleaned, pre-hydration inner HTML, so an `<xref>`
-> without optional content contributes nothing: `## About <xref ref="x"></xref>`
-> is listed as "About", and a heading holding only an `<xref>` is listed as its
-> id. This follows from the layering rule and matches `<xref>` link text, but a
-> table of contents makes it much more visible. Add a sentence saying so, and
-> suggesting optional content in headings.
->
-> **Open questions in the section**
->
-> ~~Suggested answers, for the author to decide:~~
->
-> * ~~**Headings without ids:** keep them as plain text. Assigning ids would modify
->   user files, and the spec already avoids that for duplicates.~~
-> * ~~**Named heading as first entry:** keep it. It's the only link to the page in
->   the `toc.md` use case.~~
-> * ~~**Depth limit:** defer. Adding a `depth` attribute later is compatible with
->   this design, since only `ref` is allowed now.~~
-
-(Team member 4 name)
---------------------
-
-(Same sections as Team member 1)
+> * ~~Apply findings 2 and 3 (wording and the line 543 conflict).~~
+> * ~~Add one-line notes for findings 1, 5 and 6.~~
+> * ~~Decide on finding 4 (accept the cost, or change the design) before implementation.~~
 
 Final submission
-================
+----------------
 
-Baisangur Yunussov
-------------------
+### Baisangur Yunussov
 
 GitHub userid: baisangur1
 
-### Contributions
+#### Contributions
 
 (Contributions)
 
-### Specification review rounds
+#### Specification review rounds
 
 (Table showing spec review rounds)
 
-### Last specification review
+#### Last specification review
 
 (LLM and prompt used)
 
 (LLM output, possibly with strikethrough)
 
-### Implementation review rounds
+#### Implementation review rounds
 
 (Table showing implementation review rounds)
 
-### Last implementation review
+#### Last implementation review
 
 (LLM and prompt used)
 
 (LLM output, possibly with strikethrough)
 
-(Team member 2 name)
---------------------
+### Maria Belyavskaya
 
-(Same sections as Team member 1)
+GitHub userid: m4yb3konig
 
-(Team member 3 name)
---------------------
+(Same sections as Baisangur Yunussov)
 
-(Same sections as Team member 1)
+### Arsen Alimzhan
 
-(Team member 4 name)
---------------------
+GitHub userid: alimzhan1709-droid
 
-(Same sections as Team member 1)
+(Same sections as Baisangur Yunussov)
