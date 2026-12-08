@@ -613,4 +613,188 @@ team members' implementation work.
 
 GitHub userid: bagdatkamilla
 
-(Same sections as Yuri)
+#### Contributions
+
+Reviewed and refined sections 4 (Organizer workflow) and 5 (Roster CSV
+format) of [spec.md](spec.md), including evaluation and question management,
+run creation and closure, snapshots, roster replacement, and CSV validation.
+The supplied final-stage review record documents three owned-section rounds
+and one full-file round, including proposed or reported changes to the jointly
+owned error handling and acceptance examples. Conducted one further review of
+the supplied specification to verify those changes and check cross-section
+consistency. Several previously recorded fixes were absent from the supplied version.
+Restored the 11 grouped findings affecting sections 4–5 and the relevant
+jointly owned parts of sections 9–10. The remaining three grouped findings
+are for the other section owners and were not edited.
+
+#### Specification review rounds
+
+These are final-stage rounds, separate from the draft rounds above. Rounds
+1–4 are taken from the supplied review record; their dispositions are as
+reported there, not independently verified historical results. Round 5 is the
+additional review of the supplied `spec.md`.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 13 (0 major, 6 minor, 7 trivial) | Reported clarifications to field limits, evaluation duplication, run defaults and deadlines, run preview, plain-text rendering, CSV header handling and display-name resolution (10 fixed, 3 rejected). |
+| 2 | 5 (0 major, 1 minor, 4 trivial) | Reported clarification of review/confirmation conditions and roster/progress ordering (2 fixed, 2 deferred to joint sections, 1 rejected). |
+| 3 | 0 | Rechecked sections 4 and 5; no further owned-section findings were reported. Two joint-section items remained deferred. |
+| 4 (full file) | 9 (0 major, 4 minor, 5 trivial) | Reported changes to sections 9 and 10, including CSV messages and organizer acceptance examples (4 fixed, 4 referred to section owners, 1 rejected). |
+| 5 (final verification) | 14 (0 major, 10 minor, 4 trivial) | Reopened previously reported fixes missing from the supplied version and identified the roster-retention contradiction in `DATA-4`; applied fixes for 11 owned/joint findings; 3 other-owner findings remain for their owners. |
+
+#### Last specification review
+
+LLM: GPT-6.2, in ChatGPT.
+
+Prompt (English reconstruction of the final review instructions):
+
+```text
+Conduct one additional final-stage specification review of sections 4
+"Organizer workflow" and 5 "Roster CSV format" in spec.md, owned by Kamila.
+Use the supplied record of the three previous section-review rounds and the
+full-file review as a baseline. Read the remaining sections only to check
+cross-section consistency and the related jointly owned requirements.
+
+Check the following:
+- Whether all previously accepted fixes are present in the supplied version;
+  distinguish missing or reverted fixes from genuinely new findings.
+- Evaluation and question management, including field validation, duplication,
+  ordering, question types, justification prompts, and safe rendering.
+- Run creation, roster preview and confirmation, immutable snapshots,
+  automatic and manual closing, reopening, roster replacement, concurrent
+  submissions, and deletion.
+- CSV parsing and validation, including headers, quoting, empty or malformed
+  records, duplicate user IDs, team sizes, display names, and error reporting.
+- Consistency with access control, student validation, the data model,
+  reporting, error handling, and the acceptance examples in section 10.
+
+Rules:
+- Keep the specification technology-neutral and within its existing scope.
+- Report only concrete ambiguities, contradictions, and missing cases that
+  affect implementation or acceptance testing. Do not invent findings or
+  reopen rejected findings without new evidence.
+- Do not edit spec.md during the review. Identify findings in other members'
+  sections separately and refer them to the relevant owners. Preserve existing
+  CodeChat implementation references.
+- Do not claim implementation correctness or successful runtime verification
+  without the relevant source code and test evidence.
+
+For each finding, provide the requirement ID or subsection, severity (major,
+minor, or trivial), a concise explanation of the problem, and a suggested
+fix. Summarize the checks that passed and provide the total findings by
+severity, distinguishing reopened findings from new ones. Explicitly state
+if no substantive findings remain.
+
+Use the review results to update only Kamila's Final submission section in
+submission.md, retaining the previous review history and recording this
+additional round. Mark implementation review as not performed if the
+implementation source and verification evidence are unavailable.
+```
+
+Output (verbatim from the additional review, before the fixes were applied):
+
+```text
+# Kamila specification review — final-stage round 5
+
+Scope: sections 4 (Organizer workflow) and 5 (Roster CSV format) of the supplied `spec.md`, read together with the rest of the file for consistency. The previous three section-review rounds and one full-file round were used as a baseline. This is one additional specification review, not an implementation review. No specification files were edited.
+
+The supplied file does not contain several changes recorded as fixed in the previous review. These are reopened findings, not newly introduced requirements. The review does not establish whether a newer version in the repository already contains the fixes.
+
+## Findings
+
+1. **`ORG-1`, `ORG-2`, `Q-1`, `CSV-4` — trivial.** The earlier decisions on trimming before title-length validation, preserving the copy suffix, copy ownership and all copied question fields, the 10,000-character description and justification-prompt limits, and the 200-character roster-name limit are not fully present. Restore these previously agreed rules; do not introduce additional limits.
+2. **`RUN-1` — minor.** The run name is only required to be non-blank; its previously agreed 200-character limit and default-name truncation/date time zone are missing. The phrase "at least one valid question" also leaves room to accept an evaluation containing another invalid question. Restore the agreed name rules and require at least one question, with every question satisfying `Q-1`.
+3. **`RUN-3` — minor.** The condition "if the evaluation or roster has changed since review" does not identify what is compared or guarantee that confirmation uses the exact reviewed roster. Require the same validated roster and re-review if the evaluation description or questions change, as agreed previously.
+4. **`RUN-4` — minor.** Reopening clears the closing date, but the file does not say whether a deadline may be assigned or changed after creation. Restore the decision that deadlines are set only at creation and that a reopened run stays open until manually closed.
+5. **`RUN-5` / O6 / section 2 — minor.** The permission table allows an organizer to preview a run's form, but `Q-3` defines only an evaluation-template preview. Define a run-page preview using the run snapshot, not the current evaluation.
+6. **`Q-4`, `CSV-4`, `CSV-7` — minor.** The safe-rendering requirements cover Markdown fields but not evaluation titles, run names, team names, or display names. Explicitly require these non-Markdown fields to be displayed as plain text in every view.
+7. **`CSV-2`, `CSV-3`, section 9.2 — minor.** The earlier rule that the header is the first non-blank line is missing, and section 9.2 still requires a line number for every problem and assumes the header is on line 1. Restore the first-non-blank-record header rule, explicit handling of empty header cells, and physical line numbers only where applicable. File-level errors have no line number. Section 9 is jointly owned.
+8. **`CSV-7` — minor.** The display-name fallback does not say when it is resolved. Resolving at upload time can permanently display a user ID for a student who signs in later. Resolve the fallback when displaying the name; sorting uses the resolved name.
+9. **`RUN-2`, `RUN-5` — trivial.** The previously agreed `REP-2` sorting rule for the roster preview and run progress page is missing. Restore the reference to that order.
+10. **Sections 9.2 and 9.3 — trivial.** The previously recorded additions to the error examples are absent: duplicate recognized headers, overlong team/name fields, invalid run names, closing times not in the future, and an evaluation changed after review. Restore the applicable examples together with the corresponding requirements. Jointly owned; coordinate the changes.
+11. **Section 10 — minor.** The previously recorded organizer acceptance examples `TC-27`–`TC-31` are absent; the file ends its acceptance examples at `TC-26`. Restore the agreed cases for duplication, blocked evaluation deletion, automatic closure, roster locking, and run deletion. Jointly owned; coordinate the changes.
+12. **`STU-1` versus `RUN-3` — minor (owner: Alibek).** `STU-1` still says "the evaluation description", which could mean the live template instead of the run snapshot. State explicitly that the form uses the run's snapshot description. Previously referred to the owner; do not edit here.
+13. **`ACC-2`, `STU-3` — trivial (owner: Alibek).** The run is called a "title" in `ACC-2`, although the data model calls it a name; teammate sorting in `STU-3` lacks the `REP-2` user-ID tie-break. Restore the previously suggested wording and ordering. Previously referred to the owner; do not edit here.
+14. **`DATA-4` versus `RUN-6` — minor (owner: Yuri).** `DATA-4` says roster names and user IDs are kept until run deletion, but `RUN-6` explicitly allows replacement before the first response. State the roster-replacement exception in `DATA-4`, preserving the retention rule for responses. Refer to the owner; do not edit here.
+
+## Checks that passed
+
+- The run snapshot includes the evaluation description, all question fields and their order; `Q-2` removes a justification prompt when the question changes to text.
+- `RUN-4` and section 7 agree that the deadline is effective at the specified time and manual closing preserves the actual closing time; reopening clears the deadline.
+- `RUN-6` requires atomic roster replacement and checking for existing responses; `RUN-7` agrees with `DATA-3` on deletion of run-related entities.
+- `CSV-1`–`CSV-6` establish encoding, quoting, required headers, duplicate user-ID rejection and minimum team size. The sample roster contains five students in two teams, consistent with `TC-11`.
+- Optional rating questions and justification behavior in `Q-1` agree with `VAL-3` and `VAL-6`.
+- The raw `h3` headings contain CodeChat `data-gather` references. These are not classified as editor artifacts merely because they are HTML. The supplied text includes implementation links for sections 2–3, 6 and 7, but no corresponding headings for sections 4 and 5. The source fragments and application code were not supplied, so link targets and implementation correctness cannot be verified here.
+
+## Totals
+
+| Severity | Count |
+| --- | ---: |
+| Major | 0 |
+| Minor | 10 |
+| Trivial | 4 |
+| **All** | **14** |
+
+Disposition: 13 findings or grouped findings concern issues previously recorded; one (`DATA-4` versus `RUN-6`) is additional. Eleven findings concern Kamila's sections or jointly owned sections; three concern other owners. No fixes were applied in this review. The findings remain open against the supplied version until the intended changes are merged or a newer specification is verified. No implementation or runtime verification is claimed.
+```
+
+**Disposition after review:** Findings 1–11 were addressed in the updated
+`spec.md` (sections 4–5, 9.2–9.3, and new section 10.6). Findings 12–14
+remain for the owners of sections 1–3, 6 and 7; those sections were not
+modified. The existing CodeChat gather headings were preserved. No separate
+post-fix LLM review round or implementation verification is claimed.
+
+#### Implementation review rounds
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| 1 | 1 (P1, blocking) | Identified missing organizer and roster CSV workflows in commit `1b8568b`. Required evaluation and question management, CSV validation and preview, atomic run creation, student-link generation, run management, and organizer ownership checks. No implementation fix has been verified; tests were not rerun. |
+
+#### Last implementation review
+
+Reviewed commit: `1b8568b`.
+
+LLM: Not specified in the supplied review record.
+
+Prompt (English reconstruction of the review scope):
+
+```text
+Review Kamila's implementation at commit 1b8568b against sections 4
+"Organizer workflow" and 5 "Roster CSV format" of spec.md.
+
+Check whether the organizer can create, edit, duplicate and delete
+evaluations, manage and reorder questions, upload and validate a roster CSV,
+preview and confirm it, and create a run atomically with the reviewed roster
+and an immutable snapshot of the evaluation description and questions.
+Verify student-link generation, run closing and reopening, roster replacement
+restrictions, run deletion, and organizer ownership checks for every
+operation. Check route registration and whether these workflows are usable
+with a fresh database.
+
+Read authentication, student submission and data model code only where
+necessary to verify integration with these workflows. Report only confirmed
+defects or missing requirements, with severity, source locations, impact,
+and required changes. Distinguish static review from executed tests and
+state the total number of findings. Do not claim fixes or successful test
+execution without evidence.
+```
+
+Output (supplied implementation review):
+
+**Implementation review — Kamila**
+
+Reviewed commit: `1b8568b`. Scope: organizer workflow and roster CSV, specification sections 4–5.
+
+1. **[P1] Organizer and CSV workflows are not implemented.**
+
+   The application registers authentication, home and student routes, while the home page remains a placeholder. There are no organizer routes or CSV-upload handlers. See [main.py](https://github.com/kim01111/CodeChat_Editor/blob/1b8568b/team_evaluation_2/app/src/team_eval/main.py#L71) and [home.py](https://github.com/kim01111/CodeChat_Editor/blob/1b8568b/team_evaluation_2/app/src/team_eval/routes/home.py#L28).
+
+   **Impact:** With a fresh database, the organizer cannot create an evaluation, manage questions, upload a roster or start a run. The existing student workflow therefore requires manually prepared database records.
+
+   **Required changes:** Implement evaluation/question management, CSV validation and preview, atomic run creation with copied description/questions and roster, student-link generation, and run management. Apply organizer ownership checks to every operation.
+
+No additional confirmed defects were identified in the existing authentication and student-submission code during this static review. Tests were not rerun.
+
+**Total: 1 blocking finding (P1).**
+
+**Disposition:** Open at the reviewed commit. No subsequent implementation fix or test run was supplied for verification.
