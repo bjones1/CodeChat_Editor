@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Team evaluation{% endblock %}</title>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% if settings.dev_login %}
+  <p role="alert"><strong>Development login is enabled.</strong> Anyone can
+    sign in as anyone. Never enable it in a deployment.</p>
+  {% endif %}
+  <header>
+    <span>Team evaluation</span>
+    {% if user %}
+    <span>{{ user.display_name }} ({{ user.user_id }})</span>
+    <a href="/sign-out">Sign out</a>
+    {% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
