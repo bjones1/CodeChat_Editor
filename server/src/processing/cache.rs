@@ -132,6 +132,10 @@ pub(super) struct FileEntry {
     /// `gather_ids` is non-empty), maintained so that the gather elements
     /// referencing a given fragment can be found without scanning every target.
     pub(super) gathers: Vec<String>,
+    /// Document-order sequence of every `<h1>`–`<h6>` in this file, including
+    /// headings that are not `Target`s (those with no id or a duplicate/invalid
+    /// one). Used by `<filetoc>` hydration.
+    pub(super) headings: Vec<HeadingEntry>,
 }
 
 /// How long after a file's modification time a stamp of it must be taken for
@@ -264,6 +268,20 @@ pub(super) struct Xref {
     pub(super) id: String,
 }
 
+/// One entry in a file's heading sequence; see the Filetoc section of the
+/// cache spec. Distinct from `Target`: not every heading is a `Target` (some
+/// lack a valid, unique CSS id), and not every `Target` is a heading.
+#[derive(Clone)]
+pub(super) struct HeadingEntry {
+    /// Heading level 1–6 (the number in `<h1>`–`<h6>`).
+    pub(super) level: u8,
+    /// Inner HTML before cache hydration, cleaned for use as link/label text.
+    pub(super) inner_html: String,
+    /// The heading's id if it is a unique, valid-CSS-identifier `Target`;
+    /// `None` otherwise.
+    pub(super) id: Option<String>,
+}
+
 /// This is a unique id that encompasses a series of code/doc blocks, always
 /// starting with a doc block, which `GatherElement`s operate on. As with
 /// `Target`, the id is the key of `FileEntry::fragments` and the containing
@@ -293,6 +311,10 @@ pub(super) struct FileFacts {
     pub(super) xrefs: Vec<String>,
     /// Every fragment, in document order.
     pub(super) fragments: Vec<FragmentFact>,
+    /// Document-order sequence of every `<h1>`–`<h6>` in this file.
+    pub(super) headings: Vec<HeadingEntry>,
+    /// The `ref` id of every `<filetoc>` in this file, in document order.
+    pub(super) filetocs: Vec<String>,
 }
 
 /// A target found in the DOM; see `Target` for field documentation.
@@ -661,6 +683,7 @@ impl Cache {
         let old_fragments = mem::take(&mut entry.fragments);
         let old_gathers = mem::take(&mut entry.gathers);
         let old_xrefs = mem::take(&mut entry.xrefs);
+        let old_headings = mem::take(&mut entry.headings);
 
         // ### Unlink the old version's outgoing references
         //
@@ -736,6 +759,7 @@ impl Cache {
             .iter()
             .cloned()
             .chain(gathered_ids(&new_gathers, &new_targets).cloned())
+            .chain(facts.filetocs.iter().cloned())
             .collect();
 
         // ### Update the definition side of `ids`
@@ -831,6 +855,29 @@ impl Cache {
         entry.fragments = new_fragments;
         entry.gathers = new_gathers;
         entry.xrefs = facts.xrefs.into_iter().map(|id| Xref { id }).collect();
+
+        // ### Outdate filetoc dependents on heading-sequence changes
+        //
+        // If the heading sequence changed (any heading added, removed, reordered,
+        // or changed in level, inner_html, or id), outdate every file that
+        // depends on a heading id from this file.
+        let headings_changed = old_headings.len() != facts.headings.len()
+            || old_headings.iter().zip(facts.headings.iter()).any(|(o, n)| {
+                o.level != n.level || o.inner_html != n.inner_html || o.id != n.id
+            });
+        if headings_changed {
+            let affected: HashSet<&String> = old_headings
+                .iter()
+                .chain(facts.headings.iter())
+                .filter_map(|h| h.id.as_ref())
+                .collect();
+            for id in affected {
+                if let Some(id_entry) = self.ids.get(id) {
+                    outdated.extend(id_entry.dependents.iter().cloned());
+                }
+            }
+        }
+        entry.headings = facts.headings;
         entry.status = FileStatus::UpToDate;
 
         // ### Link the new version's outgoing references
@@ -1094,6 +1141,30 @@ impl Cache {
     /// Look up an id, returning the target or fragment it names along with the
     /// defining file, `Missing` if no file defines it, or `Multiple` if more
     /// than one definition exists.
+    /// Return the heading sequence of a file, or an empty slice if the file is
+    /// not in the cache.
+    pub(super) fn headings_of_file(&self, path: &Path) -> &[HeadingEntry] {
+        self.files
+            .get(path)
+            .map_or(&[], |entry| entry.headings.as_slice())
+    }
+
+    /// Register `dependent_path` as a dependent of each of the given ids.
+    /// Called after hydration to record tree-heading dependencies for filetoc.
+    pub(super) fn register_filetoc_tree_deps(
+        &mut self,
+        dependent_path: &Path,
+        ids: impl IntoIterator<Item = String>,
+    ) {
+        for id in ids {
+            self.ids
+                .entry(id)
+                .or_default()
+                .dependents
+                .insert(dependent_path.to_path_buf());
+        }
+    }
+
     pub(super) fn resolve_id(&self, id: &str) -> IdResolution<'_> {
         let Some(id_entry) = self.ids.get(id) else {
             return IdResolution::Missing;

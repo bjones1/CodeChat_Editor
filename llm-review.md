@@ -127,3 +127,43 @@ Numbered findings:
 ~~3. The non-goal note about literate heading still present.~~ Intentional; requires CodeChat Editor to generate fragment ids.
 
 No actionable findings. Section is consistent with Jones' five Dec 10 comments.
+
+Implementation review rounds (Yerassyl)
+========================================
+
+Each round used prompt: ``Review the <filetoc> implementation against the Filetoc section in server/src/processing/cache-spec.md``.
+
+| Round | Findings | Main changes made |
+| ----- | -------- | ----------------- |
+| I-1   | 1        | Added `filetoc` to `hoist_fragment_content` so user-authored content inside `<filetoc>` survives a first save, matching the spec bullet "any content is moved after the closing tag" |
+| I-2   | 0        | No actionable findings; all aspects of the implementation match the spec |
+
+Implementation Round I-1 (Yerassyl, final submission)
+------------------------------------------------------
+
+Model: **Claude Sonnet 4.6**. Prompt: ``Review the <filetoc> implementation against the Filetoc section in server/src/processing/cache-spec.md``.
+
+Numbered findings:
+
+1. The spec says "No content is allowed inside `<filetoc>`. Any content is moved after the closing tag, as with `<fragment>`." `hoist_fragment_content` handled `fragment` but not `filetoc`. If a file already contained `<filetoc ref="x">old content</filetoc>`, the first hydration would overwrite the old content instead of moving it. **Applied:** added `filetoc` to the `matches!` arm in `hoist_fragment_content`.
+
+~~2. `walk_skips_descendants` did not include `is_filetoc_list_ul`.~~ Already included after checking the implementation.
+
+~~3. Duplicate `<filetoc ref="x">` entries could register the same dep id twice via `register_filetoc_tree_deps`.~~ This is harmless since `dependents` is a `HashSet`; inserting the same path twice is a no-op.
+
+~~4. `hydrate_filetoc` should handle the case where `source_path == path` (filetoc references a heading in its own file).~~ `relative_url` already returns `#id` for same-file references, which is correct.
+
+Implementation Round I-2 (Yerassyl, final submission)
+------------------------------------------------------
+
+Model: **Claude Sonnet 4.6**. Prompt: ``Review the <filetoc> implementation against the Filetoc section in server/src/processing/cache-spec.md``.
+
+Numbered findings:
+
+~~1. `FileFacts` new fields `headings` and `filetocs` might not have `Default` implementations.~~ `FileFacts` has `#[derive(Default)]` and both fields are `Vec`, which implement `Default` as empty vec. No change needed.
+
+~~2. The `cc-filetoc-list` class is not in `AMMONIA_OPTIONS`' second builder (used by `CLEAN_LINK_CONTENT_HTML`).~~ Filetoc lists are server-generated and never pass through Ammonia cleaning. No change needed.
+
+~~3. Heading entries inside a hydrated filetoc list could be re-collected on the next hydration pass.~~ `walk_skips_descendants` returns `true` for `<filetoc>` and `is_filetoc_list_ul`, so the hydrating walk never recurses into either. No change needed.
+
+No actionable findings. Implementation is consistent with the spec.
