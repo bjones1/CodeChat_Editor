@@ -80,7 +80,7 @@ use crate::{
         CodeDocBlock, DocBlock, LEXERS, LanguageLexerCompiled, source_lexer,
         supported_languages::MARKDOWN_MODE,
     },
-    processing::cache::{FileFacts, FileStamp, FragmentFact, IdResolution, TargetFact},
+    processing::cache::{FileFacts, FileStamp, FragmentFact, HeadingEntry, IdResolution, TargetFact},
     webserver::canonicalize,
 };
 use cache::{Cache, CacheMap, get_or_insert_cache};
@@ -1201,6 +1201,7 @@ static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
         "graphviz-graph",
         "xref",
         "fragment",
+        "filetoc",
         "input",
         "iframe",
     ])
@@ -1264,6 +1265,8 @@ static AMMONIA_OPTIONS: LazyLock<Builder> = LazyLock::new(|| {
     )
     .add_tag_attributes("xref", &["contenteditable", "data-content", "ref"])
     .add_tag_attributes("fragment", &["contenteditable", "id", "following"])
+    .add_tag_attributes("filetoc", &["contenteditable", "ref"])
+    .add_allowed_classes("ul", &["cc-filetoc-list"])
     // Keep HTML comments, which Ammonia strips by default.
     .strip_comments(false)
     // For now, don't change this. We can't tell if the user included this
@@ -1744,6 +1747,7 @@ fn hydrate_dom(
         auto_ids,
         doc_block_index: 0,
         xrefs: Vec::new(),
+        filetocs: Vec::new(),
         fragments: Vec::new(),
         gathers: Vec::new(),
         gathers_error: Vec::new(),
@@ -1770,6 +1774,19 @@ fn hydrate_dom(
     // its target's inner HTML, which the commit just placed in the cache.
     for node in &walk_context.xrefs {
         hydrate_source_xref(&cache_guard, node, &walk_context.path)?;
+    }
+    // ### Build filetoc lists
+    //
+    // Each `<filetoc>` list depends on the heading sequence of the source file,
+    // which the commit just placed in the cache. Register additional
+    // tree-heading dependencies after hydration.
+    let mut filetoc_tree_deps: Vec<String> = Vec::new();
+    for node in &walk_context.filetocs {
+        let mut dep_ids = hydrate_filetoc(&cache_guard, node, &walk_context.path)?;
+        filetoc_tree_deps.append(&mut dep_ids);
+    }
+    if !filetoc_tree_deps.is_empty() {
+        cache_guard.register_filetoc_tree_deps(&walk_context.path, filetoc_tree_deps);
     }
     // ### Patch fragment backlinks
     //
@@ -1815,7 +1832,10 @@ fn hoist_fragment_content(
     let mut children = Vec::new();
     for child in node.children.take() {
         hoist_fragment_content(&child);
-        let content = if get_node_tag_name(&child) == Some("fragment") {
+        let content = if matches!(
+            get_node_tag_name(&child),
+            Some("fragment") | Some("filetoc")
+        ) {
             child.children.take()
         } else {
             Vec::new()
@@ -1951,6 +1971,182 @@ fn hydrate_xrefs_within(
         }
     }
     Ok(())
+}
+
+/// Return the heading level (1–6) if `tag_name` is `"h1"`–`"h6"`, else `None`.
+fn heading_level(tag_name: &str) -> Option<u8> {
+    match tag_name {
+        "h1" => Some(1),
+        "h2" => Some(2),
+        "h3" => Some(3),
+        "h4" => Some(4),
+        "h5" => Some(5),
+        "h6" => Some(6),
+        _ => None,
+    }
+}
+
+/// Hydrate one `<filetoc>` node: build the nested `<ul>/<li>` list from the
+/// heading sequence of the file that defines the ref id.  Returns the ids of
+/// all `Target` headings placed in the list (for dependency registration).
+fn hydrate_filetoc(
+    cache: &Cache,
+    node: &Rc<Node>,
+    path: &Path,
+) -> io::Result<Vec<String>> {
+    // Strip everything except `ref`; mark non-editable.
+    if let NodeData::Element { attrs, .. } = &node.data {
+        attrs.borrow_mut().retain(|attr| &*attr.name.local == "ref");
+    }
+    set_attr(node, "contenteditable", "false");
+
+    let Some(ref_id) = get_attr_value(node, "ref") else {
+        set_element_children(
+            node,
+            vec![error_span("a filetoc requires a \"ref\" attribute")],
+        );
+        return Ok(Vec::new());
+    };
+    if !is_css_identifier(&ref_id) {
+        set_element_children(
+            node,
+            vec![error_span(&format!(
+                "\"{ref_id}\" is not a valid CSS identifier"
+            ))],
+        );
+        return Ok(Vec::new());
+    }
+
+    // Resolve ref_id to a file path. Clone immediately so the borrow ends.
+    let source_path: PathBuf = match cache.resolve_id(&ref_id) {
+        IdResolution::Target { path: tp, .. } => tp.to_path_buf(),
+        IdResolution::Fragment { .. } => {
+            set_element_children(
+                node,
+                vec![error_span(&format!(
+                    "id \"{ref_id}\" names a fragment, not a heading"
+                ))],
+            );
+            return Ok(Vec::new());
+        }
+        IdResolution::Missing => {
+            set_element_children(
+                node,
+                vec![error_span(&format!("id \"{ref_id}\" not found"))],
+            );
+            return Ok(Vec::new());
+        }
+        IdResolution::Multiple(_) => {
+            set_element_children(
+                node,
+                vec![error_span(&format!(
+                    "id \"{ref_id}\" is defined more than once"
+                ))],
+            );
+            return Ok(Vec::new());
+        }
+    };
+
+    // Find the referenced heading's level.
+    let ref_level: u8 = {
+        let headings = cache.headings_of_file(&source_path);
+        match headings.iter().find(|h| h.id.as_deref() == Some(&*ref_id)) {
+            Some(e) => e.level,
+            None => {
+                set_element_children(
+                    node,
+                    vec![error_span(&format!("id \"{ref_id}\" is not a heading"))],
+                );
+                return Ok(Vec::new());
+            }
+        }
+    };
+
+    // Collect the tree. Clone entries so the borrow on cache ends.
+    let tree: Vec<HeadingEntry> = {
+        let headings = cache.headings_of_file(&source_path);
+        let ref_pos = headings
+            .iter()
+            .position(|h| h.id.as_deref() == Some(&*ref_id))
+            .unwrap_or(0);
+        std::iter::once(&headings[ref_pos])
+            .chain(
+                headings[ref_pos + 1..]
+                    .iter()
+                    .take_while(|h| h.level > ref_level),
+            )
+            .map(|h| HeadingEntry {
+                level: h.level,
+                inner_html: h.inner_html.clone(),
+                id: h.id.clone(),
+            })
+            .collect()
+    };
+
+    // Collect dep ids (all Target headings in the tree except ref itself).
+    let dep_ids: Vec<String> = tree
+        .iter()
+        .filter_map(|h| h.id.clone())
+        .filter(|id| id != &ref_id)
+        .collect();
+
+    // Build the nested ul/li list. Mark root <ul> so dehydration can remove it
+    // even after the HTML5 parser hoists it out of <filetoc>.
+    let root_ul = new_element("ul", vec![("class", "cc-filetoc-list".to_string())], vec![]);
+
+    struct StackEntry {
+        level: u8,
+        ul: Rc<Node>,
+    }
+    let mut stack: Vec<StackEntry> = vec![StackEntry {
+        level: ref_level,
+        ul: root_ul.clone(),
+    }];
+
+    for entry in tree.iter() {
+        while stack.len() > 1 && stack.last().map_or(false, |s| s.level >= entry.level) {
+            stack.pop();
+        }
+
+        let content: Vec<Rc<Node>> = match &entry.id {
+            Some(id) => {
+                let href = format!("{}#{id}", relative_url(path, &source_path));
+                let label = hydrate_link_content(&entry.inner_html)?;
+                vec![new_element("a", vec![("href", href)], label)]
+            }
+            None => parse_html_fragment(&entry.inner_html)?,
+        };
+
+        let li = new_element("li", vec![], content);
+        let current_ul = stack.last().unwrap().ul.clone();
+        li.parent.set(Some(Rc::downgrade(&current_ul)));
+        current_ul.children.borrow_mut().push(li.clone());
+
+        let child_ul = new_element("ul", vec![], vec![]);
+        child_ul.parent.set(Some(Rc::downgrade(&li)));
+        li.children.borrow_mut().push(child_ul.clone());
+
+        stack.push(StackEntry {
+            level: entry.level,
+            ul: child_ul,
+        });
+    }
+
+    // Remove empty <ul> nodes left by the look-ahead from each <li>.
+    fn prune_empty_child_uls(node: &Rc<Node>) {
+        if get_node_tag_name(node) == Some("li") {
+            node.children.borrow_mut().retain(|c| {
+                !(get_node_tag_name(c) == Some("ul") && c.children.borrow().is_empty())
+            });
+        }
+        for child in node.children.borrow().clone() {
+            prune_empty_child_uls(&child);
+        }
+    }
+    prune_empty_child_uls(&root_ul);
+
+    set_element_children(node, vec![root_ul]);
+    Ok(dep_ids)
 }
 
 /// The content of one hydrated `<xref>`: a link to its target, or an error
@@ -2568,7 +2764,16 @@ fn walk_skips_descendants(
     node: &Rc<Node>,
     // True if the walk must not visit this node's descendants.
 ) -> bool {
-    get_node_tag_name(node) == Some("xref") || is_gather_items_div(node)
+    matches!(get_node_tag_name(node), Some("xref") | Some("filetoc"))
+        || is_gather_items_div(node)
+        || is_filetoc_list_ul(node)
+}
+
+/// True when `node` is the `<ul class="cc-filetoc-list">` generated by filetoc
+/// hydration. The HTML5 parser hoists it out of `<filetoc>`; dehydration uses
+/// this to identify and remove it.
+fn is_filetoc_list_ul(node: &Rc<Node>) -> bool {
+    get_node_tag_name(node) == Some("ul") && has_class(node, "cc-filetoc-list")
 }
 
 // Get the value of an attribute on an element node.
@@ -2614,6 +2819,9 @@ struct WalkContext {
     /// Each cross-reference's `<xref>` node, kept so the generated contents can
     /// be patched after the cache commit.
     xrefs: Vec<Rc<Node>>,
+    /// Each `<filetoc>` node, kept so its list can be built after the cache
+    /// commit makes the heading sequence available.
+    filetocs: Vec<Rc<Node>>,
     /// Each fragment found, with everything the later hydration phases need.
     fragments: Vec<FragmentHydration>,
     /// DOM for all gather elements, i.e. targets with a non-empty
@@ -2752,6 +2960,16 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                         cached: false,
                     });
                 }
+            } else if tag_name == "filetoc" {
+                // A filetoc: record the ref id as a fact so this file is
+                // registered as a dependent of that id.  Keep the node so its
+                // list can be built after the cache commit.
+                if let Some(ref_id) = get_attr_value(child, "ref") {
+                    if is_css_identifier(&ref_id) {
+                        walk_context.facts.filetocs.push(ref_id);
+                    }
+                }
+                walk_context.filetocs.push(child.clone());
             } else if let Some(id) = id
                 && !id.is_empty()
             {
@@ -2806,6 +3024,20 @@ fn hydrating_walk_node(node: &Rc<Node>, mut walk_context: WalkContext) -> io::Re
                     child.clone(),
                     "a gather element requires an \"id\" attribute".to_string(),
                 ));
+            }
+
+            // Collect HeadingEntry for every <h1>–<h6>, regardless of id.
+            if let Some(level) = heading_level(&tag_name) {
+                let heading_id = get_attr_value(child, "id")
+                    .filter(|id| is_css_identifier(id) && !walk_context.auto_ids.contains(id))
+                    .map(|id| id.to_string());
+                walk_context.facts.headings.push(HeadingEntry {
+                    level,
+                    inner_html: CLEAN_LINK_CONTENT_HTML
+                        .clean(&node_inner_html(child)?)
+                        .to_string(),
+                    id: heading_id,
+                });
             }
         }
 
@@ -3053,7 +3285,8 @@ pub fn remove_tinymce_data(
         // the cache-generated copies on `<xref>` and `<fragment>` are removed
         // by `dehydrating_walk_node`. A math `<span>`'s copy must survive until
         // `replace_math_node` recognizes the span and rebuilds it without one.
-        let keeps_contenteditable = matches!(&*name.local, "div" | "span" | "xref" | "fragment");
+        let keeps_contenteditable =
+            matches!(&*name.local, "div" | "span" | "xref" | "fragment" | "filetoc");
         attrs.borrow_mut().retain(|attr| {
             !(attr.name.local.starts_with("data-mce-")
                 || (attr.name.local == *"class" && attr.value.starts_with("mce-"))
@@ -3096,6 +3329,12 @@ fn dehydrating_walk_node(
                 node.children.borrow_mut().remove(index);
                 continue;
             }
+            // A filetoc-generated list hoisted outside <filetoc> by the HTML5
+            // parser is also generated content; remove it.
+            if is_filetoc_list_ul(&child) {
+                node.children.borrow_mut().remove(index);
+                continue;
+            }
             // Hydration adds the `contenteditable` attribute to both of these
             // elements.
             match get_node_tag_name(&child) {
@@ -3113,6 +3352,12 @@ fn dehydrating_walk_node(
                     let restored_content = optional_content(&child).unwrap_or_default();
                     remove_attr(&child, "data-content");
                     set_element_children(&child, parse_html_fragment(&restored_content)?);
+                }
+                // Dehydration: strip `contenteditable` and clear any children
+                // (error spans) so the tag is restored to its compact empty form.
+                Some("filetoc") => {
+                    remove_attr(&child, "contenteditable");
+                    set_element_children(&child, vec![]);
                 }
                 _ => {}
             }

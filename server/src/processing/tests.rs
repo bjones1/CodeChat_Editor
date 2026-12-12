@@ -3257,3 +3257,168 @@ fn test_dehydrate_html_1() {
         )
     );
 }
+
+// ---------------------------------------------------------------------------
+// filetoc tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_hydrate_filetoc_basic() {
+    assert_eq!(
+        source_to_codechat_for_web(
+            concat!(
+                "// <h1 id=\"sec\">Section</h1>\n",
+                "// <h2>No id</h2>\n",
+                "// <h2 id=\"sub\">Sub</h2>\n",
+                "// <filetoc ref=\"sec\"></filetoc>\n",
+            ),
+            Path::new("foo.js"),
+            0.0,
+            false,
+            None
+        ),
+        Ok(build_codechat_for_web(
+            "javascript",
+            "\n\n\n\n",
+            vec![build_codemirror_doc_block(
+                0,
+                4,
+                "",
+                "//",
+                concat!(
+                    "<h1 id=sec>Section</h1>",
+                    "<h2>No id</h2>",
+                    "<h2 id=sub>Sub</h2>",
+                    "<filetoc contenteditable=false ref=sec>",
+                    "<ul class=cc-filetoc-list><li><a href=#sec>Section</a>",
+                    "<ul><li>No id<li><a href=#sub>Sub</a></ul>",
+                    "</ul></filetoc>",
+                )
+            )]
+        ))
+    );
+}
+
+#[test]
+fn test_hydrate_filetoc_without_ref() {
+    assert_eq!(
+        source_to_codechat_for_web(
+            "// <filetoc></filetoc>",
+            Path::new("foo.js"),
+            0.0,
+            false,
+            None
+        ),
+        Ok(build_codechat_for_web(
+            "javascript",
+            "\n",
+            vec![build_codemirror_doc_block(
+                0,
+                1,
+                "",
+                "//",
+                r#"<p><filetoc contenteditable=false><span class=cc-error>a filetoc requires a "ref" attribute</span></filetoc>"#
+            )]
+        ))
+    );
+}
+
+#[test]
+fn test_hydrate_filetoc_missing_ref() {
+    assert_eq!(
+        source_to_codechat_for_web(
+            r#"// <filetoc ref="nope"></filetoc>"#,
+            Path::new("foo.js"),
+            0.0,
+            false,
+            None
+        ),
+        Ok(build_codechat_for_web(
+            "javascript",
+            "\n",
+            vec![build_codemirror_doc_block(
+                0,
+                1,
+                "",
+                "//",
+                r#"<p><filetoc contenteditable=false ref=nope><span class=cc-error>id "nope" not found</span></filetoc>"#
+            )]
+        ))
+    );
+}
+
+#[test]
+fn test_hydrate_filetoc_ref_not_heading() {
+    assert_eq!(
+        source_to_codechat_for_web(
+            concat!(
+                "// <p id=\"para\">Paragraph</p>\n",
+                "// <filetoc ref=\"para\"></filetoc>\n",
+            ),
+            Path::new("foo.js"),
+            0.0,
+            false,
+            None
+        ),
+        Ok(build_codechat_for_web(
+            "javascript",
+            "\n\n",
+            vec![build_codemirror_doc_block(
+                0,
+                2,
+                "",
+                "//",
+                concat!(
+                    "<p id=para>Paragraph</p>",
+                    "<filetoc contenteditable=false ref=para>",
+                    r#"<span class=cc-error>id "para" is not a heading</span>"#,
+                    "</filetoc>",
+                )
+            )]
+        ))
+    );
+}
+
+#[test]
+fn test_dehydrate_filetoc() {
+    let src = "// <h1 id=\"sec\">Section</h1>\nlet x = 1;\n// <filetoc ref=\"sec\"></filetoc>\n";
+    let hydrated = source_to_codechat_for_web(src, Path::new("foo.js"), 0.0, false, None).unwrap();
+    assert_eq!(codechat_for_web_to_source(&hydrated).unwrap(), src);
+}
+
+#[test]
+fn test_hydrate_filetoc_skipped_level() {
+    assert_eq!(
+        source_to_codechat_for_web(
+            concat!(
+                "// <h1 id=\"top\">Top</h1>\n",
+                "// <h3 id=\"deep\">Deep</h3>\n",
+                "// <h2 id=\"mid\">Mid</h2>\n",
+                "// <filetoc ref=\"top\"></filetoc>\n",
+            ),
+            Path::new("foo.js"),
+            0.0,
+            false,
+            None
+        ),
+        Ok(build_codechat_for_web(
+            "javascript",
+            "\n\n\n\n",
+            vec![build_codemirror_doc_block(
+                0,
+                4,
+                "",
+                "//",
+                concat!(
+                    "<h1 id=top>Top</h1>",
+                    "<h3 id=deep>Deep</h3>",
+                    "<h2 id=mid>Mid</h2>",
+                    "<filetoc contenteditable=false ref=top>",
+                    "<ul class=cc-filetoc-list><li><a href=#top>Top</a>",
+                    "<ul><li><a href=#deep>Deep</a><li><a href=#mid>Mid</a></ul>",
+                    "</ul></filetoc>",
+                )
+            )]
+        ))
+    );
+}
