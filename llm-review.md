@@ -167,3 +167,26 @@ Numbered findings:
 ~~3. Heading entries inside a hydrated filetoc list could be re-collected on the next hydration pass.~~ `walk_skips_descendants` returns `true` for `<filetoc>` and `is_filetoc_list_ul`, so the hydrating walk never recurses into either. No change needed.
 
 No actionable findings. Implementation is consistent with the spec.
+
+Implementation review round K-1 (Kurmanbek, final submission)
+--------------------------------------------------------------
+
+Model: **Claude Sonnet 4.6**. Prompt: ``Review the <filetoc> implementation against the Filetoc section in server/src/processing/cache-spec.md``.
+
+Checked every spec bullet against the implementation in `server/src/processing.rs` and `server/src/processing/cache.rs`:
+
+- ``ref`` is the only kept attribute: ``attrs.retain(|a| a.name.local == "ref")`` ✓
+- Content moved after closing tag: ``hoist_fragment_content`` handles ``filetoc`` ✓
+- ``ref`` must name an ``h1``–``h6`` Target: ``hydrate_filetoc`` checks ``heading_level`` ✓
+- Tree boundary: ``take_while(|h| h.level > ref_level)`` ✓
+- All headings in list, plain text for no-id: implemented ✓
+- Stack-based nesting with skipped-level handling: stack pops while ``stack.last().level >= entry.level`` ✓
+- Link text from cleaned inner_html: ``CLEAN_LINK_CONTENT_HTML.clean(inner_html)`` at collection time ✓
+- All error cases (missing ref, invalid CSS id, not found, duplicate, fragment, not heading): implemented ✓
+- Dehydration: removes ``contenteditable``, clears children, removes hoisted ``<ul class=cc-filetoc-list>`` ✓
+- HeadingEntry sequence stored per file: ``FileEntry::headings`` ✓
+- Heading-change outdates filetoc dependents: logic in ``commit_file`` ✓
+
+~~Finding: duplicate ids in HeadingEntry could produce broken links.~~ ``hydrate_filetoc`` calls ``resolve_id`` which returns ``Multiple`` for duplicate ids and renders an error span instead of a link, so no broken links are produced. No change needed.
+
+No actionable findings.
