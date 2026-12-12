@@ -46,10 +46,11 @@ for removing all cache hydration artifacts.
 <h2>Filetoc</h2>
 
 A `<filetoc ref="id"></filetoc>` is a table of contents for the heading whose id
-is `ref`, plus the nested headings under it. The cache hydrates it in the
-Client to a nested list of links to those headings. This is not an `<xref>`
-(one link to a single target) and not a `<fragment>` (gathered code or doc
-blocks). It is also not the project sidebar TOC (`toc.md`).
+is `ref`, plus the headings nested under it. The cache hydrates it in the
+Client to a nested list of entries for those headings: a link for each heading
+that is a `Target`, and plain text for each heading without a valid unique id.
+This is not an `<xref>` (one link to a single target) and not a `<fragment>`
+(gathered code or doc blocks). It is also not the project sidebar TOC (`toc.md`).
 
 Details:
 
@@ -69,48 +70,77 @@ Details:
   translation to HTML (including Markdown ATX and setext headings). Other
   elements, including ones with ARIA heading roles, are not headings here.
 
-* The selected tree is: the referenced heading, then following `<h1>`–`<h6>`
-  in that file until a heading whose level is less than or equal to the
-  referenced heading's level (so an `<h2>` tree stops at the next `<h1>` or
-  `<h2>`). That later heading is not included. This bound uses every
-  `<h1>`–`<h6>`, including headings that are not Targets.
+* The selected tree is: the referenced heading, then every following
+  `<h1>`–`<h6>` whose level is strictly greater than the referenced heading's
+  level, stopping at (and not including) the first following heading whose level
+  is less than or equal to the referenced heading's level (so an `<h2>` tree
+  stops at the next `<h1>` or `<h2>`; only headings with level ≥ 3 are
+  included). This boundary check uses every `<h1>`–`<h6>`, including headings
+  that are not Targets.
 
-* Only headings that are Targets (unique, valid
-  [CSS identifier](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/ident)
-  ids) become list entries. Headings in the tree that are not Targets are
-  omitted from the list; they do not start a nested list. They still end the
-  tree when their level is less than or equal to the referenced heading's
-  level, per the bound above.
+* Every heading in the selected tree becomes a list entry. A heading with a
+  unique, valid [CSS identifier](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/ident)
+  id is a `Target`; its entry is an `<a>` link to that id. A heading without
+  an id, or with a duplicate or invalid id, is not a `Target`; its entry is
+  plain text with no link. All headings — with or without an id — participate
+  in nesting: they can be parents and children of other entries.
 
 * The referenced heading is the first entry. If it has no nested Target
   headings, the list has that one item. A heading that is also a gather
   element is still one entry; the label is its inner HTML, not the gathered
   fragment list.
 
-* Nesting follows heading numbers: an entry is a child of the nearest previous
-  entry whose heading number is smaller (an `<h3>` nests under the preceding
-  `<h2>`, not under a preceding `<h4>`). A heading number less than or equal
-  to its parent closes that nested list.
+* Nesting follows heading level numbers. Each new entry nests under the nearest
+  preceding entry whose level number is strictly smaller. If no such preceding
+  entry exists because one or more levels were skipped (for example, an `<h3>`
+  immediately following an `<h1>` with no `<h2>` in between), the entry still
+  nests under the nearest preceding entry with a smaller level — no phantom
+  `<h2>` is inserted. An entry whose level is less than or equal to the nearest
+  open ancestor's level closes that ancestor's nested list before being placed.
+  Example: `<h1>` → `<h3>` → `<h2>`: the `<h3>` nests under the `<h1>`; the
+  `<h2>` closes the `<h3>` list and nests under the `<h1>` as a sibling of the
+  `<h3>`.
 
 * Link text is the heading's inner HTML taken before cache hydration, then
   <xref ref="cc-2dkkF9YJnL">cleaned</xref> as `Target` inner HTML (so nested
   `<filetoc>`, `<fragment>`, and `<xref>` are not copied into labels) and
   hydrated for math.
 
-* Example hydration of `<filetoc ref="sec"></filetoc>` when `sec` is an `<h2>`
-  followed by one nested `<h3 id="sub">`:
+* Example hydration of `<filetoc ref="sec"></filetoc>` when `sec` is defined
+  as `<h2 id="sec">Section title</h2>`, followed by `<h3 id="sub">Sub</h3>`
+  (a `Target`) and then `<h3>No id</h3>` (no id, so plain text):
 
   ```html
   <filetoc ref="sec" contenteditable="false">
     <ul>
       <li><a href="path/to/file#sec">Section title</a>
         <ul>
-          <li><a href="path/to/file#sub">Subsection</a></li>
+          <li><a href="path/to/file#sub">Sub</a></li>
+          <li>No id</li>
         </ul>
       </li>
     </ul>
   </filetoc>
   ```
+
+* Example of a skipped level: `<h1 id="top">Top</h1>` immediately followed by
+  `<h3 id="deep">Deep</h3>` (no `<h2>` in between), then `<h2 id="mid">Mid</h2>`:
+
+  ```html
+  <filetoc ref="top" contenteditable="false">
+    <ul>
+      <li><a href="#top">Top</a>
+        <ul>
+          <li><a href="#deep">Deep</a></li>
+          <li><a href="#mid">Mid</a></li>
+        </ul>
+      </li>
+    </ul>
+  </filetoc>
+  ```
+
+  `<h3>` nests directly under `<h1>` (no phantom `<h2>`). `<h2>` closes the
+  `<h3>` list and also nests under `<h1>` as a sibling of `<h3>`.
 
   Each `href` is the same relative URL an `<xref>` to that id would use from
   the file that contains the `<filetoc>` (`path/to/file#id`, or `#id` when the
@@ -129,15 +159,30 @@ Details:
   independently.
 
 * The cache stores, per file, the document-order sequence of every
-  `<h1>`–`<h6>` (level, and id when the heading is a Target). Filetoc
-  hydration reads that sequence from the file that defines `ref`. It depends
-  only on that sequence and on each listed heading's pre-hydration inner HTML
-  (layer 1); it does not depend on `<xref>` or fragment hydration.
+  `<h1>`–`<h6>` as `HeadingEntry` values. Each `HeadingEntry` holds:
+  - `level`: 1–6 (the heading element number).
+  - `inner_html`: the heading's inner HTML before cache hydration (the label).
+  - `id`: the heading's id if it is a `Target` (unique, valid CSS identifier);
+    `None` otherwise.
 
-* A file containing `<filetoc ref="id">` is a dependent of `id`, as with
-  `<xref>`, including when that file defines `id` itself. The hydrated list is
-  not an input: the file is outdated only when the defining file's stored
-  heading sequence or a listed heading's pre-hydration inner HTML changed.
+  A `HeadingEntry` with an `id` is backed by a `Target` in the file's `targets`
+  map (keyed by that id); the `Target` stores the same `inner_html`. A
+  `HeadingEntry` without an `id` has no entry in the `targets` map and no entry
+  in the global `ids` map — it cannot be referenced by `<xref>` or other
+  filetocs. Filetoc hydration reads the `HeadingEntry` sequence from the file
+  that defines `ref`. It depends only on that sequence (level, inner_html, and
+  id fields, all layer 1); it does not depend on `<xref>` or fragment hydration.
+
+* A file containing `<filetoc ref="id">` is a dependent of the `ref` id and of
+  the id of every `Target` heading in the tree under `ref` — not just the
+  referenced heading itself, but all nested `Target` headings. When any of those ids is
+  defined, deleted, moves to another file, or has its inner HTML changed, the
+  file containing the `<filetoc>` is outdated. Additionally, any change to the
+  `HeadingEntry` sequence of the file that defines `ref` (a heading added,
+  removed, reordered, or changed in level or inner HTML, whether or not it has
+  an id) also outdates the dependent file. This includes when that file defines
+  `id` itself. The hydrated list content is not an input to the dependency
+  check.
 
 Non-goals: collapsing headings; assigning ids to headings that lack them;
 building a TOC of a whole file with no `ref`; replacing `toc.md` / the

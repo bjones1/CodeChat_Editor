@@ -3,7 +3,7 @@ Filetoc specification reviews
 
 Each round prompted an LLM with `Review the section named "Filetoc" in server/src/processing/cache-spec.md`. Strikethrough indicates LLM output that I deemed incorrect or irrelevant. The LLM did not edit the specification in the same step as the review.
 
-Round 1 used Grok 4.6. Round 2 used Grok 4.6. Rounds 3–5 used Grok 4.7.
+Round 1 used Grok 4.6. Round 2 used Grok 4.6. Final rounds F1-F2 used Claude Sonnet 4.6. Rounds 3–5 used Grok 4.7.
 
 | Round | Findings | Main changes made |
 | ----- | -------- | ----------------- |
@@ -12,6 +12,8 @@ Round 1 used Grok 4.6. Round 2 used Grok 4.6. Rounds 3–5 used Grok 4.7.
 | 3     | 4        | Same href form as xref (including `#id` in the same file); error keeps `ref` and dehydration still restores the empty tag; a filetoc in the defining file is outdated only on layer-1 heading data |
 | 4     | 3        | Empty `ref` is an error; a gather heading is one TOC entry whose label is inner HTML, not the fragment list; drop the empty Implementation heading |
 | 5     | 1        | Non-goals sentence points at the literate heading added when the tag is coded |
+| F1    | 3        | Example 1 shows source heading explicitly; HeadingEntry::id says None; dependency bullet says the `ref` id |
+| F2    | 0        | No actionable findings |
 
 Round 1
 -------
@@ -93,3 +95,35 @@ Numbered findings:
 ~~2. Nest skipped non-Target headings by their level anyway.~~ They already end the tree by level and are omitted from the list; entries nest by the previous list entry.
 
 ~~3. Make `<filetoc>` a Target when it has an id.~~ It is never a Target; an `id` on it is stripped.
+
+Final Round F1 (Alinur, final submission)
+------------------------------------------
+
+Model: **Claude Sonnet 4.6**. Prompt: `Review the section named "Filetoc" in server/src/processing/cache-spec.md`.
+
+Numbered findings:
+
+1. Example 1 showed <filetoc ref="sec"> without showing what heading defines sec, leaving the source context implicit. **Applied:** example description now reads "when sec is defined as <h2 id="sec">Section title</h2>".
+
+2. HeadingEntry::id described as "absent otherwise" — imprecise for a Rust field that is Option<String>. **Applied:** changed to "None otherwise".
+
+3. Dependency bullet used bare "id" ("is a dependent of the `ref` id"), which could be confused with the HTML id attribute rather than the value of the `ref` attribute. **Applied:** changed to "is a dependent of the `ref` id".
+
+~~4. Nesting bullet "closes that ancestor's nested list before being placed" is ambiguous.~~ The example immediately below clarifies this; the wording is acceptable.
+
+~~5. Non-goal placeholder "literate implementation heading added when coded" should now be replaced with an <xref>.~~ Requires running CodeChat Editor to auto-assign fragment ids; acceptable as-is.
+
+Final Round F2 (Alinur, final submission)
+------------------------------------------
+
+Model: **Claude Sonnet 4.6**. Prompt: `Review the section named "Filetoc" in server/src/processing/cache-spec.md`.
+
+Numbered findings:
+
+~~1. Nesting prose still says "closes that ancestor's nested list before being placed" which could imply placement outside everything.~~ The adjacent example (<h1> -> <h3> -> <h2>) makes the behaviour unambiguous; no change needed.
+
+~~2. "all layer 1" in the HeadingEntry paragraph is unexplained for a first-time reader of this section.~~ The phrase is used consistently across the full spec; acceptable.
+
+~~3. The non-goal note about literate heading still present.~~ Intentional; requires CodeChat Editor to generate fragment ids.
+
+No actionable findings. Section is consistent with Jones' five Dec 10 comments.
