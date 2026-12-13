@@ -33,7 +33,6 @@ use std::{
     io,
     net::SocketAddr,
     path::{self, Component, MAIN_SEPARATOR_STR, Path, PathBuf, Prefix},
-    str::FromStr,
     string::FromUtf8Error,
     sync::{Arc, LazyLock, Mutex},
     time::Duration,
@@ -585,23 +584,14 @@ pub fn set_root_path(
 // (`ide::vscode::tests` and the `tests/overall` integration tests). Not
 // `#[cfg(test)]`-gated: integration tests under `tests/` link this crate as a
 // normal (non-`--test`) dependency, so a `#[cfg(test)]` item wouldn't be
-// visible to them. All these test binaries are built under the workspace's
-// shared `target/debug/deps/...`, which sits directly in the repository root,
-// or one directory deeper still under `cargo llvm-cov`.
+// visible to them. Cargo and nextest set the package directory even when
+// running a test binary in a separate build cache or coverage directory.
 #[must_use]
 pub fn test_root_path() -> PathBuf {
-    let exe_dir = env::current_exe()
-        .expect("Unable to determine path to current executable.")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("Unable to find directory name containing the current executable.")
-        .to_path_buf();
-    let exe_dir = if cfg!(coverage) {
-        exe_dir.join("..")
-    } else {
-        exe_dir
-    };
-    // `deps` -> `debug` -> `target` -> the repository root.
-    exe_dir.join("../../..")
+        .expect("The server package is inside the workspace.")
+        .to_path_buf()
 }
 
 // Webserver functionality
@@ -1981,35 +1971,19 @@ pub enum TryCanonicalizeError {
 // 2. If the file exists and if this is Windows, correct case based on the
 //    actual file's naming (even though the filesystem is case-insensitive; this
 //    makes comparisons in the TypeScript simpler).
-pub fn try_canonicalize(file_path: &str) -> Result<PathBuf, TryCanonicalizeError> {
-    match PathBuf::from_str(file_path) {
-        Err(err) => Err(TryCanonicalizeError::ParseFailure {
-            file_path: file_path.to_string(),
-            error: err.to_string(),
-        }),
-        Ok(path_buf) => match canonicalize(&path_buf) {
-            Ok(p) => Ok(p),
-            // [Canonicalize](https://doc.rust-lang.org/stable/std/fs/fn.canonicalize.html#errors)
-            // fails if the path doesn't exist. For unsaved files, this is
-            // expected; in this case, we can't correct case based on the actual
-            // file's naming. If the path isn't already absolute, don't make it
-            // absolute, since a newly-created, unsaved file (in at least
-            // VSCode) doesn't have specific path/location in the filesystem;
-            // assuming a path by making it absolute causes the IDE to not
-            // recognize the file name with this assume absolute location. On
-            // the other hand, if the path is already absolute, then call
-            // `absolute` to clean up forward vs. backward slashes.
-            Err(_) => {
-                if path_buf.is_absolute() {
-                    match path::absolute(&path_buf) {
-                        Err(err) => Err(TryCanonicalizeError::CannotAbsolute(err)),
-                        Ok(p) => Ok(p),
-                    }
-                } else {
-                    Ok(path_buf)
-                }
-            }
-        },
+pub fn try_canonicalize(
+    // Local file name sent by the editor, including unsaved buffer names.
+    file_path: &str,
+    // The canonical path or the best available spelling for an unsaved file.
+) -> Result<PathBuf, TryCanonicalizeError> {
+    let path_buf = PathBuf::from(file_path);
+    match canonicalize(&path_buf) {
+        Ok(p) => Ok(p),
+        // Unsaved files have no canonical path. Normalize separators for
+        // absolute paths and retain relative names so the IDE can match them
+        // to its unsaved buffers.
+        Err(_) if path_buf.is_absolute() => Ok(path::absolute(path_buf)?),
+        Err(_) => Ok(path_buf),
     }
 }
 
