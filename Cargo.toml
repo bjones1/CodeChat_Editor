@@ -66,6 +66,18 @@ version = "0.3.3"
 # Shared dependencies
 # -------------------
 [workspace.dependencies]
+# Both HTTP entry points use the same Actix Web 4.19 defaults except for
+# cookies. Neither uses the cookie API, which pulls in cookie 0.16.
+actix-web = { version = "4.19", default-features = false, features = [
+    "macros",
+    "compress-brotli",
+    "compress-gzip",
+    "compress-zstd",
+    "http2",
+    "unicode",
+    "compat",
+    "ws",
+] }
 codechat-editor-server = { path = "server" }
 # `log`'s `release_max_level_warn` feature compiles out `info!` and below, but
 # only where `debug_assertions` is off -- `STATIC_MAX_LEVEL` is a `match

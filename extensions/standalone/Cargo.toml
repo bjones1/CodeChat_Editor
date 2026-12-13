@@ -52,7 +52,7 @@ windows = { version = "0.62", features = ["Win32_Storage_FileSystem"] }
 # ### All-platform dependencies
 [dependencies]
 actix-rt = "2.9.0"
-actix-web = "4"
+actix-web.workspace = true
 clap = { version = "4", features = ["derive"] }
 codechat-editor-server.workspace = true
 dunce = "1.0.5"
