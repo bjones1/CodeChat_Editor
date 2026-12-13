@@ -60,6 +60,7 @@ import { ResultErrTypes } from "../../../client/src/rust-types/ResultErrTypes.js
 import {
     CaptureActivityEffect,
     CaptureActivityKind,
+    CaptureActivityObservation,
     createCaptureActivityState,
     stopCaptureActivity,
     transitionCaptureActivity,
@@ -88,8 +89,9 @@ enum CodeChatEditorClientLocation {
     browser,
 }
 
-// Create a unique session ID for logging
-const CAPTURE_SESSION_ID = crypto.randomUUID();
+// Keep each participant's event stream separate on shared workstations.
+let captureSessionId = crypto.randomUUID();
+let captureParticipantId: string | undefined;
 
 // True on Windows, false on OS X / Linux.
 const is_windows = process.platform === "win32";
@@ -374,6 +376,9 @@ let captureActivityState = createCaptureActivityState();
 // their async sends so activity, save, run, and compile rows stay in causal
 // order and rejected sends are always handled.
 let captureEventQueue: Promise<void> = Promise.resolve();
+// An opt-out invalidates pending activity, even if recording resumes before
+// the bridge finishes a previous send.
+let captureGeneration = 0;
 
 function optionalString(value: unknown): string | undefined {
     return typeof value === "string" && value.trim().length > 0
@@ -674,20 +679,18 @@ function hashText(value: string): string {
 }
 
 function buildFileFields(
+    // Local file identity, passed only to Rust for hashing.
     filePath: string | undefined,
+    // The language at observation time, even if the editor has since closed.
+    languageId?: string,
+    // A focus loss has neither a file nor a language.
 ): Pick<CaptureEventWire, "file_path" | "language_id"> {
-    if (filePath === undefined) {
-        return {
-            language_id: vscode.window.activeTextEditor?.document.languageId,
-        };
-    }
-    const document = get_document(filePath);
-    return {
-        // Send the path only to the local Rust server so it can apply the same
-        // privacy-preserving hash rule used by server-generated capture events.
-        file_path: filePath,
-        language_id: document?.languageId,
-    };
+    return filePath === undefined
+        ? {}
+        : {
+              file_path: filePath,
+              language_id: languageId ?? get_document(filePath)?.languageId,
+          };
 }
 
 function captureLog(message: string): void {
@@ -843,6 +846,14 @@ async function applyCaptureServiceStatus(
     tokenHash: string,
     serviceBaseUrl: string,
 ): Promise<void> {
+    if (
+        extensionCaptureSessionStarted &&
+        captureParticipantId !== status.participant_id
+    ) {
+        await endExtensionCaptureSession(undefined, "participant_changed", {
+            controlOnly: true,
+        });
+    }
     captureTokenRuntimeState = {
         tokenStatus: status.capture_enabled ? "accepted" : "capture_disabled",
         participantId: status.participant_id,
@@ -1192,6 +1203,12 @@ async function refreshCaptureTokenStateInner(
 }
 
 interface CaptureSendOptions {
+    // Activity collected before a pause or token change cannot be replayed.
+    generation?: number;
+    // All rows from a single observation share the same instant, even if an
+    // earlier send delays delivery to the local server.
+    observedAtMs?: number;
+    languageId?: string;
     // Permit audit/control events even when normal capture is paused or waiting
     // for consent.
     ignoreCaptureSettings?: boolean;
@@ -1212,6 +1229,12 @@ async function sendCaptureEvent(
     data: CaptureEventData = {},
     options: CaptureSendOptions = {},
 ): Promise<void> {
+    if (
+        options.generation !== undefined &&
+        options.generation !== captureGeneration
+    ) {
+        return;
+    }
     const settings = loadStudySettings();
     const disabledReason = captureDisabledReason(settings);
     // User activity events stop here unless both consent and recording are on.
@@ -1236,23 +1259,30 @@ async function sendCaptureEvent(
         );
         return;
     }
-    const fileFields = buildFileFields(filePath);
-    // The server uses `capture_active` to decide whether it may generate
-    // classified write_doc/write_code rows from translated edits.
+    if (!options.controlOnly && participantId !== captureParticipantId) {
+        captureSessionId = crypto.randomUUID();
+        captureParticipantId = participantId;
+        captureSequenceNumber = 0;
+    }
+    const observedAt = new Date(options.observedAtMs ?? Date.now());
+    const fileFields = buildFileFields(filePath, options.languageId);
+    // Ending a documentation segment leaves the outer recording running.
+    // Translation can deliver an edit before the next focus message.
     const captureActive =
         options.captureActive ??
-        (eventType !== "session_end" &&
+        ((eventType !== "session_end" || data.mode === "doc") &&
             captureSettingsState(settings) === "recording");
     const payload: CaptureEventWire = {
         event_id: crypto.randomUUID(),
         sequence_number: BigInt(++captureSequenceNumber),
         schema_version: CAPTURE_SCHEMA_VERSION,
         user_id: participantId,
-        session_id: CAPTURE_SESSION_ID,
+        session_id: captureSessionId,
         event_source: CAPTURE_EVENT_SOURCE,
         ...fileFields,
         event_type: eventType,
-        client_tz_offset_min: new Date().getTimezoneOffset(),
+        client_event_time: observedAt.toISOString(),
+        client_tz_offset_min: observedAt.getTimezoneOffset(),
         data: {
             ...data,
             capture_active: captureActive,
@@ -1532,61 +1562,46 @@ async function sendCaptureSettingsChangedEvent(
 }
 
 async function reconcileCaptureSettings(
+    // The command or settings UI responsible for this transition.
     changedBy: string = "settings_ui",
+    // A command may have a snapshot from before activation finished.
     previousSettings?: StudySettings,
+    // Resolve after the audit and session transition have been delivered.
 ): Promise<void> {
     const active = vscode.window.activeTextEditor;
     const filePath = active?.document.fileName;
     const settings = loadStudySettings();
-    // The first reconciliation after activation uses the snapshot captured at
-    // activation; command callers may also provide the pre-change snapshot.
     const previous = lastCaptureSettings ?? previousSettings;
-
-    // Commands update settings and VS Code then fires a configuration event.
-    // This guard keeps the capture audit trail to one row per actual transition.
+    const recording = captureSettingsState(settings) === "recording";
     if (
-        lastCaptureSettings !== undefined &&
-        captureSettingsEqual(lastCaptureSettings, settings)
+        previous &&
+        captureSettingsEqual(previous, settings) &&
+        extensionCaptureSessionStarted === (recording && captureTransportReady)
     ) {
         await refreshCaptureStatus();
         return;
     }
 
-    // Write the audit row before changing the server active flag, so turning
-    // capture off records the transition but not any later edit events.
-    if (previous !== undefined) {
-        await sendCaptureSettingsChangedEvent(
-            previous,
-            settings,
-            changedBy,
-            filePath,
-        );
-    }
-
-    const updatedSettings = loadStudySettings();
-    // Recording starts only when both checkboxes are on.
-    if (captureSettingsState(updatedSettings) === "recording") {
-        await startExtensionCaptureSession(vscode.window.activeTextEditor);
-    } else if (
-        // If capture was active before this transition, send a control-only stop
-        // so the Rust translation layer stops emitting write_doc/write_code
-        // events from stale context.
-        extensionCaptureSessionStarted ||
-        (previous !== undefined &&
-            captureSettingsState(previous) === "recording")
-    ) {
-        await endExtensionCaptureSession(filePath, changedBy, {
-            controlOnly: true,
-        });
-    } else {
-        // A stop-control is harmless when a server is present and keeps the
-        // server context inactive after settings-only transitions.
-        await sendCaptureStopControl(filePath, changedBy);
-    }
-
-    // Refresh the dedupe snapshot after any participant ID generation or audit
-    // send that may have touched settings.
-    lastCaptureSettings = loadStudySettings();
+    // Commit the snapshot and change local state before yielding. A second
+    // command may arrive while the first audit or stop is still in flight.
+    // The audit immediately signals opt-out to translated writes in Rust.
+    lastCaptureSettings = settings;
+    const audit = previous
+        ? sendCaptureSettingsChangedEvent(
+              previous,
+              settings,
+              changedBy,
+              filePath,
+          )
+        : undefined;
+    const transition = recording
+        ? startExtensionCaptureSession(active)
+        : extensionCaptureSessionStarted
+          ? endExtensionCaptureSession(filePath, changedBy, {
+                controlOnly: true,
+            })
+          : sendCaptureStopControl(filePath, changedBy);
+    await Promise.all([audit, transition]);
     await refreshCaptureStatus();
 }
 
@@ -1624,6 +1639,14 @@ async function enterCaptureToken(): Promise<void> {
         if (!(await captureTokenOperationStillCurrent(operationSnapshot))) {
             return;
         }
+        // Stop the previous identity before replacing its credentials. The
+        // same editor may remain active throughout token verification.
+        await endExtensionCaptureSession(undefined, "token_replaced", {
+            controlOnly: true,
+        });
+        if (!captureTokenOperationSnapshotIsCurrent(operationSnapshot)) {
+            return;
+        }
         await storeCaptureToken(tokenText);
         if (!(await captureTokenOperationStillCurrent(operationSnapshot))) {
             return;
@@ -1654,6 +1677,12 @@ async function clearCaptureToken(): Promise<void> {
     // token state.
     await enqueueCaptureTokenOperation(async () => {
         if (!(await captureTokenOperationStillCurrent(operationSnapshot))) {
+            return;
+        }
+        await endExtensionCaptureSession(undefined, "token_cleared", {
+            controlOnly: true,
+        });
+        if (!captureTokenOperationSnapshotIsCurrent(operationSnapshot)) {
             return;
         }
         await deleteStoredCaptureToken();
@@ -1777,16 +1806,16 @@ async function showCaptureStatus(): Promise<void> {
 }
 
 async function recordStudyLifecycleEvent(
+    // Explicit study action selected by the user.
     eventType: CaptureEventType,
+    // Wait for earlier focus observations before completing this command.
 ): Promise<void> {
-    if (!captureIsRecording()) {
-        return;
-    }
     const active = vscode.window.activeTextEditor;
-    await sendCaptureEvent(eventType, active?.document.fileName, {
+    queueCaptureEvent(eventType, active?.document.fileName, {
         command: eventType,
         languageId: active?.document.languageId,
     });
+    await captureEventQueue;
 }
 
 function reflectionPromptText(languageId: string, prompt: string): string {
@@ -1830,61 +1859,84 @@ async function insertReflectionPrompt(): Promise<void> {
             reflectionPromptText(editor.document.languageId, prompt),
         ),
     );
-    await sendCaptureEvent(
-        "reflection_prompt_inserted",
-        editor.document.fileName,
-        {
-            prompt_hash: hashText(prompt),
-            prompt_length: prompt.length,
-            languageId: editor.document.languageId,
-        },
-    );
+    queueCaptureEvent("reflection_prompt_inserted", editor.document.fileName, {
+        prompt_hash: hashText(prompt),
+        prompt_length: prompt.length,
+        languageId: editor.document.languageId,
+    });
+    await captureEventQueue;
 }
 
-async function startExtensionCaptureSession(editor?: TextEditor) {
-    if (extensionCaptureSessionStarted) {
+async function startExtensionCaptureSession(
+    // The editor active when the transport or recording becomes ready.
+    editor?: TextEditor,
+    // Resolve after the opening rows have been sent in order.
+): Promise<void> {
+    if (
+        extensionCaptureSessionStarted ||
+        !captureTransportReady ||
+        !captureIsRecording()
+    ) {
         return;
     }
-    if (!captureIsRecording()) {
-        return;
-    }
-    await captureEventQueue;
-    // Mark this before sending so recursive status refreshes do not emit a
-    // second session_start for the same extension session.
+    const observedAtMs = Date.now();
     extensionCaptureSessionStarted = true;
     captureActivityState = createCaptureActivityState();
-    await sendCaptureEvent("session_start", editor?.document.fileName, {
-        mode: "vscode_extension",
-    });
+    queueCaptureEvent(
+        "session_start",
+        editor?.document.fileName,
+        {
+            mode: "vscode_extension",
+        },
+        observedAtMs,
+    );
     if (editor !== undefined) {
-        await noteActiveEditorFocus(editor, "capture_started");
+        observeActivity(editor, "capture_started", observedAtMs);
     }
+    await captureEventQueue;
 }
 
 async function endExtensionCaptureSession(
+    // The editor at shutdown, which may differ from the timed document.
     filePath: string | undefined,
+    // Reason for ending the outer recording.
     closedBy: string,
+    // A pause or opt-out must not generate a final activity row.
     options: { controlOnly?: boolean } = {},
+    // Drain the queue before the caller closes the transport.
 ): Promise<void> {
     if (!extensionCaptureSessionStarted) {
+        await captureEventQueue;
         return;
+    }
+    extensionCaptureSessionStarted = false;
+    const observedAtMs = Date.now();
+    const stopped = stopCaptureActivity(
+        captureActivityState,
+        observedAtMs,
+        closedBy,
+    );
+    captureActivityState = stopped.state;
+    if (options.controlOnly) {
+        captureGeneration++;
+        queueCaptureOperation("stop", () =>
+            sendCaptureStopControl(filePath, closedBy),
+        );
+    } else {
+        queueActivityEffects(stopped.effects, observedAtMs);
+        queueCaptureOperation("session end", () =>
+            sendCaptureEvent(
+                "session_end",
+                filePath,
+                {
+                    mode: "vscode_extension",
+                    closed_by: closedBy,
+                },
+                { observedAtMs },
+            ),
+        );
     }
     await captureEventQueue;
-    if (options.controlOnly) {
-        // Consent/recording changes must stop server-side write classification
-        // without inserting a synthetic session_end row after the user opted
-        // out or paused recording.
-        captureActivityState = createCaptureActivityState();
-        await sendCaptureStopControl(filePath, closedBy);
-        extensionCaptureSessionStarted = false;
-        return;
-    }
-    await closeCaptureActivity(closedBy);
-    await sendCaptureEvent("session_end", filePath, {
-        mode: "vscode_extension",
-        closed_by: closedBy,
-    });
-    extensionCaptureSessionStarted = false;
 }
 
 async function sendCaptureStopControl(
@@ -1919,125 +1971,110 @@ function captureFileKey(filePath: string | undefined): string | undefined {
     return is_windows ? filePath.toUpperCase() : filePath;
 }
 
-async function emitCaptureActivityEffects(
+function queueActivityEffects(
+    // Materialize each transition synchronously. Only delivery waits.
     effects: CaptureActivityEffect[],
-): Promise<void> {
-    for (const effect of effects) {
-        switch (effect.type) {
-            case "file_focus_changed":
-                await sendCaptureEvent("file_focus_changed", effect.filePath, {
-                    reason: effect.reason,
-                    from_activity: effect.from,
-                    to_activity: effect.to,
-                    focused: effect.filePath !== undefined,
-                    file_changed: effect.fileChanged,
-                    editor_group_changed: effect.editorGroupChanged,
-                    editor_group_id: effect.editorGroupId ?? null,
-                    previous_editor_group_id:
-                        effect.previousEditorGroupId ?? null,
+    // Time shared by the closing segment, focus, and opening segment.
+    observedAtMs: number,
+    // The new editor's language. A closing segment retains its own.
+    languageId?: string,
+): void {
+    if (effects.length === 0) return;
+    const generation = captureGeneration;
+    queueCaptureOperation("activity", async () => {
+        for (const effect of effects) {
+            const send = (type: CaptureEventType, data: CaptureEventData) =>
+                sendCaptureEvent(type, effect.filePath, data, {
+                    generation,
+                    observedAtMs,
+                    languageId:
+                        effect.type === "doc_session_ended"
+                            ? effect.languageId
+                            : languageId,
                 });
-                break;
-            case "switch_pane":
-                await sendCaptureEvent("switch_pane", effect.filePath, {
-                    from: effect.from,
-                    to: effect.to,
-                });
-                break;
-            case "doc_session_started":
-                await sendCaptureEvent("session_start", effect.filePath, {
-                    mode: "doc",
-                    activity_episode_id: effect.episodeId,
-                    segment_index: effect.segmentIndex,
-                    started_by: effect.startedBy,
-                });
-                break;
-            case "doc_session_ended":
-                await sendCaptureEvent("doc_session", effect.filePath, {
-                    duration_ms: effect.durationMs,
-                    duration_seconds: effect.durationMs / 1000.0,
-                    closed_by: effect.closedBy,
-                    activity_episode_id: effect.episodeId,
-                    segment_index: effect.segmentIndex,
-                });
-                await sendCaptureEvent("session_end", effect.filePath, {
-                    mode: "doc",
-                    closed_by: effect.closedBy,
-                    activity_episode_id: effect.episodeId,
-                    segment_index: effect.segmentIndex,
-                });
-                break;
+            switch (effect.type) {
+                case "file_focus_changed":
+                    await send("file_focus_changed", {
+                        reason: effect.reason,
+                        from_activity: effect.from,
+                        to_activity: effect.to,
+                        focused: effect.filePath !== undefined,
+                        file_changed: effect.fileChanged,
+                        editor_group_changed: effect.editorGroupChanged,
+                        editor_group_id: effect.editorGroupId ?? null,
+                        previous_editor_group_id:
+                            effect.previousEditorGroupId ?? null,
+                    });
+                    break;
+                case "switch_pane":
+                    await send("switch_pane", {
+                        from: effect.from,
+                        to: effect.to,
+                    });
+                    break;
+                case "doc_session_started":
+                    await send("session_start", {
+                        mode: "doc",
+                        activity_episode_id: effect.episodeId,
+                        segment_index: effect.segmentIndex,
+                        started_by: effect.startedBy,
+                    });
+                    break;
+                case "doc_session_ended":
+                    await send("doc_session", {
+                        duration_ms: effect.durationMs,
+                        duration_seconds: effect.durationMs / 1000.0,
+                        closed_by: effect.closedBy,
+                        activity_episode_id: effect.episodeId,
+                        segment_index: effect.segmentIndex,
+                    });
+                    await send("session_end", {
+                        mode: "doc",
+                        closed_by: effect.closedBy,
+                        activity_episode_id: effect.episodeId,
+                        segment_index: effect.segmentIndex,
+                    });
+                    break;
+            }
         }
-    }
+    });
 }
 
-async function applyCaptureActivityObservation(
-    kind: CaptureActivityKind,
-    filePath: string | undefined,
-    focusChanged: boolean,
-    focusReason?: string,
-    editorGroupId?: number,
-): Promise<void> {
+// The editor and its selection are mutable. Read them in the VS Code callback
+// so that delayed sends cannot change file attribution or segment durations.
+function observeActivity(
+    // Undefined while a non-text surface has focus.
+    editor: TextEditor | undefined,
+    // Source of the transition, including implicit changes detected on edits.
+    focusReason: string,
+    // Snapshot the clock before classification or asynchronous delivery.
+    nowMs = Date.now(),
+    // Edits and selections supply the actual position of the event.
+    position = editor?.selection.active,
+    // A view-column event carries its own updated column.
+    editorGroupId = editor?.viewColumn,
+): void {
+    if (!extensionCaptureSessionStarted || !captureIsRecording()) return;
+    const filePath = editor?.document.fileName;
+    const observation: CaptureActivityObservation = {
+        nowMs,
+        kind:
+            editor && position
+                ? classifyAtPosition(editor.document, position)
+                : "other",
+        filePath,
+        fileKey: captureFileKey(filePath),
+        languageId: editor?.document.languageId,
+        editorGroupId,
+        focusReason,
+    };
     const transition = transitionCaptureActivity(
         captureActivityState,
-        {
-            nowMs: Date.now(),
-            kind,
-            filePath,
-            fileKey: captureFileKey(filePath),
-            editorGroupId,
-            focusChanged,
-            focusReason,
-        },
+        observation,
         crypto.randomUUID,
     );
     captureActivityState = transition.state;
-    await emitCaptureActivityEffects(transition.effects);
-}
-
-async function noteActiveEditorFocus(
-    editor: TextEditor | undefined,
-    reason: string,
-): Promise<void> {
-    if (editor === undefined) {
-        await applyCaptureActivityObservation("other", undefined, true, reason);
-        return;
-    }
-    await applyCaptureActivityObservation(
-        classifyAtPosition(editor.document, editor.selection.active),
-        editor.document.fileName,
-        true,
-        reason,
-        editor.viewColumn,
-    );
-}
-
-// Update activity state within the already-focused file. Server-side write
-// events still provide the precise CodeChat doc-block classification.
-async function noteActivity(
-    kind: CaptureActivityKind,
-    filePath: string,
-): Promise<void> {
-    const fileKey = captureFileKey(filePath);
-    const implicitFocusChange = captureActivityState.focusedFileKey !== fileKey;
-    await applyCaptureActivityObservation(
-        kind,
-        filePath,
-        implicitFocusChange,
-        implicitFocusChange ? "activity_observed" : undefined,
-        implicitFocusChange
-            ? vscode.window.activeTextEditor?.viewColumn
-            : undefined,
-    );
-}
-
-async function closeCaptureActivity(closedBy: string): Promise<void> {
-    const transition = stopCaptureActivity(
-        captureActivityState,
-        Date.now(),
-        closedBy,
-    );
-    captureActivityState = transition.state;
-    await emitCaptureActivityEffects(transition.effects);
+    queueActivityEffects(transition.effects, nowMs, observation.languageId);
 }
 
 function queueCaptureOperation(
@@ -2057,29 +2094,26 @@ function queueCaptureOperation(
     );
 }
 
-function queueActivityCapture(
-    kind: CaptureActivityKind,
-    filePath: string,
-): void {
-    queueCaptureOperation("activity", () => noteActivity(kind, filePath));
-}
-
-function queueActiveEditorFocusCapture(
-    editor: TextEditor | undefined,
-    reason: string,
-): void {
-    queueCaptureOperation("file focus", () =>
-        noteActiveEditorFocus(editor, reason),
-    );
-}
-
 function queueCaptureEvent(
+    // A listener can receive another event while a prior send is pending.
     eventType: CaptureEventType,
+    // The file at the time of the event.
     filePath?: string,
+    // Metadata from the originating VS Code callback.
     data: CaptureEventData = {},
+    // The session start shares its timestamp with the initial focus.
+    observedAtMs = Date.now(),
 ): void {
+    if (!extensionCaptureSessionStarted || !captureIsRecording()) return;
+    const generation = captureGeneration;
+    const languageId =
+        filePath === undefined ? undefined : get_document(filePath)?.languageId;
     queueCaptureOperation(eventType, () =>
-        sendCaptureEvent(eventType, filePath, data),
+        sendCaptureEvent(eventType, filePath, data, {
+            generation,
+            observedAtMs,
+            languageId,
+        }),
     );
 }
 
@@ -2166,6 +2200,23 @@ export const activate = (context: vscode.ExtensionContext) => {
         vscode.workspace.onDidChangeConfiguration((event) => {
             if (event.affectsConfiguration("CodeChatEditor.Capture")) {
                 runCaptureTask("capture settings reconciliation", async () => {
+                    // Consent withdrawal must not wait for a network request.
+                    if (!loadStudySettings().consentEnabled) {
+                        await reconcileCaptureSettings("settings_ui");
+                    }
+                    if (
+                        event.affectsConfiguration(
+                            "CodeChatEditor.Capture.ServiceBaseUrl",
+                        )
+                    ) {
+                        await endExtensionCaptureSession(
+                            undefined,
+                            "service_changed",
+                            {
+                                controlOnly: true,
+                            },
+                        );
+                    }
                     await refreshCaptureTokenState();
                     await reconcileCaptureSettings("settings_ui");
                 });
@@ -2269,67 +2320,55 @@ export const activate = (context: vscode.ExtensionContext) => {
                                 }, ${format_struct(event.contentChanges)}.`,
                             );
 
-                            // CAPTURE: update session/switch state. The server
-                            // classifies write_* events after parsing.
-                            if (
-                                captureIsRecording() &&
-                                vscode.window.activeTextEditor?.document ===
-                                    event.document
-                            ) {
-                                const doc = event.document;
-                                const firstChange = event.contentChanges[0];
-                                const pos = firstChange.range.start;
-                                const kind = classifyAtPosition(doc, pos);
-
-                                const filePath = doc.fileName;
-                                // Update our notion of current activity + doc
-                                // session.
-                                queueActivityCapture(kind, filePath);
+                            const editor = vscode.window.activeTextEditor;
+                            if (editor?.document === event.document) {
+                                observeActivity(
+                                    editor,
+                                    "activity_observed",
+                                    Date.now(),
+                                    event.contentChanges[0].range.start,
+                                );
                             }
 
                             send_update(true);
                         }),
                     );
 
-                    // Render when the active editor changes.
+                    // Rendering coalesces quick changes. Capture must see every
+                    // transition, even when the preview still shows this file.
                     context.subscriptions.push(
-                        vscode.window.onDidChangeActiveTextEditor((event) => {
-                            // Losing text-editor focus closes any active
-                            // file-bound documentation segment instead of
-                            // allowing its duration to continue indefinitely.
-                            if (event === undefined) {
-                                if (captureIsRecording()) {
-                                    queueActiveEditorFocusCapture(
-                                        undefined,
-                                        "no_active_text_editor",
-                                    );
-                                }
-                                return;
-                            }
+                        vscode.window.onDidChangeActiveTextEditor((editor) => {
+                            observeActivity(
+                                editor,
+                                editor === undefined
+                                    ? "no_active_text_editor"
+                                    : ignore_active_editor_change
+                                      ? "codechat_navigation"
+                                      : "active_editor_changed",
+                            );
+                            if (editor === undefined) return;
                             if (ignore_active_editor_change) {
                                 ignore_active_editor_change = false;
                                 return;
                             }
-                            // Skip an update if we've already sent a
-                            // `CurrentFile` for this editor.
-                            if (
-                                current_editor ===
-                                vscode.window.activeTextEditor
-                            ) {
-                                return;
-                            }
-
-                            // CAPTURE: log the active file/group transition and
-                            // update file-correct activity segments.
-                            if (captureIsRecording()) {
-                                queueActiveEditorFocusCapture(
-                                    event,
-                                    "active_editor_changed",
-                                );
-                            }
-
-                            send_update(true);
+                            if (current_editor !== editor) send_update(true);
                         }),
+                        vscode.window.onDidChangeTextEditorViewColumn(
+                            (event) => {
+                                if (
+                                    event.textEditor ===
+                                    vscode.window.activeTextEditor
+                                ) {
+                                    observeActivity(
+                                        event.textEditor,
+                                        "editor_group_changed",
+                                        Date.now(),
+                                        event.textEditor.selection.active,
+                                        event.viewColumn,
+                                    );
+                                }
+                            },
+                        ),
                     );
 
                     context.subscriptions.push(
@@ -2344,20 +2383,16 @@ export const activate = (context: vscode.ExtensionContext) => {
                                     "CodeChat Editor extension: sending updated cursor/scroll position.",
                                 );
 
-                                // CAPTURE: treat a selection change as "activity"
-                                // in this document.
                                 if (
-                                    captureIsRecording() &&
                                     vscode.window.activeTextEditor ===
-                                        event.textEditor
+                                    event.textEditor
                                 ) {
-                                    const doc = event.textEditor.document;
-                                    const pos =
-                                        event.selections?.[0]?.active ??
-                                        event.textEditor.selection.active;
-                                    const kind = classifyAtPosition(doc, pos);
-                                    const filePath = doc.fileName;
-                                    queueActivityCapture(kind, filePath);
+                                    observeActivity(
+                                        event.textEditor,
+                                        "activity_observed",
+                                        Date.now(),
+                                        event.selections[0]?.active,
+                                    );
                                 }
 
                                 send_update(false);
@@ -2771,14 +2806,23 @@ export const activate = (context: vscode.ExtensionContext) => {
                                     continue;
                                 }
                                 ignore_active_editor_change = true;
-                                current_editor =
-                                    await vscode.window.showTextDocument(
-                                        document,
-                                        current_editor?.viewColumn,
-                                    );
-                                ignore_active_editor_change = false;
-                                if (captureIsRecording()) {
-                                    queueActiveEditorFocusCapture(
+                                try {
+                                    current_editor =
+                                        await vscode.window.showTextDocument(
+                                            document,
+                                            current_editor?.viewColumn,
+                                        );
+                                } finally {
+                                    ignore_active_editor_change = false;
+                                }
+                                // showTextDocument may resolve without an editor
+                                // change. Avoid replaying a stale navigation if
+                                // the user already moved elsewhere.
+                                if (
+                                    current_editor ===
+                                    vscode.window.activeTextEditor
+                                ) {
+                                    observeActivity(
                                         current_editor,
                                         "codechat_navigation",
                                     );

@@ -1,13 +1,33 @@
-// Copyright (C) 2026 Bryan A. Jones.
+// The CodeChat Editor, a word processor for software developers.<br>Copyright
+// (C) 2024-2026 Bryan A. Jones.
 //
-// This file is part of the CodeChat Editor.
+// This file is part of the CodeChat Editor. The CodeChat Editor is free
+// software: you can redistribute it and/or modify it under the terms of the GNU
+// General Public License as published by the Free Software Foundation, either
+// version 3 of the License, or (at your option) any later version of the GNU
+// General Public License.
+//
+// The CodeChat Editor is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+// FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// the CodeChat Editor. If not, see
+// [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
+//
+// `capture-activity.ts` -- Track file focus and documentation episodes
+// ====================================================================
+//
+// Observations contain only values captured in the editor callback. The
+// extension serializes the resulting effects after this transition completes.
 
 export type CaptureActivityKind = "doc" | "code" | "other";
 
 export interface CaptureDocSegment {
     startedAtMs: number;
     filePath: string;
-    fileKey: string;
+    languageId?: string;
     episodeId: string;
     segmentIndex: number;
 }
@@ -26,7 +46,7 @@ export interface CaptureActivityObservation {
     filePath?: string;
     fileKey?: string;
     editorGroupId?: number;
-    focusChanged: boolean;
+    languageId?: string;
     focusReason?: string;
 }
 
@@ -60,6 +80,7 @@ export type CaptureActivityEffect =
           filePath: string;
           episodeId: string;
           segmentIndex: number;
+          languageId?: string;
           durationMs: number;
           closedBy: string;
       };
@@ -78,13 +99,18 @@ function isDocOrCode(kind: CaptureActivityKind): kind is "doc" | "code" {
 }
 
 function endDocSegment(
+    // The original file owns the duration even after it closes.
     segment: CaptureDocSegment,
+    // Time of the event ending this interval.
     nowMs: number,
+    // Cause recorded with the duration and end event.
     closedBy: string,
+    // Metadata for both closing rows.
 ): CaptureActivityEffect {
     return {
         type: "doc_session_ended",
         filePath: segment.filePath,
+        languageId: segment.languageId,
         episodeId: segment.episodeId,
         segmentIndex: segment.segmentIndex,
         durationMs: Math.max(0, nowMs - segment.startedAtMs),
@@ -93,9 +119,13 @@ function endDocSegment(
 }
 
 export function transitionCaptureActivity(
+    // Previous focus and any documentation segment in progress.
     state: CaptureActivityState,
+    // A focus, column, selection or edit callback from the active editor.
     observation: CaptureActivityObservation,
+    // Allocate one opaque identifier per continuous documentation episode.
     createEpisodeId: () => string,
+    // The updated context and the ordered rows to deliver.
 ): CaptureActivityTransition {
     const effects: CaptureActivityEffect[] = [];
     const fileChanged =
@@ -104,8 +134,7 @@ export function transitionCaptureActivity(
             (observation.filePath === undefined);
     const editorGroupChanged =
         state.editorGroupId !== observation.editorGroupId;
-    const focusContextChanged =
-        observation.focusChanged && (fileChanged || editorGroupChanged);
+    const focusContextChanged = fileChanged || editorGroupChanged;
 
     let continuedEpisode:
         { episodeId: string; segmentIndex: number } | undefined;
@@ -173,7 +202,7 @@ export function transitionCaptureActivity(
         docSegment = {
             startedAtMs: observation.nowMs,
             filePath: observation.filePath,
-            fileKey: observation.fileKey,
+            languageId: observation.languageId,
             episodeId: episode.episodeId,
             segmentIndex: episode.segmentIndex,
         };
@@ -189,15 +218,9 @@ export function transitionCaptureActivity(
     return {
         state: {
             activityKind: observation.kind,
-            focusedFilePath: observation.focusChanged
-                ? observation.filePath
-                : state.focusedFilePath,
-            focusedFileKey: observation.focusChanged
-                ? observation.fileKey
-                : state.focusedFileKey,
-            editorGroupId: observation.focusChanged
-                ? observation.editorGroupId
-                : state.editorGroupId,
+            focusedFilePath: observation.filePath,
+            focusedFileKey: observation.fileKey,
+            editorGroupId: observation.editorGroupId,
             docSegment,
         },
         effects,
@@ -205,9 +228,13 @@ export function transitionCaptureActivity(
 }
 
 export function stopCaptureActivity(
+    // State at shutdown.
     state: CaptureActivityState,
+    // Shutdown time before any pending deliveries finish.
     nowMs: number,
+    // Reason for closing the recording.
     closedBy: string,
+    // Final segment, if any, and empty state for the next recording.
 ): CaptureActivityTransition {
     const effects =
         state.docSegment === undefined

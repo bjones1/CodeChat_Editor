@@ -164,10 +164,9 @@ fn hash_capture_text(value: &str) -> String {
 
 /// JSON payload received from local clients for capture events.
 ///
-/// The server supplies the authoritative timestamp and hashes any raw local file
-/// path before storage. Study metadata such as course, assignment, group,
-/// condition, and task is inferred later from researcher-managed mappings keyed
-/// by the pseudonymous `user_id` and event timestamps.
+/// The server hashes file paths before storage. Researchers determine course,
+/// assignment, group, condition, and task later using the pseudonymous
+/// `user_id` and event timestamps.
 #[derive(Debug, Serialize, Deserialize, PartialEq, TS)]
 #[ts(export, optional_fields)]
 pub struct CaptureEventWire {
@@ -202,10 +201,15 @@ pub struct CaptureEventWire {
     pub file_hash: Option<String>,
     /// Canonical capture event type.
     pub event_type: CaptureEventType,
+    /// RFC 3339 timestamp recorded before the extension queues this event.
+    /// Missing or malformed timestamps fall back to server receipt time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_event_time: Option<String>,
     /// Optional client timezone offset in minutes (JS Date().getTimezoneOffset()).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_tz_offset_min: Option<i32>,
-    /// Event-specific data. Do not store source text or raw local paths here.
+    /// Write events may contain text in edit diffs. Keep file identity in
+    /// `file_path` so the server can hash it separately.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(type = "unknown")]
     pub data: Option<serde_json::Value>,
@@ -226,10 +230,25 @@ pub(crate) struct CaptureContext {
 impl CaptureContext {
     /// Refresh server-side capture identity and active/inactive state from an
     /// extension capture message.
-    pub(crate) fn update_from_wire(&mut self, wire: &CaptureEventWire) {
+    pub(crate) fn update_from_wire(
+        &mut self,
+        // The extension event that precedes any subsequent translated writes.
+        wire: &CaptureEventWire,
+    ) {
+        // A translated edit can arrive between a documentation segment ending
+        // and the next focus event. Keep the recording state through that gap
+        // unless the extension explicitly changes it.
         match wire.event_type {
             CaptureEventType::SessionStart => self.active = true,
-            CaptureEventType::SessionEnd => self.active = false,
+            CaptureEventType::SessionEnd => {
+                let mode = wire
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("mode")?.as_str());
+                if mode != Some("doc") {
+                    self.active = false;
+                }
+            }
             _ => {}
         }
         if !wire.user_id.trim().is_empty() {
@@ -297,6 +316,7 @@ impl CaptureContext {
             file_path,
             file_hash: None,
             event_type,
+            client_event_time: None,
             client_tz_offset_min: self.client_tz_offset_min,
             data: Some(serde_json::Value::Object(data)),
         })
@@ -525,6 +545,48 @@ pub struct CaptureEvent {
     pub timestamp: DateTime<Utc>,
     pub client_tz_offset_min: Option<i32>,
     pub data: serde_json::Value,
+}
+
+impl From<CaptureEventWire> for CaptureEvent {
+    fn from(
+        // The event received from the local extension or translation task.
+        wire: CaptureEventWire,
+        // The record to spool and later upload.
+    ) -> Self {
+        let timestamp = wire
+            .client_event_time
+            .as_deref()
+            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+            .map_or_else(Utc::now, |time| time.with_timezone(&Utc));
+        let data = match wire.data {
+            None => serde_json::json!({}),
+            Some(data @ serde_json::Value::Object(_)) => data,
+            Some(value) => serde_json::json!({ "value": value }),
+        };
+        // Older senders may supply a hash without the original path.
+        let file_hash = wire
+            .file_path
+            .as_deref()
+            .map(hash_capture_path)
+            .or(wire.file_hash);
+        Self::with_columns(
+            Some(
+                wire.event_id
+                    .unwrap_or_else(|| generate_capture_event_id("server")),
+            ),
+            wire.sequence_number,
+            wire.schema_version,
+            wire.user_id,
+            wire.session_id,
+            wire.event_source,
+            wire.language_id,
+            file_hash,
+            wire.event_type,
+            timestamp,
+            wire.client_tz_offset_min,
+            data,
+        )
+    }
 }
 
 impl CaptureEvent {
@@ -1807,6 +1869,51 @@ mod tests {
             json!("file_focus_changed")
         );
         assert!(serde_json::from_value::<CaptureEventType>(json!("random")).is_err());
+    }
+
+    #[test]
+    fn capture_focus_time_survives_spooling_and_upload_conversion() {
+        let wire: CaptureEventWire = serde_json::from_value(json!({
+            "user_id": "participant",
+            "session_id": "session",
+            "event_type": "file_focus_changed",
+            "schema_version": 3,
+            "client_event_time": "2026-03-01T22:12:09.123Z",
+            "file_path": "notes.md"
+        }))
+        .unwrap();
+        let event = CaptureEvent::from(wire);
+        let spool_path = temp_spool_path("focus-time");
+        append_spool_event(&spool_path, &event, None).unwrap();
+        let files = pending_spool_files(&spool_path).unwrap();
+        let record = read_spool_record(&files[0]).unwrap();
+        fs::remove_file(&files[0]).unwrap();
+        fs::remove_dir(&spool_path).unwrap();
+
+        let service_event = service_event_from_capture_event(record.event).unwrap();
+        assert_eq!(
+            service_event.client_event_time,
+            "2026-03-01T22:12:09.123+00:00"
+        );
+        assert_eq!(service_event.file_hash, Some(hash_capture_path("notes.md")));
+        assert_eq!(service_event.event_type, "file_focus_changed");
+    }
+
+    #[test]
+    fn capture_uses_receipt_time_without_a_valid_observation_time() {
+        for value in [
+            json!({"user_id": "participant", "event_type": "save"}),
+            json!({
+                "user_id": "participant",
+                "event_type": "save",
+                "client_event_time": "invalid"
+            }),
+        ] {
+            let wire: CaptureEventWire = serde_json::from_value(value).unwrap();
+            let before = Utc::now();
+            let event = CaptureEvent::from(wire);
+            assert!((before..=Utc::now()).contains(&event.timestamp));
+        }
     }
 
     #[test]

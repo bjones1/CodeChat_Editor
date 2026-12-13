@@ -93,12 +93,7 @@ use crate::processing::{
     find_path_to_toc, source_to_codechat_for_web_string,
 };
 
-use crate::capture::{
-    CaptureEvent, CaptureEventWire, CaptureStatus, EventCapture, generate_capture_event_id,
-    hash_capture_path,
-};
-
-use chrono::Utc;
+use crate::capture::{CaptureEvent, CaptureEventWire, CaptureStatus, EventCapture};
 
 // Data structures
 // ---------------
@@ -629,46 +624,16 @@ async fn stop(app_state: WebAppState) -> HttpResponse {
 }
 
 /// Log a capture event if capture is enabled.
-pub fn log_capture_event(app_state: &WebAppState, wire: CaptureEventWire) -> CaptureStatus {
+#[must_use]
+pub fn log_capture_event(
+    // The app that owns the local capture spool.
+    app_state: &WebAppState,
+    // The event as observed by the extension or the translation task.
+    wire: CaptureEventWire,
+    // The status after attempting to spool the event.
+) -> CaptureStatus {
     if let Some(capture) = &app_state.capture {
-        let server_timestamp = Utc::now();
-        // Default missing data to empty object
-        let data = wire.data.unwrap_or_else(|| serde_json::json!({}));
-
-        let data = if data.is_object() {
-            data
-        } else {
-            serde_json::json!({ "value": data })
-        };
-        // Prefer hashing a raw local path on the server so all capture
-        // transports use the same path-to-hash rule. The raw path is not
-        // stored; `file_hash` remains only as a
-        // backward-compatible/server-originated alternative.
-        let file_hash = wire
-            .file_path
-            .as_deref()
-            .map(hash_capture_path)
-            .or(wire.file_hash);
-
-        let event = CaptureEvent::with_columns(
-            Some(
-                wire.event_id
-                    .unwrap_or_else(|| generate_capture_event_id("server")),
-            ),
-            wire.sequence_number,
-            wire.schema_version,
-            wire.user_id,
-            wire.session_id,
-            wire.event_source,
-            wire.language_id,
-            file_hash,
-            wire.event_type,
-            server_timestamp,
-            wire.client_tz_offset_min,
-            data,
-        );
-
-        capture.log(&event);
+        capture.log(&CaptureEvent::from(wire));
         capture.status()
     } else {
         CaptureStatus::disabled()

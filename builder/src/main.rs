@@ -524,6 +524,9 @@ fn run_full() -> io::Result<()> {
 }
 
 fn run_test() -> io::Result<()> {
+    // The VS Code listeners run in Node with a simulated editor and bridge.
+    // The browser suite exercises the web client separately.
+    run_script("pnpm", &["run", "test:capture"], VSCODE_PATH, true)?;
     // `builder` is tested through its own manifest. Its test binaries are
     // separate files from the `builder` executable this program is running
     // from, and its feature resolution matches the `cargo run` which started

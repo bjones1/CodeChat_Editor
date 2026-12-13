@@ -1,3 +1,26 @@
+// The CodeChat Editor, a word processor for software developers.<br>Copyright
+// (C) 2024-2026 Bryan A. Jones.
+//
+// This file is part of the CodeChat Editor. The CodeChat Editor is free
+// software: you can redistribute it and/or modify it under the terms of the GNU
+// General Public License as published by the Free Software Foundation, either
+// version 3 of the License, or (at your option) any later version of the GNU
+// General Public License.
+//
+// The CodeChat Editor is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+// FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// the CodeChat Editor. If not, see
+// [http://www.gnu.org/licenses](http://www.gnu.org/licenses).
+//
+// `capture-activity.test.mjs` -- Check file attribution and segment timing
+// =======================================================================
+//
+// Imports
+// -------
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -21,7 +44,7 @@ function observe(state, input, createEpisodeId) {
             filePath: input.filePath,
             fileKey: input.filePath?.toLowerCase(),
             editorGroupId: input.editorGroupId,
-            focusChanged: input.focusChanged ?? true,
+            languageId: input.languageId,
             focusReason: input.focusReason ?? "active_editor_changed",
         },
         createEpisodeId,
@@ -78,6 +101,7 @@ test("documentation moving between files creates linked file-correct segments", 
     assert.deepEqual(transition.effects[0], {
         type: "doc_session_ended",
         filePath: "A.md",
+        languageId: undefined,
         episodeId: "episode-1",
         segmentIndex: 0,
         durationMs: 250,
@@ -149,6 +173,7 @@ test("stopping capture closes the stored documentation file", () => {
         {
             type: "doc_session_ended",
             filePath: "A.md",
+            languageId: undefined,
             episodeId: "episode-1",
             segmentIndex: 0,
             durationMs: 200,
@@ -172,7 +197,6 @@ test("same-file activity does not manufacture a focus transition", () => {
             kind: "code",
             filePath: "main.rs",
             editorGroupId: 1,
-            focusChanged: false,
         },
         createEpisodeId,
     );
@@ -193,7 +217,6 @@ test("same-file code-to-doc activity starts a new episode without file focus", (
             kind: "doc",
             filePath: "mixed.md",
             editorGroupId: 1,
-            focusChanged: false,
         },
         createEpisodeId,
     );

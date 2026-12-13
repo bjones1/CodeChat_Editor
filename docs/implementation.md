@@ -76,8 +76,8 @@ portal-disabled token back into a recordable state.
 
 When consent, recording, and token status allow capture, the extension sends the
 same capture event shape to the local CodeChat server through the existing
-NAPI-RS bridge. The server hashes raw local file paths, removes any raw path
-fields from event data before local persistence, writes every event to a durable
+NAPI-RS bridge. The server hashes each event's file path, strips known path
+fields from the event data, writes the event to a durable
 `capture-spool` FIFO directory under VS Code's global extension storage, and
 uploads batches to `POST /v1/capture/events` using `Authorization: Bearer
 <token>`. CodeChat does not read database credentials from disk and does not
@@ -106,32 +106,49 @@ configured again. Authentication failures pause upload until a valid token is
 entered, malformed or oversized events are moved to the spool quarantine
 directory, and blocking service calls use bounded request timeouts.
 
-The AWS end-to-end path exercised during integration testing is:
+Capture events follow this route through AWS.
 
 ```
 VS Code extension -> local CodeChat server -> CaptureWebService HTTPS API
   -> API Gateway/Lambda -> SQS -> writer Lambda -> capture.events
 ```
 
-The capture schema is version 3. Each event has at most one privacy-preserving
-file hash; CodeChat does not collect the list of open tabs or raw file paths.
-The extension emits `file_focus_changed` when the active text file or anonymous
-editor group changes. Consecutive focus events reconstruct code-to-code and
-documentation-to-documentation navigation that `switch_pane` alone cannot
-represent. Losing text-editor focus emits a fileless transition.
+#### Multi-file capture in schema v3
 
-Documentation timing is stored as file-correct segments. Moving from one
-documentation file to another closes the old file's `doc_session`, starts a new
-segment for the newly focused file, and links both with the same
-`activity_episode_id` plus an increasing `segment_index`. Moving to code,
-another surface, or ending capture closes the segment against the file where it
-began. This prevents a later file from receiving an earlier file's duration.
+Each event identifies at most one file by the SHA-256 hash of its local path.
+Capture does not enumerate project files or open tabs. The editor's separate
+local cache indexes files for cross-references. Hashing the file identifier
+does not redact edit contents. The server's `write_code` and `write_doc` diffs
+can include changed lines, paths in those lines, and even an entire file when
+its contents are replaced.
 
-The verified extension-generated event stream includes `session_start`,
-`file_focus_changed`, `write_doc`, `reflection_prompt_inserted`, and `save`.
-Additional service contract tests submit representative well-formed event
-batches for optional study/debug/build event types through the same public HTTPS
-API.
+The extension records `file_focus_changed` independently of preview rendering.
+Switching quickly from A to B and back to A records both transitions. Changing
+the active editor's column also counts, even if the file stays the same.
+When VS Code reports no active text editor, the event has no file hash.
+`switch_pane` records transitions between documentation and code, which can
+also occur within one file.
+
+Moving directly from documentation in A to documentation in B ends A's
+`doc_session` and starts a segment for B. Both share an `activity_episode_id`.
+The first `segment_index` is zero and each file change increments it.
+Changing only the editor group leaves the segment running. Moving to code
+or losing the active text editor ends the episode. Ending a documentation
+segment keeps recording active. Pausing recording or withdrawing consent
+discards any open segment without uploading a new duration.
+
+Study commands and reflection events follow earlier file changes in the
+extension's send queue. Pausing invalidates pending activity. Withdrawing
+consent signals the local server before checking token status over HTTP.
+Replacing a token stops the old recording before the new credentials are
+stored. A different participant gets a new session ID and sequence counter,
+and recording resumes with the editor that is active after verification.
+
+The extension snapshots the time and editor context before queuing a focus
+change. Segment durations measure elapsed time and may include idle time.
+The local server sends that timestamp as `client_event_time` when available
+and valid. For server-generated writes and missing or invalid times, it
+uses the time it observed the event.
 
 <h2 id="an-implementation">Architecture</h2>
 

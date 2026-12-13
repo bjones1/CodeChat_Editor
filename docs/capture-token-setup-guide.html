@@ -380,6 +380,11 @@
       <article class="panel step">
         <div class="step-number">4</div>
         <h2>Turn Capture On</h2>
+        <p>
+          Before you consent, review
+          <a href="#cc-71q2N934Dw">what Capture records</a>. Recorded edits
+          can include the text you write.
+        </p>
         <ol>
           <li>Open the Command Palette with <code>Ctrl+Shift+P</code>.</li>
           <li>Run <strong>Manage CodeChat Editor Capture</strong>.</li>
@@ -459,23 +464,31 @@
       </ol>
       <pre><code>capture token status: Accepted participant_id=... instance_id=...</code></pre>
       <p>
-        After turning capture on and editing a file, the same output channel
-        should show queued capture events such as <code>session_start</code>,
-        <code>file_focus_changed</code>, <code>save</code>,
-        <code>write_doc</code>, or <code>write_code</code>, depending on the
-        activity performed.
+        With Capture on and CodeChat Editor running, switch between two study
+        files and save one. Look for <code>file_focus_changed</code> and
+        <code>save</code> in the output. A queued event can still be waiting
+        for upload.
       </p>
     </section>
 
     <section class="panel">
-      <h2>Capture and Token Privacy</h2>
+      <h2 id="cc-71q2N934Dw">What Capture Records</h2>
+      <ul>
+        <li>While recording, Capture logs changes to the active file or editor
+          group, even when you only read a file. It times documentation work
+          separately for each file and links consecutive visits.</li>
+        <li>Capture identifies files by a hash of the local path. It does
+          not collect a list of project files or open tabs.</li>
+        <li>Recorded edits can include inserted or changed lines of code and
+          documentation, including paths in that text. Replacing an entire
+          file can send its full contents.</li>
+      </ul>
+      <h2>Token Privacy</h2>
       <ul class="checklist">
         <li>The email contains the clear access token. Treat it like a password.</li>
         <li>Do not paste the token into source code, assignments, screenshots, chat messages, or bug reports.</li>
         <li>CodeChat stores the token in VS Code SecretStorage, not in workspace settings or repository files.</li>
         <li>The capture system stores and checks only a protected hash of the token.</li>
-        <li>CodeChat records active-file changes using a one-way hash of the local path; it does not upload raw local paths or a list of open tabs.</li>
-        <li>When documentation work moves between files, CodeChat records separate file-correct timing segments joined by an anonymous activity episode ID.</li>
       </ul>
     </section>
 

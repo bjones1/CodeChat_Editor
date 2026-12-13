@@ -64,11 +64,14 @@ user-level
 for this token-bearing endpoint. Token-bearing service requests must use HTTPS,
 except for localhost development endpoints.
 
-Capture records the focused file for each applicable event as a local-path hash.
-It does not collect raw paths or the inventory of open tabs. Active-file changes
-produce `file_focus_changed` events, including code-to-code navigation. A
-documentation interval that crosses files is split into file-correct segments
-linked by an anonymous activity episode ID.
+While recording, Capture logs `file_focus_changed` when you switch files or
+editor groups, even if you only read a file. Moving directly between two
+documentation files starts a new timing segment for the second file. A shared
+episode ID links both segments.
+
+Capture identifies files by a hash of the local path and does not inventory
+project files or open tabs. Edit events can contain text you insert, such as
+paths typed into a document or the full contents of a replacement file.
 
 Developer builds must compile the bundled Rust server with `minreq`
 `https-rustls-probe` and `proxy` support. Capture HTTPS requests validate with
