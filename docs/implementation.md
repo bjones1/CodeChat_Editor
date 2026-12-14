@@ -122,6 +122,10 @@ does not redact edit contents. The server's `write_code` and `write_doc` diffs
 can include changed lines, paths in those lines, and even an entire file when
 its contents are replaced.
 
+The translation layer logs only the event type for incoming Capture messages
+in debug builds. Other editor diagnostics can include local paths and text.
+Review diagnostic logs before sharing them.
+
 The extension records `file_focus_changed` independently of preview rendering.
 Switching quickly from A to B and back to A records both transitions. Changing
 the active editor's column also counts, even if the file stays the same.

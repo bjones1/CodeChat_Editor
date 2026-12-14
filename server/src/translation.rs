@@ -26,7 +26,6 @@
 use std::{
     collections::HashMap,
     ffi::OsStr,
-    fmt::Debug,
     iter,
     path::{Path, PathBuf},
     rc::Rc,
@@ -1831,10 +1830,17 @@ fn doc_blocks_compare(a: &CodeMirrorDocBlockVec, b: &CodeMirrorDocBlockVec) -> b
     })
 }
 
-// Provide a simple debug function that prints only the first
-// `MAX_MESSAGE_LENGTH` characters of the provided value.
-fn debug_shorten<T: Debug>(val: T) -> String {
+// Capture arrives before path hashing. Restrict its debug output to the
+// event type so that even a short message cannot expose the path or payload.
+fn debug_shorten(
+    // Incoming IDE or Client message.
+    val: &EditorMessageContents,
+    // At most `MAX_MESSAGE_LENGTH` characters in development builds.
+) -> String {
     if cfg!(debug_assertions) {
+        if let EditorMessageContents::Capture(wire) = val {
+            return format!("Capture({})", wire.event_type.as_str());
+        }
         let msg = format!("{val:?}");
         let max_index = msg
             .char_indices()
@@ -1880,6 +1886,22 @@ mod tests {
             client_tz_offset_min: Some(360),
             data: Some(data),
         }
+    }
+
+    #[test]
+    fn capture_debug_log_omits_the_file_identity_and_payload() {
+        let mut wire = capture_wire(
+            CaptureEventType::FileFocusChanged,
+            serde_json::json!({"reason": "private"}),
+        );
+        wire.file_path = Some("personal/notes.md".to_string());
+        let message = super::EditorMessageContents::Capture(Box::new(wire));
+        let expected = if cfg!(debug_assertions) {
+            "Capture(file_focus_changed)"
+        } else {
+            ""
+        };
+        assert_eq!(super::debug_shorten(&message), expected);
     }
 
     #[test]
