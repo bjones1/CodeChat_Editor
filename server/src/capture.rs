@@ -203,7 +203,12 @@ pub struct CaptureEventWire {
     pub event_type: CaptureEventType,
     /// RFC 3339 timestamp recorded before the extension queues this event.
     /// Missing or malformed timestamps fall back to server receipt time.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        with = "client_event_time",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(as = "Option<String>")]
     pub client_event_time: Option<String>,
     /// Optional client timezone offset in minutes (JS Date().getTimezoneOffset()).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,6 +218,33 @@ pub struct CaptureEventWire {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(type = "unknown")]
     pub data: Option<serde_json::Value>,
+}
+
+/// An invalid timestamp must not discard the rest of a capture event. The
+/// wire format remains an optional string for clients and generated bindings.
+mod client_event_time {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        // Only the timestamp field is allowed to have an unexpected type.
+        deserializer: D,
+        // Leave RFC 3339 parsing to the conversion into a stored event.
+    ) -> Result<Option<String>, D::Error> {
+        Ok(match serde_json::Value::deserialize(deserializer)? {
+            serde_json::Value::String(value) => Some(value),
+            _ => None,
+        })
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        // Preserve the standard serialization of the optional timestamp.
+        value: &impl Serialize,
+        // The serializer for the local wire message.
+        serializer: S,
+        // The serialized timestamp or the underlying serialization error.
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
 }
 
 /// Participant and session metadata remembered from client capture events.
@@ -1897,6 +1929,41 @@ mod tests {
         );
         assert_eq!(service_event.file_hash, Some(hash_capture_path("notes.md")));
         assert_eq!(service_event.event_type, "file_focus_changed");
+    }
+
+    #[test]
+    fn capture_preserves_wire_time_and_normalizes_its_offset_for_storage() {
+        let payload = json!({
+            "user_id": "participant",
+            "event_type": "save",
+            "client_event_time": "2026-03-01T15:12:09.123-07:00"
+        });
+        let wire: CaptureEventWire = serde_json::from_str(&payload.to_string()).unwrap();
+        assert_eq!(serde_json::to_value(&wire).unwrap(), payload);
+        assert_eq!(
+            CaptureEvent::from(wire).timestamp.to_rfc3339(),
+            "2026-03-01T22:12:09.123+00:00"
+        );
+    }
+
+    #[test]
+    fn capture_treats_non_string_observation_times_as_absent() {
+        for time in [json!(0), json!(false), json!(null), json!([]), json!({})] {
+            let payload = json!({
+                "user_id": "participant",
+                "event_type": "file_focus_changed",
+                "client_event_time": time,
+                "data": {"file_changed": true}
+            });
+            let wire: CaptureEventWire = serde_json::from_str(&payload.to_string()).unwrap();
+            assert!(wire.client_event_time.is_none());
+            let serialized = serde_json::to_value(&wire).unwrap();
+            assert!(serialized.get("client_event_time").is_none());
+            let before = Utc::now();
+            let event = CaptureEvent::from(wire);
+            assert!((before..=Utc::now()).contains(&event.timestamp));
+            assert_eq!(event.data, payload["data"]);
+        }
     }
 
     #[test]

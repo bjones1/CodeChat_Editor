@@ -617,10 +617,10 @@ pub async fn translation_task(
 
     // Drain any remaining messages after closing the queue.
     while let Some(m) = from_ide_rx.recv().await {
-        warn!("Dropped queued message {m:?}");
+        warn!("Dropped queued message {}", dropped_message_summary(&m));
     }
     while let Some(m) = from_client_rx.recv().await {
-        warn!("Dropped queued message {m:?}");
+        warn!("Dropped queued message {}", dropped_message_summary(&m));
     }
     debug!("VSCode processing task exited.");
 }
@@ -1830,16 +1830,43 @@ fn doc_blocks_compare(a: &CodeMirrorDocBlockVec, b: &CodeMirrorDocBlockVec) -> b
     })
 }
 
-// Capture arrives before path hashing. Restrict its debug output to the
-// event type so that even a short message cannot expose the path or payload.
+/// Incoming capture messages still contain the raw file path and event data.
+/// Only the event type belongs in the translation task's diagnostics.
+fn capture_summary(
+    // Incoming IDE or Client message.
+    message: &EditorMessageContents,
+    // None for messages that retain their ordinary diagnostics.
+) -> Option<String> {
+    match message {
+        EditorMessageContents::Capture(wire) => {
+            Some(format!("Capture({})", wire.event_type.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// Shutdown warnings are enabled even in release builds.
+fn dropped_message_summary(
+    // Message drained after the translation queues have closed.
+    message: &EditorMessage,
+    // Preserve the transport ID without exposing capture fields.
+) -> String {
+    match capture_summary(&message.message) {
+        Some(summary) => format!("id = {}, message = {summary}", message.id),
+        None => format!("{message:?}"),
+    }
+}
+
+/// Redact capture events before truncation so even a short debug message
+/// cannot expose the file path or payload.
 fn debug_shorten(
     // Incoming IDE or Client message.
     val: &EditorMessageContents,
     // At most `MAX_MESSAGE_LENGTH` characters in development builds.
 ) -> String {
     if cfg!(debug_assertions) {
-        if let EditorMessageContents::Capture(wire) = val {
-            return format!("Capture({})", wire.event_type.as_str());
+        if let Some(summary) = capture_summary(val) {
+            return summary;
         }
         let msg = format!("{val:?}");
         let max_index = msg
@@ -1902,6 +1929,28 @@ mod tests {
             ""
         };
         assert_eq!(super::debug_shorten(&message), expected);
+    }
+
+    #[test]
+    fn capture_shutdown_warning_keeps_only_the_message_id_and_event_type() {
+        let mut wire = capture_wire(
+            CaptureEventType::WriteDoc,
+            serde_json::json!({"diff": [{"insert": "private text"}]}),
+        );
+        wire.file_path = Some("personal/notes.md".to_string());
+        let mut message = super::EditorMessage {
+            id: 42.0,
+            message: super::EditorMessageContents::Capture(Box::new(wire)),
+        };
+        assert_eq!(
+            super::dropped_message_summary(&message),
+            "id = 42, message = Capture(write_doc)"
+        );
+        message.message = super::EditorMessageContents::Closed;
+        assert_eq!(
+            super::dropped_message_summary(&message),
+            format!("{message:?}")
+        );
     }
 
     #[test]
