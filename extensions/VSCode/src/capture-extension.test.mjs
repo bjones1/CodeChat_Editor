@@ -95,13 +95,14 @@ function request(
         setTimeout: noop,
         on: noop,
         async end() {
+            service.started?.resolve();
             await service.delay;
             const body = JSON.stringify({
-                capture_enabled: true,
+                capture_enabled: service.enabled ?? true,
                 participant_id:
                     options.headers.Authorization === "Bearer replacement"
                         ? "second"
-                        : "first",
+                        : (service.participant ?? "first"),
             });
             response.emit("data", Buffer.from(body));
             response.emit("end");
@@ -114,6 +115,8 @@ async function recording() {
     const a = editor("A.md");
     const b = editor("B.md");
     const events = [];
+    const notifications = [];
+    const participants = [];
     const commands = {};
     const listeners = {};
     const service = {};
@@ -157,7 +160,7 @@ async function recording() {
         activeTextEditor: a,
         createOutputChannel: () => ({ appendLine: noop }),
         createStatusBarItem: () => ({ show: noop }),
-        showInformationMessage: noop,
+        showInformationMessage: (message) => notifications.push(message),
         showInputBox: () => "replacement",
         onDidChangeActiveTextEditor: (fn) => (listeners.focus = fn),
         onDidChangeTextEditorViewColumn: (fn) => (listeners.move = fn),
@@ -229,7 +232,12 @@ async function recording() {
         subscriptions: [],
         globalState: {
             get: (key) => storage.get(key),
-            update: (key, value) => storage.set(key, value),
+            update(key, value) {
+                if (key.endsWith(".ServiceParticipantId") && value) {
+                    participants.push(value);
+                }
+                storage.set(key, value);
+            },
         },
         secrets: {
             get: () => token,
@@ -253,6 +261,8 @@ async function recording() {
         commands,
         settings,
         service,
+        notifications,
+        participants,
         hold(
             // Block only the next send of this type.
             type,
@@ -500,4 +510,88 @@ test("a study task cannot overtake its queued focus event", async () => {
     assert.ok(
         start.sequence_number > rows("file_focus_changed")[1].sequence_number,
     );
+});
+
+test("a replacement supersedes validation while the prior participant stops", async () => {
+    const { service, hold, manage, events, participants, notifications } =
+        await recording();
+    service.participant = "stale";
+    const gate = hold("session_end");
+    const validating = manage("Validate Capture Token");
+    await gate.started;
+    const replacing = manage("Enter Capture Token");
+    await setImmediate();
+    gate.release();
+    await Promise.all([validating, replacing]);
+
+    assert.equal(participants.at(-1), "second");
+    assert.ok(!participants.includes("stale"));
+    assert.ok(!events.some((e) => e.user_id === "stale"));
+    assert.equal(events.at(-1).user_id, "second");
+    assert.equal(
+        notifications.filter((m) => m === "CodeChat capture token accepted.")
+            .length,
+        1,
+    );
+});
+
+test("a queued pause cannot deactivate recording after resume", async () => {
+    const { a, hold, listeners, manage, events } = await recording();
+    const gate = hold("save");
+    listeners.save(a.document);
+    await gate.started;
+    const pausing = manage("Turn Record Study Events Off");
+    await setImmediate();
+    const pause = events.at(-1);
+    assert.equal(pause.event_type, "capture_settings_changed");
+    assert.equal(pause.data.capture_active, false);
+    const resuming = manage("Turn Record Study Events On");
+    await setImmediate();
+    gate.release();
+    await Promise.all([pausing, resuming]);
+
+    const afterPause = events.slice(events.indexOf(pause) + 1);
+    const resume = afterPause.findIndex(
+        (e) =>
+            e.event_type === "capture_settings_changed" &&
+            e.data.capture_active,
+    );
+    assert.ok(resume >= 0);
+    assert.ok(afterPause.slice(resume).every((e) => e.data.capture_active));
+});
+
+test("same-token validation preserves focus and timing until disabled", async () => {
+    const { a, b, at, focus, service, manage, rows, events, drain } =
+        await recording();
+    const pending = Promise.withResolvers();
+    service.started = Promise.withResolvers();
+    service.delay = pending.promise;
+    const validating = manage("Validate Capture Token");
+    await service.started.promise;
+    at(100);
+    focus(b);
+    at(250);
+    focus(a);
+    await drain();
+    pending.resolve();
+    await validating;
+    assert.deepEqual(
+        rows("file_focus_changed").map((e) => e.file_path),
+        ["A.md", "B.md", "A.md"],
+    );
+    assert.deepEqual(
+        rows("doc_session").map((e) => [e.file_path, e.data.duration_ms]),
+        [
+            ["A.md", 100],
+            ["B.md", 150],
+        ],
+    );
+
+    service.enabled = false;
+    await manage("Validate Capture Token");
+    assert.equal(events.at(-1).data.capture_active, false);
+    const count = events.length;
+    focus(b);
+    await drain();
+    assert.equal(events.length, count);
 });

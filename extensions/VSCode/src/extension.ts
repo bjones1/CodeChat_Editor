@@ -842,18 +842,39 @@ function requestCaptureStatus(
 }
 
 async function applyCaptureServiceStatus(
+    // The portal's response to the status request.
     status: CaptureServiceStatusResponse,
+    // Hash of the credential used for this request.
     tokenHash: string,
+    // Normalized endpoint of the capture service.
     serviceBaseUrl: string,
-): Promise<void> {
+    // A queued token replacement can supersede a pending participant stop.
+    snapshot: CaptureTokenCurrentnessSnapshot,
+    // True if this status still belongs to the active token operation.
+): Promise<boolean> {
     if (
         extensionCaptureSessionStarted &&
-        captureParticipantId !== status.participant_id
+        (captureParticipantId !== status.participant_id ||
+            !status.capture_enabled)
     ) {
-        await endExtensionCaptureSession(undefined, "participant_changed", {
-            controlOnly: true,
-        });
+        // Prevent a concurrent settings change from reopening the old session.
+        captureTokenRuntimeState.tokenStatus = "unverified";
+        await endExtensionCaptureSession(
+            undefined,
+            status.capture_enabled ? "participant_changed" : "capture_disabled",
+            { controlOnly: true },
+        );
+        if (
+            !(await captureTokenOperationStillCurrent(
+                snapshot,
+                tokenHash,
+                serviceBaseUrl,
+            ))
+        ) {
+            return false;
+        }
     }
+    if (!captureTokenOperationSnapshotIsCurrent(snapshot)) return false;
     captureTokenRuntimeState = {
         tokenStatus: status.capture_enabled ? "accepted" : "capture_disabled",
         participantId: status.participant_id,
@@ -871,6 +892,11 @@ async function applyCaptureServiceStatus(
             : "Capture is disabled by the portal or capture service.",
     };
     await persistCaptureIdentity(status, tokenHash, serviceBaseUrl);
+    return captureTokenOperationStillCurrent(
+        snapshot,
+        tokenHash,
+        serviceBaseUrl,
+    );
 }
 
 async function configureRustCaptureService(
@@ -1059,6 +1085,23 @@ async function refreshCaptureTokenStateInner(
     }
 
     const expectedTokenHash = hashText(token);
+    const context = getExtensionContext();
+    const sameIdentity =
+        context.globalState.get(CAPTURE_TOKEN_HASH_GLOBAL_KEY) ===
+            expectedTokenHash &&
+        context.globalState.get(CAPTURE_SERVICE_BASE_GLOBAL_KEY) ===
+            expectedBaseUrl;
+
+    // A status check can span several file changes. Keep the previous
+    // decision only for the same verified credential and service.
+    if (!sameIdentity || !loadStudySettings().tokenAccepted) {
+        captureTokenRuntimeState.tokenStatus = "unverified";
+        if (extensionCaptureSessionStarted) {
+            await endExtensionCaptureSession(undefined, "credentials_changed", {
+                controlOnly: true,
+            });
+        }
+    }
     const configurationResult = await configureRustCaptureServiceIfCurrent(
         operationSnapshot,
         token,
@@ -1080,36 +1123,16 @@ async function refreshCaptureTokenStateInner(
         return;
     }
 
-    const context = getExtensionContext();
-    const storedTokenHash = optionalString(
-        context.globalState.get(CAPTURE_TOKEN_HASH_GLOBAL_KEY),
-    );
-    const storedBaseUrl = optionalString(
-        context.globalState.get(CAPTURE_SERVICE_BASE_GLOBAL_KEY),
-    );
-    if (
-        !(await captureTokenOperationStillCurrent(
+    const isCurrent = () =>
+        captureTokenOperationStillCurrent(
             operationSnapshot,
             expectedTokenHash,
             expectedBaseUrl,
-        ))
-    ) {
-        return;
-    }
-    if (
-        storedTokenHash !== expectedTokenHash ||
-        storedBaseUrl !== expectedBaseUrl
-    ) {
+        );
+    if (!(await isCurrent())) return;
+    if (!sameIdentity) {
         await clearPersistedCaptureIdentity();
-        if (
-            !(await captureTokenOperationStillCurrent(
-                operationSnapshot,
-                expectedTokenHash,
-                expectedBaseUrl,
-            ))
-        ) {
-            return;
-        }
+        if (!(await isCurrent())) return;
         captureTokenRuntimeState = {
             ...captureTokenRuntimeState,
             participantId: "",
@@ -1119,28 +1142,21 @@ async function refreshCaptureTokenStateInner(
         };
     }
 
-    captureTokenRuntimeState = {
-        ...captureTokenRuntimeState,
-        tokenStatus: "unverified",
-        lastError: undefined,
-    };
-
     try {
         const status = await requestCaptureStatus(token, expectedBaseUrl);
-        if (
-            !(await captureTokenOperationStillCurrent(
-                operationSnapshot,
-                expectedTokenHash,
-                expectedBaseUrl,
-            ))
-        ) {
-            return;
-        }
-        await applyCaptureServiceStatus(
+        if (!(await isCurrent())) return;
+        const applied = await applyCaptureServiceStatus(
             status,
             expectedTokenHash,
             expectedBaseUrl,
+            operationSnapshot,
         );
+        if (
+            !applied ||
+            !captureTokenOperationSnapshotIsCurrent(operationSnapshot)
+        ) {
+            return;
+        }
         captureLog(
             `capture token status: ${captureTokenStatusLabel(
                 captureTokenRuntimeState.tokenStatus,
@@ -1156,27 +1172,12 @@ async function refreshCaptureTokenStateInner(
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         const statusCode = leadingHttpStatusCode(message);
-        if (
-            !(await captureTokenOperationStillCurrent(
-                operationSnapshot,
-                expectedTokenHash,
-                expectedBaseUrl,
-            ))
-        ) {
-            return;
-        }
+        if (!(await isCurrent())) return;
         const clearIdentity = captureStatusFailureClearsIdentity(statusCode);
         if (clearIdentity) {
+            captureTokenRuntimeState.tokenStatus = "unverified";
             await clearPersistedCaptureIdentity();
-            if (
-                !(await captureTokenOperationStillCurrent(
-                    operationSnapshot,
-                    expectedTokenHash,
-                    expectedBaseUrl,
-                ))
-            ) {
-                return;
-            }
+            if (!(await isCurrent())) return;
         }
         const tokenStatus = captureTokenStatusForStatusFailure(statusCode);
         captureTokenRuntimeState = {
@@ -1919,9 +1920,14 @@ async function endExtensionCaptureSession(
     captureActivityState = stopped.state;
     if (options.controlOnly) {
         captureGeneration++;
-        queueCaptureOperation("stop", () =>
-            sendCaptureStopControl(filePath, closedBy),
-        );
+        queueCaptureOperation("stop", async () => {
+            // A pause audit already disabled translated writes. If recording
+            // has resumed while this stop waited behind a send, the new audit
+            // must remain in force until its session start reaches Rust.
+            if (!extensionCaptureSessionStarted) {
+                await sendCaptureStopControl(filePath, closedBy);
+            }
+        });
     } else {
         queueActivityEffects(stopped.effects, observedAtMs);
         queueCaptureOperation("session end", () =>
