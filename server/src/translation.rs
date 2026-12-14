@@ -26,7 +26,6 @@
 use std::{
     collections::HashMap,
     ffi::OsStr,
-    fmt::Debug,
     iter,
     path::{Path, PathBuf},
     rc::Rc,
@@ -426,7 +425,7 @@ pub async fn translation_task(
                             if control_only {
                                 debug!("Updated capture context from control-only IDE event.");
                             } else {
-                                log_capture_event(&app_state, *capture_event);
+                                let _ = log_capture_event(&app_state, *capture_event);
                             }
                             send_response(&tt.to_ide_tx, ide_message.id, Ok(ResultOkTypes::Void)).await;
                         },
@@ -532,7 +531,7 @@ pub async fn translation_task(
                             if control_only {
                                 debug!("Updated capture context from control-only Client event.");
                             } else {
-                                log_capture_event(&app_state, *capture_event);
+                                let _ = log_capture_event(&app_state, *capture_event);
                             }
                             send_response(&tt.to_client_tx, client_message.id, Ok(ResultOkTypes::Void)).await;
                         },
@@ -618,10 +617,10 @@ pub async fn translation_task(
 
     // Drain any remaining messages after closing the queue.
     while let Some(m) = from_ide_rx.recv().await {
-        warn!("Dropped queued message {m:?}");
+        warn!("Dropped queued message {}", dropped_message_summary(&m));
     }
     while let Some(m) = from_client_rx.recv().await {
-        warn!("Dropped queued message {m:?}");
+        warn!("Dropped queued message {}", dropped_message_summary(&m));
     }
     debug!("VSCode processing task exited.");
 }
@@ -646,7 +645,7 @@ impl TranslationTask {
             debug!("Skipping server-classified capture event; capture identity is not known yet.");
             return;
         };
-        log_capture_event(&self.app_state, capture_event);
+        let _ = log_capture_event(&self.app_state, capture_event);
     }
 
     fn log_raw_write_event(&mut self, file_path: &Path, after: &str) {
@@ -1831,10 +1830,44 @@ fn doc_blocks_compare(a: &CodeMirrorDocBlockVec, b: &CodeMirrorDocBlockVec) -> b
     })
 }
 
-// Provide a simple debug function that prints only the first
-// `MAX_MESSAGE_LENGTH` characters of the provided value.
-fn debug_shorten<T: Debug>(val: T) -> String {
+/// Incoming capture messages still contain the raw file path and event data.
+/// Only the event type belongs in the translation task's diagnostics.
+fn capture_summary(
+    // Incoming IDE or Client message.
+    message: &EditorMessageContents,
+    // None for messages that retain their ordinary diagnostics.
+) -> Option<String> {
+    match message {
+        EditorMessageContents::Capture(wire) => {
+            Some(format!("Capture({})", wire.event_type.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// Shutdown warnings are enabled even in release builds.
+fn dropped_message_summary(
+    // Message drained after the translation queues have closed.
+    message: &EditorMessage,
+    // Preserve the transport ID without exposing capture fields.
+) -> String {
+    match capture_summary(&message.message) {
+        Some(summary) => format!("id = {}, message = {summary}", message.id),
+        None => format!("{message:?}"),
+    }
+}
+
+/// Redact capture events before truncation so even a short debug message
+/// cannot expose the file path or payload.
+fn debug_shorten(
+    // Incoming IDE or Client message.
+    val: &EditorMessageContents,
+    // At most `MAX_MESSAGE_LENGTH` characters in development builds.
+) -> String {
     if cfg!(debug_assertions) {
+        if let Some(summary) = capture_summary(val) {
+            return summary;
+        }
         let msg = format!("{val:?}");
         let max_index = msg
             .char_indices()
@@ -1876,9 +1909,48 @@ mod tests {
             file_path: None,
             file_hash: None,
             event_type,
+            client_event_time: None,
             client_tz_offset_min: Some(360),
             data: Some(data),
         }
+    }
+
+    #[test]
+    fn capture_debug_log_omits_the_file_identity_and_payload() {
+        let mut wire = capture_wire(
+            CaptureEventType::FileFocusChanged,
+            serde_json::json!({"reason": "private"}),
+        );
+        wire.file_path = Some("personal/notes.md".to_string());
+        let message = super::EditorMessageContents::Capture(Box::new(wire));
+        let expected = if cfg!(debug_assertions) {
+            "Capture(file_focus_changed)"
+        } else {
+            ""
+        };
+        assert_eq!(super::debug_shorten(&message), expected);
+    }
+
+    #[test]
+    fn capture_shutdown_warning_keeps_only_the_message_id_and_event_type() {
+        let mut wire = capture_wire(
+            CaptureEventType::WriteDoc,
+            serde_json::json!({"diff": [{"insert": "private text"}]}),
+        );
+        wire.file_path = Some("personal/notes.md".to_string());
+        let mut message = super::EditorMessage {
+            id: 42.0,
+            message: super::EditorMessageContents::Capture(Box::new(wire)),
+        };
+        assert_eq!(
+            super::dropped_message_summary(&message),
+            "id = 42, message = Capture(write_doc)"
+        );
+        message.message = super::EditorMessageContents::Closed;
+        assert_eq!(
+            super::dropped_message_summary(&message),
+            format!("{message:?}")
+        );
     }
 
     #[test]
@@ -1917,6 +1989,63 @@ mod tests {
                 .capture_event(CaptureEventType::WriteCode, None, serde_json::json!({}))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn capture_keeps_translated_writes_between_documentation_segments() {
+        use CaptureEventType::{
+            DocSession, FileFocusChanged, SessionEnd, SessionStart, SwitchPane, WriteCode, WriteDoc,
+        };
+        use serde_json::json;
+
+        let mut context = CaptureContext::default();
+        context.update_from_wire(&capture_wire(
+            SessionStart,
+            json!({"mode": "vscode_extension"}),
+        ));
+        context.update_from_wire(&capture_wire(SessionStart, json!({"mode": "doc"})));
+        for (end, kind, target, next) in [
+            (json!({"mode": "doc"}), WriteDoc, "second.md", SessionStart),
+            (
+                json!({"mode": "doc", "capture_active": true}),
+                WriteCode,
+                "main.rs",
+                SwitchPane,
+            ),
+        ] {
+            context.update_from_wire(&capture_wire(DocSession, json!({})));
+            context.update_from_wire(&capture_wire(SessionEnd, end));
+            // The IDE update queue can deliver a write before the extension
+            // sends the new focus and pane or segment events.
+            let write = context
+                .capture_event(kind, Some(target.to_string()), json!({}))
+                .expect("recording should continue across file changes");
+            assert_eq!(write.file_path.as_deref(), Some(target));
+            assert_eq!(write.session_id.as_deref(), Some("session"));
+            context.update_from_wire(&capture_wire(FileFocusChanged, json!({})));
+            context.update_from_wire(&capture_wire(next, json!({"capture_active": true})));
+        }
+        context.update_from_wire(&capture_wire(
+            SessionEnd,
+            json!({"mode": "vscode_extension"}),
+        ));
+        assert!(context.capture_event(WriteCode, None, json!({})).is_none());
+    }
+
+    #[test]
+    fn capture_honors_opt_out_at_a_documentation_boundary() {
+        use CaptureEventType::{SessionEnd, SessionStart, WriteDoc};
+        use serde_json::json;
+
+        let mut context = CaptureContext::default();
+        context.update_from_wire(&capture_wire(SessionStart, json!({"capture_active": true})));
+        context.update_from_wire(&capture_wire(
+            SessionEnd,
+            json!({"mode": "doc", "capture_active": false}),
+        ));
+        assert!(!context.is_active());
+        context.update_from_wire(&capture_wire(SessionEnd, json!({"mode": "doc"})));
+        assert!(context.capture_event(WriteDoc, None, json!({})).is_none());
     }
 
     #[test]

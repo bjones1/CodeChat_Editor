@@ -502,12 +502,15 @@ fn run_format_and_lint(check_only: bool) -> io::Result<()> {
             cargo-machete --with-metadata --skip-target-dir --fix ..;
         )?;
     }
-    let mut eslint_args = vec!["eslint", "src"];
+    // On Windows, npx can resolve pnpm's command shims relative to the
+    // repository root. Invoke the installed tools from each package.
+    let eslint = PathBuf::from_slash("node_modules/.bin/eslint");
+    let mut eslint_args = vec!["src"];
     if !eslint_check.is_empty() {
         eslint_args.push(eslint_check);
     }
-    run_script("npx", &eslint_args, CLIENT_PATH, true)?;
-    run_script("npx", &eslint_args, VSCODE_PATH, true)?;
+    run_script(&eslint, &eslint_args, CLIENT_PATH, true)?;
+    run_script(&eslint, &eslint_args, VSCODE_PATH, true)?;
     run_script("pnpm", &["audit", "--prod"], CLIENT_PATH, false)?;
     run_script("pnpm", &["audit", "--prod"], VSCODE_PATH, false)
 }
@@ -524,6 +527,9 @@ fn run_full() -> io::Result<()> {
 }
 
 fn run_test() -> io::Result<()> {
+    // The VS Code listeners run in Node with a simulated editor and bridge.
+    // The browser suite exercises the web client separately.
+    run_script("pnpm", &["run", "test:capture"], VSCODE_PATH, true)?;
     // `builder` is tested through its own manifest. Its test binaries are
     // separate files from the `builder` executable this program is running
     // from, and its feature resolution matches the `cargo run` which started
@@ -690,7 +696,8 @@ fn run_extensions_build(
     let distflag = if dist { "--minify" } else { "--sourcemap" };
 
     // The NAPI build.
-    let mut napi_args = vec!["napi", "build", "--platform", "--output-dir", "src"];
+    let napi = PathBuf::from_slash("node_modules/.bin/napi");
+    let mut napi_args = vec!["build", "--platform", "--output-dir", "src"];
     if dist {
         napi_args.push("--release");
     }
@@ -701,7 +708,7 @@ fn run_extensions_build(
         target = tmp;
         napi_args.extend(["--target", &target]);
     }
-    run_script("npx", &napi_args, VSCODE_PATH, true)?;
+    run_script(&napi, &napi_args, VSCODE_PATH, true)?;
 
     // Ensure the JavaScript data structures generated from Rust are up to date.
     run_cmd!(

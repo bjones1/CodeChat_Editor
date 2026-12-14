@@ -23,6 +23,14 @@ Changelog
 [Github master](https://github.com/bjones1/CodeChat_Editor)
 -----------------------------------------------------------
 
+* Capture schema v3 records changes to the active file or editor group, even
+  when the user returns to a file before the preview refreshes.
+* Time documentation work separately for each file and link consecutive
+  segments across files. Closing a segment keeps study recording active.
+* Preserve event order during slow sends, stop recording promptly on consent
+  withdrawal, and keep each participant's files and timing separate when
+  changing tokens.
+
 Version 0.3.2 -- 2026-Nov-09
 ----------------------------
 

@@ -33,7 +33,6 @@ use std::{
     io,
     net::SocketAddr,
     path::{self, Component, MAIN_SEPARATOR_STR, Path, PathBuf, Prefix},
-    str::FromStr,
     string::FromUtf8Error,
     sync::{Arc, LazyLock, Mutex},
     time::Duration,
@@ -93,12 +92,7 @@ use crate::processing::{
     find_path_to_toc, source_to_codechat_for_web_string,
 };
 
-use crate::capture::{
-    CaptureEvent, CaptureEventWire, CaptureStatus, EventCapture, generate_capture_event_id,
-    hash_capture_path,
-};
-
-use chrono::Utc;
+use crate::capture::{CaptureEvent, CaptureEventWire, CaptureStatus, EventCapture};
 
 // Data structures
 // ---------------
@@ -590,23 +584,14 @@ pub fn set_root_path(
 // (`ide::vscode::tests` and the `tests/overall` integration tests). Not
 // `#[cfg(test)]`-gated: integration tests under `tests/` link this crate as a
 // normal (non-`--test`) dependency, so a `#[cfg(test)]` item wouldn't be
-// visible to them. All these test binaries are built under the workspace's
-// shared `target/debug/deps/...`, which sits directly in the repository root,
-// or one directory deeper still under `cargo llvm-cov`.
+// visible to them. Cargo and nextest set the package directory even when
+// running a test binary in a separate build cache or coverage directory.
 #[must_use]
 pub fn test_root_path() -> PathBuf {
-    let exe_dir = env::current_exe()
-        .expect("Unable to determine path to current executable.")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("Unable to find directory name containing the current executable.")
-        .to_path_buf();
-    let exe_dir = if cfg!(coverage) {
-        exe_dir.join("..")
-    } else {
-        exe_dir
-    };
-    // `deps` -> `debug` -> `target` -> the repository root.
-    exe_dir.join("../../..")
+        .expect("The server package is inside the workspace.")
+        .to_path_buf()
 }
 
 // Webserver functionality
@@ -629,46 +614,16 @@ async fn stop(app_state: WebAppState) -> HttpResponse {
 }
 
 /// Log a capture event if capture is enabled.
-pub fn log_capture_event(app_state: &WebAppState, wire: CaptureEventWire) -> CaptureStatus {
+#[must_use]
+pub fn log_capture_event(
+    // The app that owns the local capture spool.
+    app_state: &WebAppState,
+    // The event as observed by the extension or the translation task.
+    wire: CaptureEventWire,
+    // The status after attempting to spool the event.
+) -> CaptureStatus {
     if let Some(capture) = &app_state.capture {
-        let server_timestamp = Utc::now();
-        // Default missing data to empty object
-        let data = wire.data.unwrap_or_else(|| serde_json::json!({}));
-
-        let data = if data.is_object() {
-            data
-        } else {
-            serde_json::json!({ "value": data })
-        };
-        // Prefer hashing a raw local path on the server so all capture
-        // transports use the same path-to-hash rule. The raw path is not
-        // stored; `file_hash` remains only as a
-        // backward-compatible/server-originated alternative.
-        let file_hash = wire
-            .file_path
-            .as_deref()
-            .map(hash_capture_path)
-            .or(wire.file_hash);
-
-        let event = CaptureEvent::with_columns(
-            Some(
-                wire.event_id
-                    .unwrap_or_else(|| generate_capture_event_id("server")),
-            ),
-            wire.sequence_number,
-            wire.schema_version,
-            wire.user_id,
-            wire.session_id,
-            wire.event_source,
-            wire.language_id,
-            file_hash,
-            wire.event_type,
-            server_timestamp,
-            wire.client_tz_offset_min,
-            data,
-        );
-
-        capture.log(&event);
+        capture.log(&CaptureEvent::from(wire));
         capture.status()
     } else {
         CaptureStatus::disabled()
@@ -2016,35 +1971,19 @@ pub enum TryCanonicalizeError {
 // 2. If the file exists and if this is Windows, correct case based on the
 //    actual file's naming (even though the filesystem is case-insensitive; this
 //    makes comparisons in the TypeScript simpler).
-pub fn try_canonicalize(file_path: &str) -> Result<PathBuf, TryCanonicalizeError> {
-    match PathBuf::from_str(file_path) {
-        Err(err) => Err(TryCanonicalizeError::ParseFailure {
-            file_path: file_path.to_string(),
-            error: err.to_string(),
-        }),
-        Ok(path_buf) => match canonicalize(&path_buf) {
-            Ok(p) => Ok(p),
-            // [Canonicalize](https://doc.rust-lang.org/stable/std/fs/fn.canonicalize.html#errors)
-            // fails if the path doesn't exist. For unsaved files, this is
-            // expected; in this case, we can't correct case based on the actual
-            // file's naming. If the path isn't already absolute, don't make it
-            // absolute, since a newly-created, unsaved file (in at least
-            // VSCode) doesn't have specific path/location in the filesystem;
-            // assuming a path by making it absolute causes the IDE to not
-            // recognize the file name with this assume absolute location. On
-            // the other hand, if the path is already absolute, then call
-            // `absolute` to clean up forward vs. backward slashes.
-            Err(_) => {
-                if path_buf.is_absolute() {
-                    match path::absolute(&path_buf) {
-                        Err(err) => Err(TryCanonicalizeError::CannotAbsolute(err)),
-                        Ok(p) => Ok(p),
-                    }
-                } else {
-                    Ok(path_buf)
-                }
-            }
-        },
+pub fn try_canonicalize(
+    // Local file name sent by the editor, including unsaved buffer names.
+    file_path: &str,
+    // The canonical path or the best available spelling for an unsaved file.
+) -> Result<PathBuf, TryCanonicalizeError> {
+    let path_buf = PathBuf::from(file_path);
+    match canonicalize(&path_buf) {
+        Ok(p) => Ok(p),
+        // Unsaved files have no canonical path. Normalize separators for
+        // absolute paths and retain relative names so the IDE can match them
+        // to its unsaved buffers.
+        Err(_) if path_buf.is_absolute() => Ok(path::absolute(path_buf)?),
+        Err(_) => Ok(path_buf),
     }
 }
 

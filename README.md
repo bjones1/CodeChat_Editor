@@ -279,10 +279,12 @@ can be directly edited by that package:
 Research capture
 ----------------
 
-The VS Code extension can record dissertation study capture events when a
-participant explicitly opts in. See the
-[capture token setup guide](capture-token-setup-guide.html) for more
-information.
+When a participant opts in, the VS Code extension records file and editor
+group changes and tracks time in documentation by file. Capture identifies
+files by a hash of the local path. It does not inventory project files or open
+tabs. Edit events can contain changed lines or an entire replacement file.
+See the [capture token setup guide](docs/capture-token-setup-guide.html) for
+details.
 
 <h2 id="supported-languages">Supported languages</h2>
 

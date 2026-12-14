@@ -287,7 +287,7 @@ async fn audit_current_frame(
     // Give it more than the WebDriver default of 30 s: a full audit of the
     // Client, whose doc blocks each carry a TinyMCE editor, is not fast in a
     // debug build under CI load.
-    driver.set_script_timeout(Duration::from_secs(120)).await?;
+    driver.set_script_timeout(Duration::from_mins(2)).await?;
     let axe_json = driver.execute_async(AXE_RUN_JS, Vec::new()).await?;
     let structure_json = driver.execute(STRUCTURE_PROBE_JS, Vec::new()).await?;
 

@@ -392,25 +392,17 @@ fn fix_addr(addr: &SocketAddr) -> SocketAddr {
 /// dist`-packaged build, this binary sits alongside `client/static`,
 /// `log4rs.yml`, and `hashLocations.json` (see the `include` list in
 /// `dist-workspace.toml`), so this program's own directory is already the root.
-/// In a dev build, this binary instead lives under the workspace's shared
-/// `target/` directory in the repository root, so walk back up to it.
+/// Development builds and tests use the assets in the source tree. Cargo's
+/// build cache and test executables may be outside the workspace.
 fn root_path() -> PathBuf {
-    let exe_dir = env::current_exe()
+    if cfg!(debug_assertions) {
+        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    }
+    env::current_exe()
         .expect("Unable to determine path to current executable.")
         .parent()
         .expect("Unable to find directory name containing the current executable.")
-        .to_path_buf();
-    if cfg!(not(debug_assertions)) {
-        return exe_dir;
-    }
-    // A test binary (from an inline `#[cfg(test)] mod test`) lives in an extra
-    // `deps` directory (e.g. `target/debug/deps/`) compared to a plain `cargo
-    // build`'s `target/debug/`.
-    if cfg!(test) {
-        exe_dir.join("../../..")
-    } else {
-        exe_dir.join("../..")
-    }
+        .to_path_buf()
 }
 
 #[cfg_attr(coverage, coverage(off))]

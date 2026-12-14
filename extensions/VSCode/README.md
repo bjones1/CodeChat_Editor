@@ -64,6 +64,15 @@ user-level
 for this token-bearing endpoint. Token-bearing service requests must use HTTPS,
 except for localhost development endpoints.
 
+While recording, Capture logs `file_focus_changed` when you switch files or
+editor groups, even if you only read a file. Moving directly between two
+documentation files starts a new timing segment for the second file. A shared
+episode ID links both segments.
+
+Capture identifies files by a hash of the local path and does not inventory
+project files or open tabs. Edit events can contain text you insert, such as
+paths typed into a document or the full contents of a replacement file.
+
 Developer builds must compile the bundled Rust server with `minreq`
 `https-rustls-probe` and `proxy` support. Capture HTTPS requests validate with
 the host platform certificate store and honor standard proxy environment

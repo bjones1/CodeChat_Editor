@@ -25,14 +25,12 @@ From source
 
 To install from source:
 
-* Install [npm](https://nodejs.org/en/).
+* Install [Node.js](https://nodejs.org/en/) and [pnpm](https://pnpm.io/).
 
-* Install this extension's manifest
-  ([package.json](https://code.visualstudio.com/api/references/extension-manifest)):
-  from this directory, open a command prompt/terminal then execute::
+* Install the extension dependencies from this directory.
 
   ```
-  npm install
+  pnpm install
   ```
 
 Debugging the extension
@@ -65,4 +63,15 @@ Release procedure
 Tests
 -----
 
-TODO: tests are missing.
+Run the focused Capture tests from this directory.
+
+```
+pnpm run test:capture
+```
+
+These tests cover recording policy, file and editor group changes, and the
+timing of documentation segments across files. The listener tests simulate
+VS Code, token verification and the local bridge. Delayed responses exercise
+event order, consent withdrawal, pause and resume, and participant changes.
+Run `./bt build` and then `./bt test` from the repository root to include
+the Rust and browser integration tests.

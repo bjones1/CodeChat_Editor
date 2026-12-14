@@ -1745,10 +1745,8 @@ fn check_empty_block_round_trip(case: &EmptyBlockCase) -> Option<String> {
 fn structure_and_text(node: &Rc<Node>) -> Vec<String> {
     fn walk(node: &Rc<Node>, depth: usize, description: &mut Vec<String>) {
         match &node.data {
-            NodeData::Element { name, .. } => {
-                if &*name.local != "br" {
-                    description.push(format!("{depth}:<{}>", name.local));
-                }
+            NodeData::Element { name, .. } if &*name.local != "br" => {
+                description.push(format!("{depth}:<{}>", name.local));
             }
             NodeData::Text { contents } => {
                 let text = contents.borrow();
