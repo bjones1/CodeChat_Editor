@@ -190,66 +190,18 @@ Diagrams
 The CodeChat Editor supports diagrams created by
 [Mermaid](https://mermaid.js.org/). For example,
 
-<table>
-  <thead>
-    <tr>
-      <th>Source</th>
-      <th>Rendered</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>
-
-````markdown
-```mermaid
-graph TD; A --> B;
-```
-````
-
-</td><td>
-
-```mermaid
-graph TD; A --> B;
-```
-
-</td>
-    </tr>
-  </tbody>
-</table>
+| Source                                                                                     | Rendered                                                             |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| <pre><code class="language-markdown">\`\`\`mermaid graph TD; A --> B; \`\`\` </code></pre> | <pre><code class="language-mermaid">graph TD; A --> B; </code></pre> |
 
 ### Graphviz
 
 The CodeChat Editor supports diagrams created by
 [Graphviz](https://graphviz.org/). For example,
 
-<table>
-  <thead>
-    <tr>
-      <th>Source</th>
-      <th>Rendered</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>
-
-````markdown
-```graphviz
-digraph { A -> B }
-```
-````
-
-</td><td>
-
-```graphviz
-digraph { A -> B }
-```
-
-</td>
-    </tr>
-  </tbody>
-</table>
+| Source                                                                                      | Rendered                                                              |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| <pre><code class="language-markdown">\`\`\`graphviz digraph { A -> B } \`\`\` </code></pre> | <pre><code class="language-graphviz">digraph { A -> B } </code></pre> |
 
 Several on-line tools, such as [Edotor](https://edotor.net/), provide a focused
 editing experience.
