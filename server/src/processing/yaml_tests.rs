@@ -181,9 +181,14 @@ fn test_yaml_12_preceded_metadata_like_text() {
         md_to_html("Text\n\n---\na\n---\n"),
         (
             String::new(),
-            "<p>Text</p>\n<hr />\n<h2>a</h2>\n".to_string()
+            "<p>Text</p>\n<pre><code>---\na\n---\n</code></pre>\n".to_string()
         )
     );
+    let markdown = "---\nfirst\n---\n\nText\n\n---\n<b>second</b>\n...\n\nAfter\n";
+    let converted = round_trip(markdown);
+    assert!(converted.starts_with("---\nfirst\n---\n\nText"));
+    assert!(converted.contains("---\n<b>second</b>\n..."));
+    assert!(converted.ends_with("After\n"));
 }
 
 // HTML to Markdown (tests 13-28)
@@ -220,44 +225,37 @@ fn test_yaml_14_doctype_and_bom() {
         assert!(markdown.starts_with("---\na\n---\n"));
         assert!(markdown.contains("<!-- c -->"));
     }
-    assert!(is_yaml_error(&html_to_md(&format!(
-        "<!-- c -->\u{FEFF}\u{FEFF}{}",
-        yaml("a")
-    ))));
-    assert!(is_yaml_error(&html_to_md(&format!(
-        "<p>x</p>\u{FEFF}{}",
-        yaml("a")
-    ))));
+    for prefix in ["<!-- c -->\u{FEFF}\u{FEFF}", "<p>x</p>\u{FEFF}"] {
+        let markdown = html_to_md(&format!("{prefix}{}", yaml("a"))).unwrap();
+        assert!(markdown.contains(&yaml("a")));
+    }
 }
 
 #[test]
 fn test_yaml_15_non_ascii_whitespace() {
-    assert!(is_yaml_error(&html_to_md(&format!("\u{A0}{}", yaml("a")))));
+    let markdown = html_to_md(&format!("\u{A0}{}", yaml("a"))).unwrap();
+    assert!(markdown.contains(&yaml("a")));
 }
 
 #[test]
 fn test_yaml_16_earlier_content() {
-    assert!(is_yaml_error(&html_to_md(&format!(
-        "<p>x</p>{}",
-        yaml("a")
-    ))));
+    let markdown = html_to_md(&format!("<p>x</p>{}", yaml("a"))).unwrap();
+    assert_eq!(markdown, format!("x\n\n{}\n", yaml("a")));
 }
 
 #[test]
 fn test_yaml_17_nested_yaml_element() {
-    assert!(is_yaml_error(&html_to_md(&format!(
-        "<div>{}</div>",
-        yaml("a")
-    ))));
+    let html = format!("<div>{}</div>", yaml("a"));
+    assert!(html_to_md(&html).unwrap().contains(&yaml("a")));
 }
 
 #[test]
 fn test_yaml_18_additional_yaml_element() {
-    assert!(is_yaml_error(&html_to_md(&format!(
-        "{}{}",
-        yaml("a"),
-        yaml("b")
-    ))));
+    let html = format!("{}{}", yaml("a"), yaml("b"));
+    assert_eq!(
+        html_to_md(&html).unwrap(),
+        format!("---\na\n---\n\n{}\n", yaml("b"))
+    );
 }
 
 #[test]
@@ -410,19 +408,20 @@ fn test_yaml_29_unrelated_script() {
 fn test_yaml_doc_blocks() {
     // A `---` block in a doc block is ordinary Markdown.
     assert_eq!(markdown_to_html("---\na\n---\n"), "<hr />\n<h2>a</h2>\n");
-    // A YAML element in a doc block is an error.
-    assert!(matches!(
-        doc_block_html_to_markdown(
-            vec![CodeDocBlock::DocBlock(DocBlock {
-                indent: String::new(),
-                delimiter: "#".to_string(),
-                contents: yaml("a"),
-                lines: 0,
-            })],
-            None
-        ),
-        Err(HtmlToMarkdownWrappedError::YamlFrontMatter(_))
-    ));
+    let blocks = doc_block_html_to_markdown(
+        vec![CodeDocBlock::DocBlock(DocBlock {
+            indent: String::new(),
+            delimiter: "#".to_string(),
+            contents: yaml("a"),
+            lines: 0,
+        })],
+        None,
+    )
+    .unwrap();
+    let CodeDocBlock::DocBlock(block) = &blocks[0] else {
+        panic!()
+    };
+    assert_eq!(block.contents, format!("{}\n", yaml("a")));
 }
 
 // Foreign-content `script` elements are not HTML scripts, so they are neither
@@ -471,22 +470,21 @@ fn test_yaml_foreign_namespace_script() {
 
 #[test]
 fn test_yaml_template_contents() {
-    assert!(is_yaml_error(&html_to_md(
-        r#"<template><script type="application/yaml">a</script></template>"#
-    )));
-    assert!(matches!(
+    let html = format!("<template>{}</template>", yaml("a"));
+    let markdown = html_to_md(&html).unwrap();
+    assert!(!markdown.starts_with("---"));
+    assert!(
         doc_block_html_to_markdown(
             vec![CodeDocBlock::DocBlock(DocBlock {
                 indent: String::new(),
                 delimiter: "/*".to_string(),
-                contents: r#"<template><script type="application/yaml">a</script></template>"#
-                    .to_string(),
+                contents: html,
                 lines: 0,
             })],
-            None
-        ),
-        Err(HtmlToMarkdownWrappedError::YamlFrontMatter(_))
-    ));
+            None,
+        )
+        .is_ok()
+    );
 }
 
 // Cursor locations (the Client keeps the YAML element out of TinyMCE)

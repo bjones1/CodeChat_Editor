@@ -50,19 +50,17 @@ Terms
 Markdown to HTML
 ----------------
 
-pulldown-cmark does all the parsing with its
-`ENABLE_YAML_STYLE_METADATA_BLOCKS` option, so no custom YAML parsing or
-delimiter handling is needed.
+`markdown_document_to_html` consumes one pulldown-cmark event stream with
+`ENABLE_YAML_STYLE_METADATA_BLOCKS` enabled. If the first event opens a YAML
+metadata block, collect its text through the matching end event and remove
+one final LF. Emit the payload unescaped in a single raw HTML event for the
+YAML element. Keep this generated element separate until the Server has
+sanitized and minified the body.
 
-For a Markdown document (`MARKDOWN_MODE`, in `markdown_document_to_html`), only
-a metadata block that pulldown-cmark reports as the first event is front
-matter. Output it as a YAML script element before the rest of the document's
-HTML; the server adds this element after sanitization, since Ammonia removes
-every `<script>`. Do not emit the payload as a normal text event, which would
-escape its characters. Remove the final line ending from the metadata event's
-text; retain the rest of the payload as-is. Render the remaining Markdown with
-`ENABLE_YAML_STYLE_METADATA_BLOCKS` removed, so a later `---` block renders as
-ordinary Markdown. Do not write a parser.
+Render the remaining events from the same stream. The HTML renderer normally
+hides metadata, so display each later YAML block as a code block containing
+its original source, including both delimiters. Escape HTML in the block.
+Saving preserves the text as code in its original position.
 
 Payload characters, including `<`, are emitted without escaping (see
 [Preservation and error cases](#preservation-and-error-cases) for `</script`,
@@ -79,11 +77,11 @@ HTML to Markdown
    at any position among comments, doctype declarations, and ASCII whitespace,
    but repeated BOM characters reject recognition. Comments and declarations
    do not reset or count as the BOM.
-3. A matching element in any other position, including any matching element in
-   a doc block of a source file, and a second matching element, are explicit
-   conversion errors. Never select or discard one silently.
-   A BOM after substantive text or after the document has already begun is not
-   leading-prefix content and therefore does not make a YAML element recognizable.
+3. Leave all other matching elements in the DOM for normal conversion by
+   htmd. This includes nested elements, additional elements, elements after
+   substantive content or a repeated BOM, and elements in source doc blocks.
+   CodeChat uses Faithful mode, which retains scripts as HTML. Pure mode
+   ignores scripts. Only the extracted element undergoes payload validation.
 4. Recognize and exclude elements on the parsed DOM before invoking the normal
    converter. Exclude exactly the recognized YAML element node from the HTML
    passed to the converter. Do not remove adjacent text nodes or comments. The
@@ -111,32 +109,26 @@ Only a metadata block at the very start of the document is front matter.
 [Jekyll](https://jekyllrb.com/docs/front-matter/) requires front matter to
 come first. [Hugo](https://gohugo.io/content-management/front-matter/)
 describes it as metadata at the top of a content file.
-pulldown-cmark may recognize a metadata block elsewhere, but a block in the
-middle of a document has no conventional meaning, and accepting it would make
-round-tripping ambiguous: it would be unclear where the block belongs when
-Markdown is regenerated. A YAML element anywhere else, or a second one, is
-reported as an error rather than silently dropped or moved. This is a design
-choice, not the only correct one.
+Treating a later block as front matter would move it away from the text
+around it on save.
+
+<h4 id="cc-o10XGBK0u9" data-gather="cc-RGPylHGMeG cc-pp0292eoc3">Implementation of front matter conversion</h4>
 
 Preservation and error cases
 ----------------------------
 
 * Preserve payload characters and ordering, including indentation, spaces,
-  comments, blank lines, non-ASCII text, and ampersands. Line endings follow
-  the editor's existing handling (`eol_convert` in
-  `server/src/translation.rs`): LF and CRLF normalize to LF before HTML
-  reconstruction, bare CR normalizes to LF, and mixed line endings normalize
-  consistently to LF. Reconstructed Markdown delimiter lines always use LF;
-  when `EolType::Crlf` is selected for a source file, apply CRLF after the
-  payload and delimiters have been reconstructed.
-* An HTML payload whose first line is blank (empty or only spaces and tabs),
-  including one starting with a line ending, is an explicit conversion error. An empty payload read from HTML is
-  also an explicit conversion error.
+  comments, blank lines, non-ASCII text, and ampersands. Markdown input and
+  HTML parsing normalize CRLF and bare CR to LF before reconstruction. The
+  reconstructed Markdown uses LF. For a CRLF source file, `eol_convert` in
+  `server/src/translation.rs` applies CRLF after reconstruction.
+* Reject an empty front matter payload or a blank first line (empty or only
+  spaces and tabs) when reconstructing Markdown from the leading element.
 * The payload cannot contain a complete line consisting of `---` or `...`,
   optionally followed by ASCII spaces (U+0020). Tabs, other whitespace, and
   text outside the complete line do not make it a closing delimiter. Both forms
   are closing delimiters; reconstructed Markdown always uses the canonical
-  `---` closing delimiter. A payload read from HTML that contains such a line
+  `---` closing delimiter. A leading YAML element containing such a line
   is an explicit conversion error.
 * A front matter payload containing the case-insensitive sequence `</script`,
   the sequence `<!--`, or a NUL character cannot be represented in a script
