@@ -58,7 +58,7 @@ use crate::{
         },
         codechat_for_web_to_source, diff_code_mirror_doc_blocks, diff_str,
         doc_block_html_to_markdown, find_path_to_toc, minify, project_cache, remove_tinymce_data,
-        source_to_codechat_for_web_string, transform_html,
+        source_to_codechat_for_web_string, split_yaml_element, transform_html,
     },
     queue_send, queue_send_func,
     webserver::{
@@ -1423,15 +1423,24 @@ impl TranslationTask {
                         //    one-element `Vec<CodeDocBlock>` from this
                         //    containing only the relevant doc block.
                         let (preceding_newlines, doc_block) = if is_markdown {
-                            // 1. For Markdown, there are zero preceding
-                            //    newlines and the relevant HTML is in
-                            //    `self.code_mirror_doc`.
+                            // 1. For Markdown, the relevant HTML is in
+                            //    `self.code_mirror_doc`. The Client's DOM
+                            //    excludes the YAML element holding any front
+                            //    matter, so map the cursor in the remaining
+                            //    HTML; the front matter's lines (both
+                            //    delimiters, the payload, and the blank line
+                            //    after them) precede it.
+                            let (payload, html) = split_yaml_element(&self.code_mirror_doc);
                             (
-                                0,
+                                if payload.is_empty() {
+                                    0
+                                } else {
+                                    payload.lines().count() + 3
+                                },
                                 DocBlock {
                                     indent: String::new(),
                                     delimiter: String::new(),
-                                    contents: self.code_mirror_doc.clone(),
+                                    contents: html.to_string(),
                                     lines: 0,
                                 },
                             )

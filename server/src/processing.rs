@@ -69,7 +69,7 @@ use markup5ever_rcdom::{Node, NodeData, RcDom, SerializableHandle};
 use minify_html;
 use path_slash::PathBufExt as _;
 use phf::phf_map;
-use pulldown_cmark::{Options, Parser, html};
+use pulldown_cmark::{Event, MetadataBlockKind, Options, Parser, Tag, TagEnd, html};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -499,9 +499,18 @@ pub fn codechat_for_web_to_source(
         let converter = HtmlToMarkdownWrapped::new(&html_to_markdown);
         let tree = html_to_dom(&code_mirror.doc, None)?;
         dehydrating_walk_node(&tree)?;
-        return converter
+        let front_matter =
+            take_front_matter(&tree).map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed)?;
+        let markdown = converter
             .convert(&tree)
-            .map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed);
+            .map_err(CodechatForWebToSourceError::HtmlToMarkdownFailed)?;
+        // Prepend front matter after word wrapping, so dprint never changes
+        // it, with one blank line before any following Markdown.
+        return Ok(match front_matter {
+            None => markdown,
+            Some(front_matter) if markdown.is_empty() => front_matter,
+            Some(front_matter) => front_matter + "\n" + &markdown,
+        });
     }
     let code_doc_block_vec_html = code_mirror_to_code_doc_blocks(code_mirror);
     let mut code_doc_block_vec = doc_block_html_to_markdown(code_doc_block_vec_html, None)
@@ -530,6 +539,131 @@ pub fn codechat_for_web_to_source(
     }
     code_doc_block_vec_to_source(&code_doc_block_vec, lexer)
         .map_err(CodechatForWebToSourceError::CannotTranslateCodeChat)
+}
+
+// YAML front matter
+// -----------------
+//
+// See the
+// [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
+//
+// <fragment id="cc-2oBzh41Mfc"></fragment>
+fn is_yaml_element(
+    // The parsed DOM node to inspect.
+    node: &Rc<Node>,
+    // Whether the effective HTML attributes identify a YAML element.
+) -> bool {
+    match &node.data {
+        NodeData::Element { name, attrs, .. } => {
+            name.ns == ns!(html)
+                && &*name.local == "script"
+                && attrs.borrow().iter().any(|attr| {
+                    &*attr.name.ns == ""
+                        && &*attr.name.local == "type"
+                        && attr.value.eq_ignore_ascii_case("application/yaml")
+                })
+        }
+        _ => false,
+    }
+}
+
+/// Split a Markdown document's HTML into the payload of the YAML element which
+/// `markdown_document_to_html` places at its start (empty if there's none) and
+/// the remaining HTML. Recognition uses the parsed DOM so tag and attribute
+/// spelling follows HTML parsing.
+#[must_use]
+pub fn split_yaml_element(
+    // The HTML to inspect and split.
+    html: &str,
+    // The raw payload and the HTML used for cursor mapping.
+) -> (String, String) {
+    let Ok(document) = html_to_dom(html, None) else {
+        return (String::new(), html.to_string());
+    };
+    let Some(payload) = take_yaml_payload(&document) else {
+        return (String::new(), html.to_string());
+    };
+    let remaining = dom_to_html(&document).unwrap_or_else(|_| html.to_string());
+    (payload, remaining)
+}
+
+/// Cursor mapping and Markdown reconstruction must exclude the same node.
+/// Leave every other script in the tree for htmd.
+/// <fragment id="cc-pp0292eoc3"></fragment>
+fn take_yaml_payload(
+    // The HTML fragment parsed by `html_to_dom`.
+    document: &Rc<Node>,
+    // The text of the leading YAML element, if present.
+) -> Option<String> {
+    let root = get_dom_root(document);
+    // Find the first node which isn't a comment, a doctype, ASCII whitespace,
+    // or a single BOM. A second BOM makes the leading prefix invalid.
+    let mut bom_seen = false;
+    let mut index = None;
+    for (i, child) in root.children.borrow().iter().enumerate() {
+        match &child.data {
+            NodeData::Comment { .. } | NodeData::Doctype { .. } => {}
+            NodeData::Text { contents } => {
+                for character in contents.borrow().chars() {
+                    match character {
+                        '\u{FEFF}' if !bom_seen => bom_seen = true,
+                        '\t' | '\n' | '\x0C' | '\r' | ' ' => {}
+                        _ => return None,
+                    }
+                }
+            }
+            _ if is_yaml_element(child) => {
+                index = Some(i);
+                break;
+            }
+            _ => return None,
+        }
+    }
+    let yaml_element = root.children.borrow_mut().remove(index?);
+    let payload: String = yaml_element
+        .children
+        .borrow()
+        .iter()
+        .filter_map(|child| match &child.data {
+            NodeData::Text { contents } => Some(contents.borrow().to_string()),
+            _ => None,
+        })
+        .collect();
+    Some(payload)
+}
+
+/// Reconstruct front matter with canonical Markdown delimiters.
+fn take_front_matter(
+    // A DOM returned by `html_to_dom`.
+    document: &Rc<Node>,
+    // The optional front matter or a payload validation error.
+) -> Result<Option<String>, HtmlToMarkdownWrappedError> {
+    let Some(payload) = take_yaml_payload(document) else {
+        return Ok(None);
+    };
+    let error = |message: &str| {
+        Err(HtmlToMarkdownWrappedError::YamlFrontMatter(
+            message.to_string(),
+        ))
+    };
+    if payload.is_empty() {
+        return error("the payload is empty");
+    }
+    if payload
+        .split('\n')
+        .next()
+        .is_some_and(|line| line.chars().all(|c| c == ' ' || c == '\t'))
+    {
+        return error("the payload's first line is blank");
+    }
+    if payload.split('\n').any(|line| {
+        let line = line.trim_end_matches(' ');
+        line == "---" || line == "..."
+    }) {
+        return error("the payload contains a closing delimiter line");
+    }
+    let line_ending = if payload.ends_with('\n') { "" } else { "\n" };
+    Ok(Some(format!("---\n{payload}{line_ending}---\n")))
 }
 
 /// Return the byte index of `s[utf_16_index]`, where the indexing operation is
@@ -645,6 +779,8 @@ pub enum HtmlToMarkdownWrappedError {
     WordWrapFailed(#[from] FormatError),
     #[error("line width exceeds u32::MAX")]
     LineWidthOverflow(#[from] std::num::TryFromIntError),
+    #[error("invalid YAML front matter: {0}")]
+    YamlFrontMatter(String),
 }
 
 impl<'a> HtmlToMarkdownWrapped<'a> {
@@ -1021,10 +1157,12 @@ pub fn source_to_codechat_for_web(
             // Document-only files are easy: just encode the contents. Fragments
             // aren't supported in Markdown documents; `hydrate_html` reports
             // them as errors.
-            let dry_html = markdown_to_html(file_contents);
+            let (front_matter, dry_html) = markdown_document_to_html(file_contents)?;
             let html = hydrate_html(&dry_html, file_path, &cache)
                 .map_err(|e| SourceToCodeChatForWebError::ParseFailed(e.to_string()))?;
-            let html = minify(&html)?;
+            // Add the YAML element after sanitization: Ammonia removes every
+            // `<script>`, and only this one, made here, is trusted.
+            let html = front_matter + &minify(&html)?;
             CodeMirrorDiffable::Plain(CodeMirror {
                 doc: html,
                 doc_blocks: vec![],
@@ -1448,10 +1586,84 @@ fn markdown_to_html(markdown: &str) -> String {
     // htmd (which converts HTML back to Markdown) doesn't support smart
     // punctuation.
     options.remove(Options::ENABLE_SMART_PUNCTUATION);
+    // Only a Markdown document's front matter is metadata (see
+    // `markdown_document_to_html`); elsewhere, a `---` block is ordinary
+    // Markdown.
+    options.remove(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
     let parser = Parser::new_ext(markdown, options);
     let mut html_output = String::new();
     html::push_html(&mut html_output, parser);
     html_output
+}
+
+/// Convert a Markdown document to HTML, rendering its YAML front matter as a
+/// `<script type="application/yaml">` element; see the
+/// [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
+/// <fragment id="cc-RGPylHGMeG"></fragment>
+fn markdown_document_to_html(
+    // The Markdown document to convert.
+    markdown: &str,
+    // Keep the generated script separate so only the body goes through Ammonia.
+) -> Result<(String, String), SourceToCodeChatForWebError> {
+    let markdown = markdown.replace("\r\n", "\n").replace('\r', "\n");
+    let options = Options::all() - Options::ENABLE_SMART_PUNCTUATION;
+    let mut events = Parser::new_ext(&markdown, options)
+        .into_offset_iter()
+        .peekable();
+    let mut front_matter = String::new();
+    if matches!(
+        events.peek(),
+        Some((
+            Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)),
+            _
+        ))
+    ) {
+        let mut payload = String::new();
+        for (event, _) in events.by_ref() {
+            match event {
+                Event::Text(text) => payload.push_str(&text),
+                Event::End(TagEnd::MetadataBlock(_)) => break,
+                _ => {}
+            }
+        }
+        let payload = payload.strip_suffix('\n').unwrap_or(&payload);
+        // HTML can close the script early, swallow its end tag, or replace NUL.
+        if payload.to_ascii_lowercase().contains("</script")
+            || payload.contains("<!--")
+            || payload.contains('\0')
+        {
+            return Err(SourceToCodeChatForWebError::ParseFailed(
+                "YAML front matter containing `</script`, `<!--`, or NUL can't be represented in HTML"
+                    .to_string(),
+            ));
+        }
+        let script = format!(r#"<script type="application/yaml">{payload}</script>"#);
+        html::push_html(
+            &mut front_matter,
+            std::iter::once(Event::Html(script.into())),
+        );
+    }
+
+    // pulldown-cmark hides metadata during rendering. Show later YAML blocks
+    // verbatim, including both delimiters, without interpreting embedded HTML.
+    let body = std::iter::from_fn(|| {
+        let (event, range) = events.next()?;
+        if matches!(
+            event,
+            Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle))
+        ) {
+            events.find(|(event, _)| matches!(event, Event::End(TagEnd::MetadataBlock(_))));
+            let source = htmlize::escape_text(&markdown[range]);
+            Some(Event::Html(
+                format!("<pre><code>{source}\n</code></pre>\n").into(),
+            ))
+        } else {
+            Some(event)
+        }
+    });
+    let mut html = String::new();
+    html::push_html(&mut html, body);
+    Ok((front_matter, html))
 }
 
 // Mark the current cursor position with a
@@ -3611,3 +3823,5 @@ pub fn diff_code_mirror_doc_blocks(
 // -----
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod yaml_tests;
