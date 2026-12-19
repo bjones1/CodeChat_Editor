@@ -547,11 +547,11 @@ pub fn codechat_for_web_to_source(
 // See the
 // [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
 //
-// True if this node is an HTML `<script>` whose `type` attribute exactly
-// equals `application/yaml`.
+// <fragment id="cc-2oBzh41Mfc"></fragment>
 fn is_yaml_element(
     // The parsed DOM node to inspect.
     node: &Rc<Node>,
+    // Whether the effective HTML attributes identify a YAML element.
 ) -> bool {
     match &node.data {
         NodeData::Element { name, attrs, .. } => {
@@ -560,7 +560,7 @@ fn is_yaml_element(
                 && attrs.borrow().iter().any(|attr| {
                     &*attr.name.ns == ""
                         && &*attr.name.local == "type"
-                        && &*attr.value == "application/yaml"
+                        && attr.value.eq_ignore_ascii_case("application/yaml")
                 })
         }
         _ => false,

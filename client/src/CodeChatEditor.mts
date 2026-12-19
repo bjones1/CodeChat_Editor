@@ -268,6 +268,7 @@ let yamlElement = "";
 
 // Parsing a full document moves a leading script into the head. Parse the
 // fragment in a template so the script stays alongside the editable content.
+// <fragment id="cc-8EmupRpe3B"></fragment>
 const splitYamlElement = (
     // The Server's Markdown rendering.
     html: string,
@@ -304,7 +305,7 @@ const splitYamlElement = (
             child instanceof HTMLElement &&
             child.namespaceURI === "http://www.w3.org/1999/xhtml" &&
             child.localName === "script" &&
-            child.getAttributeNS(null, "type") === "application/yaml"
+            /^application\/yaml$/i.test(child.getAttributeNS(null, "type") ?? "")
         ) {
             yamlElement = child;
         }

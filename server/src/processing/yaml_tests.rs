@@ -261,10 +261,10 @@ fn test_yaml_18_additional_yaml_element() {
 }
 
 #[test]
-fn test_yaml_19_non_matching_type() {
+fn test_yaml_19_mime_type() {
     let uppercase = r#"<script type="APPLICATION/YAML">a</script>"#;
     let whitespace = r#"<script type="application/yaml ">a</script>"#;
-    assert_eq!(html_to_md(uppercase).unwrap(), format!("{uppercase}\n"));
+    assert_eq!(html_to_md(uppercase).unwrap(), "---\na\n---\n");
     assert_eq!(html_to_md(whitespace).unwrap(), format!("{whitespace}\n"));
 }
 

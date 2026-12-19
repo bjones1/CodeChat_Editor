@@ -35,13 +35,17 @@ Terms
   line at the beginning of a Markdown document.
 * **Payload**: text between the opening and closing delimiters, excluding both
   delimiters and their surrounding line terminators.
-* **YAML element**: an HTML `<script>` element whose `type` attribute exactly
-  equals `application/yaml`, case-sensitive, with no surrounding whitespace.
+* **YAML element**: an HTML [script data block][script] whose `type` matches
+  `application/yaml` ignoring ASCII case, with no surrounding whitespace.
   The element must belong to the HTML namespace. The type attribute must belong
   to the null namespace. Duplicate attributes, unquoted attributes, tag-name
   case, and other attribute and namespace details follow the parsed DOM: the
   HTML parser supplies the effective attributes, and namespaced attributes do
   not match.
+
+[script]: https://html.spec.whatwg.org/multipage/scripting.html#the-script-element
+
+<h4 id="cc-bAJ7KLryhI" data-gather="cc-2oBzh41Mfc cc-8EmupRpe3B">Implementation of YAML element recognition</h4>
 
 Markdown to HTML
 ----------------
@@ -67,11 +71,7 @@ Payload characters, including `<`, are emitted without escaping (see
 HTML to Markdown
 ----------------
 
-1. A matching element is a YAML element (see [Terms](#terms)). Extra attributes
-   are allowed.
-   Duplicate `type` attributes are resolved by the HTML parser before
-   recognition. The effective null-namespace `type` attribute must exactly equal
-   `application/yaml`; an attribute in another namespace does not match.
+1. A matching element is a [YAML element](#terms). Extra attributes are allowed.
 2. Recognize a matching element only at the start of the document. Comments,
    doctype declarations, ASCII whitespace (TAB, LF, FF, CR, SPACE), and a
    leading BOM may precede it; other preceding content means it is not at the
@@ -107,9 +107,10 @@ text nodes and comments keep the converter's existing behavior.
 
 ### Why only the first block is accepted
 
-Only a metadata block at the very start of the document is front matter. This
-follows the convention used by Jekyll, Hugo, and similar tools, where metadata
-describes the whole document and therefore appears once, at the top.
+Only a metadata block at the very start of the document is front matter.
+[Jekyll](https://jekyllrb.com/docs/front-matter/) requires front matter to
+come first. [Hugo](https://gohugo.io/content-management/front-matter/)
+describes it as metadata at the top of a content file.
 pulldown-cmark may recognize a metadata block elsewhere, but a block in the
 middle of a document has no conventional meaning, and accepting it would make
 round-tripping ambiguous: it would be unclear where the block belongs when
@@ -148,7 +149,6 @@ Preservation and error cases
   applying the NUL replacement and delimiter/blank-line rules above. A literal
   `</script` cannot remain in a parsed script payload because it terminates the
   element under HTML parsing.
-* HTML parsing of `type="application/yaml"` is exact and case-sensitive.
 * Do not reject a payload because it is invalid YAML. YAML validation is out of
   scope.
 * Sanitization and minification (`minify` in `server/src/processing.rs`: Ammonia
@@ -158,10 +158,22 @@ Preservation and error cases
   (`client/src/CodeChatEditor.mts`), whose sanitizer removes every `<script>`,
   and restores it on save. The element must not be visible. All other `script`
   elements are still removed, as today.
-* Report every explicit HTML to Markdown conversion error through
-  `HtmlToMarkdownWrappedError`, the converter's existing error type.
 * Standalone HTML imported without a YAML element follows ordinary conversion.
   Absence alone cannot establish that an external tool deleted metadata.
+
+### How conversion errors reach the user
+
+* On opening a file, a Markdown-to-HTML failure
+  (`SourceToCodeChatForWebError`) displays a “Lexer error” page (HTTP 404)
+  with the reason in place of the editor.
+* On an IDE update, the Server acknowledges the IDE and sends the Client
+  `CannotTranslateSource`. The Client shows a toast and keeps the last good
+  rendering read-only until a successful update from the IDE. The Server
+  suppresses consecutive identical errors.
+* On save, an HTML-to-Markdown failure (`HtmlToMarkdownWrappedError`) sends
+  `CannotTranslateCodeChat` to the Client. The Client shows the reason in a
+  toast and remains editable. The Server sends no source update to the IDE
+  or standalone file watcher, so the failed edit does not reach disk.
 
 Acceptance tests
 ----------------
