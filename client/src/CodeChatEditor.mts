@@ -266,12 +266,18 @@ let docContent = "";
 // [YAML specification](../../YAML%20team%202%20specification/yaml-spec.md).
 let yamlElement = "";
 
-// Split `html` into its leading YAML element (if any) and the remaining HTML.
-const splitYamlElement = (html: string): [string, string] => {
-    const document = new DOMParser().parseFromString(html, "text/html");
+// Parsing a full document moves a leading script into the head. Parse the
+// fragment in a template so the script stays alongside the editable content.
+const splitYamlElement = (
+    // The Server's Markdown rendering.
+    html: string,
+    // The leading YAML element (or an empty string) and the editable HTML.
+): [string, string] => {
+    const template = document.createElement("template");
+    template.innerHTML = html;
     let bomSeen = false;
     let yamlElement: Element | null = null;
-    for (const child of document.body.childNodes) {
+    for (const child of template.content.childNodes) {
         if (child instanceof Comment) {
             continue;
         }
@@ -309,7 +315,7 @@ const splitYamlElement = (html: string): [string, string] => {
     }
     const yamlHtml = yamlElement.outerHTML;
     yamlElement.remove();
-    return [yamlHtml, document.body.innerHTML];
+    return [yamlHtml, template.innerHTML];
 };
 
 // For debugging, allow the extension or server to run this routine by sending
