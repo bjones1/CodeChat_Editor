@@ -60,8 +60,8 @@ Sanitization and editor integration
 
 | \# | Category          | Example input                                                                                                                       | Expected output                                                                                                                                          |
 | -- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 29 | Unrelated script  | `<script>alert(1)</script>\n`                                                                                                       | Sanitized HTML contains no script element.                                                                                                               |
-| 30 | Editor round trip | Open the Markdown file `---\nname: demo\n---\n\nBody\n` in the real editor, edit the body, use undo/redo and copy/paste, then save. | The YAML element and `name: demo` payload remain present and unchanged after each operation, sanitization, and minification; the element is not visible. |
+| 29 | Untrusted scripts | Render Markdown with and without front matter. Include body scripts with no type, `text/javascript` or `application/yaml`. | Remove the body scripts and their text. Only the generated front matter element may survive. |
+| 30 | Editor round trip | Open `---\nname: demo\n---\n\nBody\n` in the standalone editor. Type in the body, undo, redo, copy and paste body text, then save. | After each autosave and the final save, check the file on disk. The body reflects the operation and the prefix `---\nname: demo\n---\n\n` is byte-for-byte unchanged. The editor shows only the body. |
 
 Test 30 is a browser/editor acceptance procedure; automated equivalent coverage is
 preferred, but the result is not established by server unit tests alone.

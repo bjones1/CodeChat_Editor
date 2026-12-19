@@ -305,7 +305,9 @@ const splitYamlElement = (
             child instanceof HTMLElement &&
             child.namespaceURI === "http://www.w3.org/1999/xhtml" &&
             child.localName === "script" &&
-            /^application\/yaml$/i.test(child.getAttributeNS(null, "type") ?? "")
+            /^application\/yaml$/i.test(
+                child.getAttributeNS(null, "type") ?? "",
+            )
         ) {
             yamlElement = child;
         }

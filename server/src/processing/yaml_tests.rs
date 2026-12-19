@@ -395,11 +395,16 @@ fn test_yaml_29_unrelated_script() {
         };
         code_mirror.doc
     };
-    assert!(!html("<script>alert(1)</script>\n").contains("<script"));
-    // Only the trusted YAML element survives sanitization.
-    let with_front_matter = html("---\na\n---\n\n<script>alert(1)</script>\n");
-    assert!(with_front_matter.starts_with(&yaml("a")));
-    assert_eq!(with_front_matter.matches("<script").count(), 1);
+    // A script in the body is untrusted even if its type matches front matter.
+    for script in [
+        "<script>alert(1)</script>",
+        r#"<script type="text/javascript">alert(1)</script>"#,
+        r#"<script type="application/yaml">untrusted</script>"#,
+    ] {
+        assert_eq!(html(script), "");
+        let rendered = html(&format!("---\na\n---\n\n{script}\n"));
+        assert_eq!(rendered, yaml("a"));
+    }
 }
 
 // Doc blocks in source files (scope; HTML to Markdown rule 3)

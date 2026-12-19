@@ -663,6 +663,7 @@ passes 34 YAML tests with 0 failures.
 | Round number | Number of findings      | Summary |
 | ------------ | ----------------------- | ------- |
 | 1            | 2 high / 6 medium / 1 low | Fixed HTML/SVG namespace and BOM recognition, moved YAML splitting to DOM-based parsing, normalized mixed line endings, and expanded exact HTML, payload, namespace, attribute, and BOM tests. Updated the specification and Rust signature comments for the changed YAML implementation. |
+| 2 (PR #166) | 7 comments and 1 editing bug | Fixed YAML loss and verified test 30 in Chrome. Updated MIME matching, error reporting and references. Converted Markdown in one pass and left later scripts to htmd. Kept script filtering after both allowlist trials failed. |
 
 #### Last LLM implementation review (2026/12/5)
 

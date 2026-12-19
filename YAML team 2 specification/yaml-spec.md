@@ -143,13 +143,12 @@ Preservation and error cases
   element under HTML parsing.
 * Do not reject a payload because it is invalid YAML. YAML validation is out of
   scope.
-* Sanitization and minification (`minify` in `server/src/processing.rs`: Ammonia
-  and minify-html) and the Client must keep the YAML element, its `type`
-  attribute, and its content unchanged, including across undo/redo and
-  copy/paste. The Client keeps it outside TinyMCE
-  (`client/src/CodeChatEditor.mts`), whose sanitizer removes every `<script>`,
-  and restores it on save. The element must not be visible. All other `script`
-  elements are still removed, as today.
+* When rendering Markdown, the Server sanitizes and minifies the body before
+  prepending the generated YAML element. Ammonia removes every body script,
+  including scripts whose type matches front matter. The Client parses the
+  HTML as a fragment in a `template`, keeps the leading element outside
+  TinyMCE, and restores it on save. Undo, redo, copy and paste must leave the
+  hidden element and its payload unchanged.
 * Standalone HTML imported without a YAML element follows ordinary conversion.
   Absence alone cannot establish that an external tool deleted metadata.
 
